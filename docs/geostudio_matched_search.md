@@ -82,3 +82,8 @@ The slice report gives bias, RMSE, maximum absolute difference, and the
 time and slice number of the largest difference for each field. Slice
 differences are GeoStudio export minus replay. FS differences retain
 the signs shown in their output field names.
+
+For a converged Bishop archive with a different actual slice layout or weight
+basis, first use the [saved-slice replay](bishop_archive_replay.md). It preserves
+the solver's exported inputs to isolate stability implementation disagreement
+before comparing the separately discretized OHQ candidate circles.
