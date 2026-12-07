@@ -38,3 +38,30 @@ can be useful for this check before those broader case assumptions are aligned.
 Run `python3 -m unittest discover -s tests -p test_bishop_archive_replay.py`
 for a closed-form single-slice check and explicit rejection of failed solver,
 unsupported-load, method and suction cases.
+
+## Pressure-source control on the native slices
+
+```sh
+python3 -m validation.geostudio_slice_transfer /path/to/archive.gsz \
+  results/coarse.json results/fine.json --analysis 'Saved analysis name' \
+  --output results/slice-pressure-transfer.json
+```
+
+This companion first validates the native slice replay, then samples the archived
+parent seepage mesh and completed OHQ fields at each exported `(X,Y)` slice base.
+It retains the actual geometry, strength and weight **at each time** while
+changing pressure only. The archived-field control uses the standard
+`Transient Seepage` parent; use only archives where that is the correct parent.
+The OHQ results must declare completed state and passed balance/ledger checks.
+Saved times must match explicitly: there is no implicit time resampling.
+Spatial mapping uses the existing archived linear/bilinear element interpolation
+and OHQ cell-centre interpolation with constant half-cell boundary extension;
+outside-domain points are rejected. Water unit weight is 9.807 kN/m³.
+
+Outputs contain every replacement pressure and the FS difference relative to
+the same-input native-slice replay. This separates pressure-source sensitivity
+from the small saved-FS versus replay difference. Changing pressure does not
+recompute water-content-dependent weights: their original per-time values are
+intentionally held fixed. This is a one-factor control, not a self-consistent
+new material/flow simulation or a minimum-slip-surface search. Keep the original
+independently sliced/fixed-unit-weight benchmark separate.
