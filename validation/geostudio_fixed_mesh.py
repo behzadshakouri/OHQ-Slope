@@ -23,6 +23,18 @@ def refine_counts(counts, layers, horizontal, vertical):
     return [n*vertical for n in counts for _ in range(horizontal)], layers*vertical
 
 
+def controlled_step(source_step_h, requested_seconds=None):
+    if (type(source_step_h) not in (int, float) or not math.isfinite(source_step_h)
+            or not 6 <= source_step_h*3600 <= 360):
+        raise ValueError('Source maximum step must be finite and between 6 and 360 seconds.')
+    source_seconds = source_step_h*3600
+    step = source_seconds if requested_seconds is None else requested_seconds
+    if (type(step) not in (int, float) or not math.isfinite(step)
+            or not 6 <= step <= source_seconds):
+        raise ValueError('Controlled step must be finite, at least 6 seconds, and no larger than the source step.')
+    return step
+
+
 def prepare(source, horizontal, vertical):
     if source.get('state') != 'completed' or source.get('balance_and_ledger_passed') is not True:
         raise ValueError('Source must be completed with passed conservation/ledger checks.')
@@ -58,6 +70,8 @@ def main(argv=None):
     parser.add_argument('--horizontal',type=int,choices=(1,2),required=True)
     parser.add_argument('--vertical',type=int,choices=(1,2),required=True)
     parser.add_argument('--engine-seconds',type=int,default=900)
+    parser.add_argument('--step-seconds',type=float,
+                        help='Optional maximum step; at least 6 seconds and no larger than the source step.')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args(argv)
     if args.source.resolve()==args.output.resolve():
@@ -66,11 +80,14 @@ def main(argv=None):
         parser.error('Choose a new output path; prior study outcomes are preserved.')
     source=json.loads(args.source.read_text())
     counts,layers=prepare(source,args.horizontal,args.vertical)
+    step_s=controlled_step(source['spec']['solver_step_h'],args.step_seconds)
     provenance=dict(source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
                     source_path=str(args.source.resolve()),horizontal_factor=args.horizontal,
                     vertical_factor=args.vertical,source_counts=source['native']['column_cells'],
                     refined_counts=counts,source_max_layers=source['max_layers'],
-                    refined_max_layers=layers,width_m=2.,depth_m=source['spec']['depth_m'])
+                    refined_max_layers=layers,width_m=2.,depth_m=source['spec']['depth_m'],
+                    source_step_seconds=source['spec']['solver_step_h']*3600,
+                    selected_step_seconds=step_s)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
     def save(record):
@@ -82,9 +99,9 @@ def main(argv=None):
         inputs=dict(source['inputs'])
         inputs['geometry_mapping']='Cell subdivision of the saved source staircase; no ground resampling.'
         result=run_case(args.output.parent/(args.output.stem+'_files'),inputs,len(counts),layers,
-                        source['spec']['solver_step_h']*3600,args.engine_seconds,column_cells=counts)
+                        step_s,args.engine_seconds,column_cells=counts)
         # run_case derives its material/time specification from the audited input record.
-        expected_spec=dict(source['spec'],cells=layers)
+        expected_spec=dict(source['spec'],cells=layers,solver_step_h=step_s/3600)
         if result['spec'] != expected_spec:
             raise ValueError('Source physical specification changed during refinement.')
         if not math.isclose(result['staircase_section_area_m2'],source['staircase_section_area_m2'],rel_tol=0,abs_tol=1e-12):

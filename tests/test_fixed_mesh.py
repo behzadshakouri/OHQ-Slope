@@ -8,10 +8,38 @@ from unittest.mock import patch, Mock
 
 from hydrology.column import DEFAULT
 from validation.geostudio_native_case import run_case
-from validation.geostudio_fixed_mesh import main, prepare, refine_counts
+from validation.geostudio_fixed_mesh import controlled_step, main, prepare, refine_counts
 
 
 class FixedMeshTests(unittest.TestCase):
+    def test_step_override_is_refinement_only_and_defaults_to_source(self):
+        self.assertEqual(controlled_step(1/120),30)
+        self.assertEqual(controlled_step(1/120,15),15)
+        self.assertEqual(controlled_step(1/120,6),6)
+        for source in (True,0,float('nan'),float('inf'),1,'0.01'):
+            with self.subTest(source=source),self.assertRaises(ValueError):
+                controlled_step(source,15)
+        for step in (True,0,5.9,31,float('nan'),float('inf'),'15'):
+            with self.subTest(step=step),self.assertRaises(ValueError):
+                controlled_step(1/120,step)
+
+    def test_step_override_reaches_solver_without_changing_physical_spec(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);source=folder/'source.json';output=folder/'output.json'
+            spec={'depth_m':1.4,'cells':2,'solver_step_h':1/120,'initial_theta':.2}
+            source.write_text(json.dumps({'native':{'column_cells':[2,1]},'max_layers':2,
+                                         'spec':spec,'inputs':{'spec':spec},'staircase_section_area_m2':1.}))
+            result={'spec':dict(spec,cells=4,solver_step_h=1/240),
+                    'staircase_section_area_m2':1.,'balance_and_ledger_passed':True,'state':'completed'}
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([4,2],4)), \
+                 patch('validation.geostudio_fixed_mesh.run_case',return_value=result) as solve:
+                main([str(source),'--horizontal','1','--vertical','2','--step-seconds','15','--output',str(output)])
+                self.assertEqual(solve.call_args.args[4],15)
+                saved=json.loads(output.read_text())
+                self.assertEqual(saved['fixed_mesh_control']['selected_step_seconds'],15)
+                self.assertEqual(saved['spec']['initial_theta'],.2)
+                self.assertEqual(saved['spec']['solver_step_h'],1/240)
+
     def test_subdivision_preserves_area_and_every_terrace_riser(self):
         original=[7,7,4,2]
         def geometry(counts,layers):

@@ -16,7 +16,12 @@ Repeat with factors `1,2` and `2,2` for vertical-only and combined controls.
 Factors repeat column counts and/or multiply their layer counts; they do not
 sample the original sloping ground again. Resolution is limited to 32 columns,
 64 maximum layers and 300 active cells. The source time step, physical inputs,
-output times and probe coordinates are retained. The native budget remains
+output times and probe coordinates are retained by default. For an explicit
+time-step control, add `--step-seconds 15`, for example. This changes only the
+numerical maximum step, which must be finite, at least 6 seconds and no larger
+than the source step. Source and selected steps are recorded separately;
+previous outputs are never relabelled as a different-step simulation. Factors
+`1,1` allow a time control without spatial subdivision. The native budget remains
 bounded at 900 seconds; the source native model must be regenerated when
 rerunning from moved files, rather than executing historical absolute paths.
 
