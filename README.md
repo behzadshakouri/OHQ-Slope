@@ -13,11 +13,13 @@ and a local scenario app.
 
 ## About
 
-OHQ-Slope connects a pinned OpenHydroQual rainfall-column model to a uniform
-infinite-slope factor-of-safety calculation. A browser workspace, local job
-service, and command-line runner share the same workflow. Seeded ensembles
-propagate mechanical uncertainty and, optionally, hydraulic uncertainty through
-separate OHQ realizations.
+OHQ-Slope uses a pinned OpenHydroQual engine for rainfall infiltration in
+vertical columns and stepped two-dimensional sections. Column hydrology can
+drive a uniform infinite-slope factor-of-safety calculation. A browser workspace,
+local job service, and command-line runners support deterministic calculations,
+seeded uncertainty ensembles and native conductivity calibration. Offline
+validation tools separately evaluate circular-slip stability from saved pressure
+fields and replay exported Bishop slice inputs.
 
 The stability calculation is available as a Python reference and as a custom OHQ
 JSON component, checked against the reference for every realization. Conservation,
@@ -38,8 +40,20 @@ New modeling work follows an [OHQ-first development policy](docs/development.md#
 - Inspect FS time series, 5–95% ensemble bands, sampled-time instability frequency, and recent jobs.
 - Download the request, result, and calculation provenance as JSON.
 - Track asynchronous progress, cancel jobs, and retain results across server restarts.
+- Edit native 2D seepage scenarios, inspect pressure and moisture fields, and run hydraulic ensembles or native conductivity MCMC in the browser.
+- Compare circular-slip FS offline using saved seepage fields, independent slice discretization, or actual exported GeoStudio slices; isolate pressure-source and slice-weight effects.
 
-**Column mode is a prototype.** It simulates vertical rainfall infiltration with surface ponding; transient grid sensitivity remains material. Prescribed-pressure mode is available without building OHQ. Mechanical-only ensembles reuse one pressure history; hydraulic ensembles run OHQ separately for each sample. Column-mode geometry and failure depth are fixed. No field validation, finite-slope geometry, seismic load, deformation, or live digital twin is implemented. Inputs and uncertainty ranges are synthetic. No paper materials are included.
+**This is a research prototype.** Prescribed-pressure mode is available without
+building OHQ. Column-mode geometry and failure depth are fixed; mechanical-only
+ensembles reuse one pressure history, while hydraulic ensembles run OHQ for each
+sample. The separate 2D app mode evaluates seepage in stepped geometry; its
+pressure fields do not automatically feed the app's infinite-slope calculation.
+Circular-slip mechanics are offline Python validation tools, separate from the
+native OHQ JSON infinite-slope diagnostic. Spatial/time sensitivity and physical
+validation remain case-specific requirements. Example uncertainty ranges are
+illustrative, and completed MCMC runs require independent convergence checks.
+Seismic loading, deformation and live digital twins remain future work. No paper
+materials or original experimental archives are included.
 
 The [native 2D seepage workflow](docs/section_scenario.md) supports editable
 section scenarios in the browser and CLI, forward hydraulic uncertainty,
@@ -55,7 +69,7 @@ cd OHQ-Slope
 python3 -m backend.server
 ```
 
-Open **http://127.0.0.1:8765**. Build OHQ as described below to enable the rainfall-column option; otherwise select prescribed pressure. Stop with Ctrl+C. To choose another port:
+Open **http://127.0.0.1:8765**. Build OHQ as described below to enable column and 2D hydrology; otherwise select prescribed pressure. Native MCMC also needs its separate executable described in the [section workflow](docs/section_scenario.md). Stop with Ctrl+C. To choose another port:
 
 ```sh
 python3 -m backend.server --port 8766
@@ -143,12 +157,12 @@ for the JSON input format, fine-grid commands, and archive comparisons.
 |---|---|
 | `frontend/` | Buildless browser interface and SVG charts |
 | `backend/` | Local HTTP API, persistent job records, single simulation worker |
-| `stability/` | Infinite-slope Python reference and OHQ JSON diagnostic adapter |
-| `hydrology/` | OHQ column generation, process adapter, pressure mapping, and conservation checks |
-| `uncertainty/` | Seeded ensemble calculation and CLI |
+| `stability/` | Infinite-slope reference, OHQ JSON adapter, and offline circular-slice/Bishop mechanics |
+| `hydrology/` | Native OHQ column/2D model generation, process adapter, pressure mapping, and conservation checks |
+| `uncertainty/` | Column and 2D ensembles, native MCMC export/runner, and CLIs |
 | `models/` | Synthetic runnable input specifications |
 | `tests/` | Scientific and HTTP integration checks |
-| `validation/` | Analytical diffusion, nonlinear infiltration, ponding/saturation, rainfall refinement, and [external column/archive sensitivity diagnostics](docs/column_sensitivity.md) |
+| `validation/` | Flow benchmarks, [external column/archive sensitivity](docs/column_sensitivity.md), [circular-slip comparisons](docs/geostudio_fixed_slip.md), and [saved Bishop slice replay/controls](docs/bishop_archive_replay.md) |
 | `components/` | Column boundaries and read-only infinite-slope JSON diagnostic |
 | `config/` | Engine provenance |
 | `OpenHydroQual/` | Pinned engine submodule |
@@ -182,4 +196,7 @@ a separate authenticated update; see [repository metadata](docs/repository_metad
 The Checks workflow runs after pushing and explicitly skips native OHQ checks
 when its console has not been built. A passing CI badge is not field validation.
 
-Offline hydrology studies also support an optional [reviewed infiltration surface](docs/reviewed_surface.md), with explicit excess-water accounting and independent boundary checks. This diagnostic option is not exposed in the browser or enabled for FS coupling.
+The [reviewed infiltration surface](docs/reviewed_surface.md) provides explicit
+excess-water accounting and independent boundary checks. It is available in
+native 2D section scenarios and offline column studies; it is not enabled for
+the app's column-to-FS coupling.
