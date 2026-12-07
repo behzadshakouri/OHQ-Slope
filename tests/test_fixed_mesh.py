@@ -8,10 +8,69 @@ from unittest.mock import patch, Mock
 
 from hydrology.column import DEFAULT
 from validation.geostudio_native_case import run_case
-from validation.geostudio_fixed_mesh import controlled_step, main, prepare, refine_counts
+from validation.geostudio_fixed_mesh import controlled_step, main, prepare, refine_counts, prefix_inputs
 
 
 class FixedMeshTests(unittest.TestCase):
+    def prefix_source(self):
+        spec=dict(duration_h=4.5, output_interval_h=.5, cells=56, solver_step_h=1/120,
+                  initial_theta=.05, rainfall_schedule=[
+                      dict(start_h=.5,end_h=1.,intensity_mm_h=20),
+                      dict(start_h=1.5,end_h=3.5,intensity_mm_h=67.5),
+                      dict(start_h=4.,end_h=4.5,intensity_mm_h=10)])
+        refs={name:dict(position_m=[x,.1], series=[dict(time_h=i/2,pressure_head_m=-i)
+              for i in range(10)]) for name,x in [('crest',.25),('toe',1.8)]}
+        return dict(spec=spec, inputs=dict(spec=dict(spec,cells=14,solver_step_h=1/60),probes=refs))
+
+    def test_prefix_preserves_forcing_and_source_and_clips_every_reference(self):
+        from hydrology.rainfall import cumulative_depth_m
+        source=self.prefix_source(); original=copy.deepcopy(source)
+        inputs,spec=prefix_inputs(source,2.5)
+        self.assertEqual(source,original)
+        self.assertEqual(spec['duration_h'],2.5)
+        self.assertEqual(spec['rainfall_schedule'][-1],dict(start_h=1.5,end_h=2.5,intensity_mm_h=67.5))
+        self.assertEqual(inputs['spec']['initial_theta'],.05)
+        for i in range(151):
+            t=i/60
+            self.assertAlmostEqual(cumulative_depth_m(source['spec'],t),cumulative_depth_m(spec,t))
+        for name,ref in inputs['probes'].items():
+            self.assertEqual(ref['series'],source['inputs']['probes'][name]['series'][:6])
+        inputs['probes']['crest']['position_m'][0]=999
+        self.assertEqual(source,original)
+
+    def test_prefix_rejects_extensions_unsaved_times_and_inconsistent_sources(self):
+        for duration in (True,0,.2,2.6,4.5,5,float('nan'),float('inf'),'2.5'):
+            with self.subTest(duration=duration),self.assertRaises(ValueError):
+                prefix_inputs(self.prefix_source(),duration)
+        source=self.prefix_source();source['inputs']['probes']['toe']['series'].pop(5)
+        with self.assertRaisesRegex(ValueError,'reference time'):
+            prefix_inputs(source,2.5)
+        source=self.prefix_source();source['inputs']['spec']['initial_theta']=.1
+        with self.assertRaisesRegex(ValueError,'specification'):
+            prefix_inputs(source,2.5)
+
+    def test_prefix_cli_passes_clipped_inputs_and_records_distinct_durations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder); source=folder/'source.json'; output=folder/'prefix.json'
+            data=self.prefix_source()
+            data.update(native=dict(column_cells=[56,28]),max_layers=56,
+                        staircase_section_area_m2=1.5)
+            data['spec']['depth_m']=1.4;data['inputs']['spec']['depth_m']=1.4
+            source.write_text(json.dumps(data));original=source.read_bytes()
+            def solve(path,inputs,columns,layers,step,budget,**kwargs):
+                self.assertEqual(inputs['probes']['toe']['series'][-1]['time_h'],2.5)
+                return dict(spec=dict(inputs['spec'],cells=layers,solver_step_h=step/3600),
+                            staircase_section_area_m2=1.5,balance_and_ledger_passed=True,state='completed')
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],56)), \
+                 patch('validation.geostudio_fixed_mesh.run_case',side_effect=solve):
+                main([str(source),'--horizontal','1','--vertical','1','--duration-hours','2.5',
+                      '--step-seconds','15','--output',str(output)])
+            saved=json.loads(output.read_text())
+            self.assertEqual(source.read_bytes(),original)
+            self.assertEqual(saved['fixed_mesh_control']['source_duration_h'],4.5)
+            self.assertEqual(saved['fixed_mesh_control']['selected_duration_h'],2.5)
+            self.assertEqual(saved['spec']['duration_h'],2.5)
+
     def test_step_override_is_refinement_only_and_defaults_to_source(self):
         self.assertEqual(controlled_step(1/120),30)
         self.assertEqual(controlled_step(1/120,15),15)

@@ -1,5 +1,6 @@
 """Split a saved flume staircase without changing its physical domain."""
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -7,6 +8,7 @@ from pathlib import Path
 import time
 
 from hydrology.column import BINARY, ROOT
+from hydrology.rainfall import validate_schedule
 from validation.geostudio_native_case import run_case
 
 
@@ -33,6 +35,43 @@ def controlled_step(source_step_h, requested_seconds=None):
             or not 6 <= step <= source_seconds):
         raise ValueError('Controlled step must be finite, at least 6 seconds, and no larger than the source step.')
     return step
+
+
+def prefix_inputs(source, duration=None):
+    """Copy a completed source; optionally retain a saved, shorter forcing prefix."""
+    inputs = copy.deepcopy(source['inputs'])
+    expected = copy.deepcopy(source['spec'])
+    if duration is None:
+        return inputs, expected
+    original = expected['duration_h']
+    if (type(duration) not in (int, float) or not math.isfinite(duration)
+            or not .25 <= duration < original):
+        raise ValueError('Prefix duration must be finite, at least 0.25 hours and shorter than the source.')
+    # Only grid resolution/maximum step may differ between audited inputs and result.
+    canonical = dict(inputs['spec'], cells=expected['cells'], solver_step_h=expected['solver_step_h'])
+    if canonical != expected:
+        raise ValueError('Source physical specification and audited inputs differ.')
+    interval = expected['output_interval_h']
+    if not math.isclose(duration/interval, round(duration/interval), rel_tol=0, abs_tol=1e-9):
+        raise ValueError('Prefix must end at a saved output time.')
+    schedule = validate_schedule(expected['rainfall_schedule'], original)
+    clipped = [dict(row, end_h=min(row['end_h'], duration))
+               for row in schedule if row['start_h'] < duration]
+    if not inputs.get('probes'):
+        raise ValueError('Prefix requires saved reference probes.')
+    for probe in inputs['probes'].values():
+        series = probe['series']
+        times = [row['time_h'] for row in series]
+        if (not times or times[0] != 0 or any(not math.isfinite(t) for t in times)
+                or any(b <= a for a, b in zip(times, times[1:]))):
+            raise ValueError('Reference times must increase from zero.')
+        rows = [row for row in series if row['time_h'] <= duration + 1e-10]
+        if not rows or not math.isclose(rows[-1]['time_h'], duration, rel_tol=0, abs_tol=1e-10):
+            raise ValueError('Prefix must end at a saved reference time for every probe.')
+        probe['series'] = rows
+    for spec in (inputs['spec'], expected):
+        spec.update(duration_h=duration, rainfall_schedule=copy.deepcopy(clipped))
+    return inputs, expected
 
 
 def prepare(source, horizontal, vertical):
@@ -72,6 +111,8 @@ def main(argv=None):
     parser.add_argument('--engine-seconds',type=int,default=900)
     parser.add_argument('--step-seconds',type=float,
                         help='Optional maximum step; at least 6 seconds and no larger than the source step.')
+    parser.add_argument('--duration-hours',type=float,
+                        help='Optional shorter prefix ending at a saved reference/output time.')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args(argv)
     if args.source.resolve()==args.output.resolve():
@@ -81,6 +122,8 @@ def main(argv=None):
     source=json.loads(args.source.read_text())
     counts,layers=prepare(source,args.horizontal,args.vertical)
     step_s=controlled_step(source['spec']['solver_step_h'],args.step_seconds)
+    inputs, expected_spec = prefix_inputs(source, args.duration_hours)
+    expected_spec.update(cells=layers, solver_step_h=step_s/3600)
     provenance=dict(source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
                     source_path=str(args.source.resolve()),horizontal_factor=args.horizontal,
                     vertical_factor=args.vertical,source_counts=source['native']['column_cells'],
@@ -88,6 +131,10 @@ def main(argv=None):
                     refined_max_layers=layers,width_m=2.,depth_m=source['spec']['depth_m'],
                     source_step_seconds=source['spec']['solver_step_h']*3600,
                     selected_step_seconds=step_s)
+    provenance.update(source_duration_h=source['spec'].get('duration_h'),
+                      selected_duration_h=expected_spec.get('duration_h'),
+                      expected_spec_sha256=hashlib.sha256(json.dumps(
+                          expected_spec, sort_keys=True, allow_nan=False).encode()).hexdigest())
     args.output.parent.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
     def save(record):
@@ -96,12 +143,10 @@ def main(argv=None):
         temporary.replace(args.output)
     save(dict(state='running',fixed_mesh_control=provenance))
     try:
-        inputs=dict(source['inputs'])
         inputs['geometry_mapping']='Cell subdivision of the saved source staircase; no ground resampling.'
         result=run_case(args.output.parent/(args.output.stem+'_files'),inputs,len(counts),layers,
                         step_s,args.engine_seconds,column_cells=counts)
         # run_case derives its material/time specification from the audited input record.
-        expected_spec=dict(source['spec'],cells=layers,solver_step_h=step_s/3600)
         if result['spec'] != expected_spec:
             raise ValueError('Source physical specification changed during refinement.')
         if not math.isclose(result['staircase_section_area_m2'],source['staircase_section_area_m2'],rel_tol=0,abs_tol=1e-12):

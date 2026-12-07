@@ -32,6 +32,19 @@ is atomically recorded as running, completed or failed; existing results cannot
 be overwritten. Raw model/log/export files remain in the adjacent `*_files`
 folder. A failed/partial solve is not a completed refinement comparison.
 
+For a separate early-window study, add `--duration-hours 2.5`. The requested
+duration must be finite, at least 0.25 hours, strictly shorter than the completed
+source, and end at an existing output time and a saved reference time for every
+probe. This option requires an explicit rainfall schedule. It clips intervals
+at the endpoint, retaining intensities and all preceding forcing, and clips the
+reference series. It copies the inputs without changing the source file.
+Material, initial state, boundaries and probe coordinates remain unchanged.
+The output records source/selected durations, source hash and the hash of the
+expected transformed specification. Default runs retain the full source duration.
+The normal simulation resource limits still apply. A successful shorter run
+only supports that window; it cannot replace a failed full-duration comparison
+or establish drainage convergence.
+
 Use identical physical probe coordinates to compare pressure histories. Unlike
 cell counts should not be paired by index for moisture comparisons; use physical
 mapping or a volume-weighted domain summary. Compare horizontal and vertical
