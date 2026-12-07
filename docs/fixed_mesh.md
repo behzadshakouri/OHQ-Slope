@@ -42,3 +42,7 @@ resampled ground shape includes geometry, discretization and mapping effects.
 
 `python3 -m unittest discover -s tests -p test_fixed_mesh.py -v` checks area and
 terrace preservation, resource/input guards and durable failure reporting.
+
+For read-only wetting-front inspection after a mesh study, see
+[saved-field probe diagnostics](probe_diagnosis.md). It recovers the existing
+mapper weights and compares aligned projections without rerunning OHQ.
