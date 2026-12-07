@@ -1,0 +1,104 @@
+"""Split a saved flume staircase without changing its physical domain."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import time
+
+from hydrology.column import BINARY, ROOT
+from validation.geostudio_native_case import run_case
+
+
+def refine_counts(counts, layers, horizontal, vertical):
+    if any(type(v) is not int or not 1 <= v <= 2 for v in (horizontal, vertical)):
+        raise ValueError('Refinement factors must be integers 1 or 2.')
+    if (type(layers) is not int or not 1 <= layers <= 64
+            or not isinstance(counts, list) or not counts
+            or any(type(n) is not int or not 1 <= n <= layers for n in counts)
+            or any(b > a for a, b in zip(counts, counts[1:]))):
+        raise ValueError('Invalid descending staircase.')
+    if layers*vertical > 64 or len(counts)*horizontal > 32 or sum(counts)*horizontal*vertical > 300:
+        raise ValueError('Refined study grid exceeds 32 columns, 64 layers or 300 active cells.')
+    return [n*vertical for n in counts for _ in range(horizontal)], layers*vertical
+
+
+def prepare(source, horizontal, vertical):
+    if source.get('state') != 'completed' or source.get('balance_and_ledger_passed') is not True:
+        raise ValueError('Source must be completed with passed conservation/ledger checks.')
+    if source['engine_binary_sha256'] != hashlib.sha256(BINARY.read_bytes()).hexdigest():
+        raise ValueError('Source and current native binary differ.')
+    if source['engine'] != json.loads((ROOT/'config/engine.json').read_text()):
+        raise ValueError('Source and current engine identities differ.')
+    run, spec = source['native'], source['spec']
+    counts, layers = refine_counts(run['column_cells'], source['max_layers'], horizontal, vertical)
+    n = len(run['column_cells'])
+    if source['columns'] != n or spec['cells'] != source['max_layers']:
+        raise ValueError('Source grid dimensions are inconsistent.')
+    dz, dx = spec['depth_m']/source['max_layers'], 2/n
+    expected = dict(x_edges_m=[i*dx for i in range(n+1)], cell_height_m=dz,
+                    surface_elevation_m=[c*dz for c in run['column_cells']])
+    for key, value in expected.items():
+        actual = run[key]
+        x, y = (actual,value) if isinstance(value,list) else ([actual],[value])
+        if len(x) != len(y) or any(not math.isclose(a,b,rel_tol=0,abs_tol=1e-12) for a,b in zip(x,y)):
+            raise ValueError('Source does not match the sealed, two-metre flume grid.')
+    if spec['base'] != 'sealed' or spec['surface_boundary'] != 'reviewed_infiltration':
+        raise ValueError('Expected sealed base and reviewed infiltration.')
+    wanted_outlets={(n-1,j) for j in range(run['column_cells'][-1])}
+    wanted_outlets.update((i,j) for i in range(n-1) for j in range(run['column_cells'][i]-run['column_cells'][i+1]))
+    if {tuple(p) for p in run['outlet_cells']} != wanted_outlets or run['routed_runoff']:
+        raise ValueError('Source must use all exposed riser/toe outlets without runoff routing.')
+    return counts, layers
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source',type=Path)
+    parser.add_argument('--horizontal',type=int,choices=(1,2),required=True)
+    parser.add_argument('--vertical',type=int,choices=(1,2),required=True)
+    parser.add_argument('--engine-seconds',type=int,default=900)
+    parser.add_argument('--output',type=Path,required=True)
+    args=parser.parse_args(argv)
+    if args.source.resolve()==args.output.resolve():
+        parser.error('Output must differ from the source.')
+    if args.output.exists():
+        parser.error('Choose a new output path; prior study outcomes are preserved.')
+    source=json.loads(args.source.read_text())
+    counts,layers=prepare(source,args.horizontal,args.vertical)
+    provenance=dict(source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
+                    source_path=str(args.source.resolve()),horizontal_factor=args.horizontal,
+                    vertical_factor=args.vertical,source_counts=source['native']['column_cells'],
+                    refined_counts=counts,source_max_layers=source['max_layers'],
+                    refined_max_layers=layers,width_m=2.,depth_m=source['spec']['depth_m'])
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    started=time.monotonic()
+    def save(record):
+        temporary=args.output.with_suffix(args.output.suffix+'.tmp')
+        temporary.write_text(json.dumps(record,indent=2,allow_nan=False)+'\n')
+        temporary.replace(args.output)
+    save(dict(state='running',fixed_mesh_control=provenance))
+    try:
+        inputs=dict(source['inputs'])
+        inputs['geometry_mapping']='Cell subdivision of the saved source staircase; no ground resampling.'
+        result=run_case(args.output.parent/(args.output.stem+'_files'),inputs,len(counts),layers,
+                        source['spec']['solver_step_h']*3600,args.engine_seconds,column_cells=counts)
+        # run_case derives its material/time specification from the audited input record.
+        expected_spec=dict(source['spec'],cells=layers)
+        if result['spec'] != expected_spec:
+            raise ValueError('Source physical specification changed during refinement.')
+        if not math.isclose(result['staircase_section_area_m2'],source['staircase_section_area_m2'],rel_tol=0,abs_tol=1e-12):
+            raise ValueError('Refinement changed the staircase area.')
+        if not result['balance_and_ledger_passed']:
+            raise ValueError('Native conservation/ledger checks failed.')
+        result.update(fixed_mesh_control=provenance,wall_seconds=time.monotonic()-started)
+        save(result)
+    except Exception as error:
+        save(dict(state='failed',error=str(error),fixed_mesh_control=provenance,
+                  wall_seconds=time.monotonic()-started))
+        raise
+    print(f'Saved {args.output}: fixed-staircase control completed.')
+
+
+if __name__=='__main__':
+    main()

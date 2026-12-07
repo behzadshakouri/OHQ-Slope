@@ -1,0 +1,82 @@
+import json
+import copy
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch, Mock
+
+from hydrology.column import DEFAULT
+from validation.geostudio_native_case import run_case
+from validation.geostudio_fixed_mesh import main, prepare, refine_counts
+
+
+class FixedMeshTests(unittest.TestCase):
+    def test_subdivision_preserves_area_and_every_terrace_riser(self):
+        original=[7,7,4,2]
+        def geometry(counts,layers):
+            dx,dz=2/len(counts),1.4/layers
+            corners=[(i*dx,counts[i]*dz) for i in range(1,len(counts)) if counts[i]!=counts[i-1]]
+            return dx*dz*sum(counts),corners
+        for h,v in ((2,1),(1,2),(2,2)):
+            counts,layers=refine_counts(original,7,h,v)
+            a,corners=geometry(counts,layers)
+            b,reference=geometry(original,7)
+            self.assertAlmostEqual(a,b)
+            self.assertEqual(corners,reference)
+            self.assertEqual(sum(counts),sum(original)*h*v)
+
+    def test_rejects_noninteger_invalid_or_oversize_grids(self):
+        for counts,layers,h,v in [([3,4],4,2,1),([True],4,1,1),([4],4,True,1),
+                                   ([4],4,3,1),([40],40,1,2),([20]*10,20,2,2)]:
+            with self.subTest(counts=counts,layers=layers,h=h,v=v), self.assertRaises(ValueError):
+                refine_counts(counts,layers,h,v)
+
+    def test_explicit_grid_rejects_inconsistent_counts_before_native_solve(self):
+        spec=dict(DEFAULT,depth_m=1.4,formulation='cell_centred')
+        with patch('validation.geostudio_native_case.grid_trial') as native:
+            for counts in ([14,14],[14,15,1],[14,2,3],[14,True,1]):
+                with self.subTest(counts=counts),self.assertRaisesRegex(ValueError,'Explicit staircase'):
+                    run_case(Path('/unused'),{'spec':spec},3,14,30,900,column_cells=counts)
+            native.assert_not_called()
+
+    def test_source_outlets_and_engine_must_match(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'config').mkdir()
+            (root/'config/engine.json').write_text('{"pin":"test"}')
+            source={'state':'completed','balance_and_ledger_passed':True,
+                    'engine_binary_sha256':hashlib.sha256(b'engine').hexdigest(),
+                    'engine':{'pin':'test'},'columns':2,'max_layers':4,
+                    'spec':{'cells':4,'depth_m':1.4,'base':'sealed','surface_boundary':'reviewed_infiltration'},
+                    'native':{'column_cells':[4,2],'x_edges_m':[0,1,2],
+                              'cell_height_m':.35,'surface_elevation_m':[1.4,.7],
+                              'outlet_cells':[[1,0],[1,1],[0,0],[0,1]],'routed_runoff':False}}
+            with patch('validation.geostudio_fixed_mesh.ROOT',root), \
+                 patch('validation.geostudio_fixed_mesh.BINARY',Mock(read_bytes=lambda:b'engine')):
+                self.assertEqual(prepare(source,2,2),([8,8,4,4],8))
+                for change in ('outlet','height','engine','completion'):
+                    bad=copy.deepcopy(source)
+                    if change=='outlet':bad['native']['outlet_cells'].pop()
+                    if change=='height':bad['native']['surface_elevation_m'][1]=.8
+                    if change=='engine':bad['engine']['pin']='other'
+                    if change=='completion':bad['state']='failed'
+                    with self.subTest(change=change),self.assertRaises(ValueError):
+                        prepare(bad,2,2)
+
+    def test_failed_solve_is_recorded_and_cannot_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder)
+            source=folder/'source.json';output=folder/'result.json'
+            source.write_text(json.dumps({'native':{'column_cells':[2,1]},'max_layers':2,
+                                          'spec':{'depth_m':1.4,'solver_step_h':1/120},'inputs':{}}))
+            argv=[str(source),'--horizontal','2','--vertical','1','--output',str(output)]
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([2,2,1,1],2)), \
+                 patch('validation.geostudio_fixed_mesh.run_case',side_effect=ValueError('test incomplete native solve')):
+                with self.assertRaisesRegex(ValueError,'incomplete'):
+                    main(argv)
+                result=json.loads(output.read_text())
+                self.assertEqual(result['state'],'failed')
+                self.assertIn('incomplete',result['error'])
+                with self.assertRaises(SystemExit):
+                    main(argv)
+            self.assertEqual(json.loads(output.read_text()),result)

@@ -1,0 +1,39 @@
+# Fixed-staircase directional refinement
+
+`validation.geostudio_fixed_mesh` subdivides a completed archived-flume native
+case while keeping its stepped domain unchanged. It reuses the native OHQ
+model renderer and pressure/balance extraction; it does not add a flow solver.
+The source must use the sealed two-metre flume section, reviewed infiltration,
+all exposed riser/toe outlets and the current pinned engine/binary.
+
+```sh
+python3 -m validation.geostudio_fixed_mesh /path/to/completed-case.json \
+  --horizontal 2 --vertical 1 --engine-seconds 900 \
+  --output results/horizontal-control.json
+```
+
+Repeat with factors `1,2` and `2,2` for vertical-only and combined controls.
+Factors repeat column counts and/or multiply their layer counts; they do not
+sample the original sloping ground again. Resolution is limited to 32 columns,
+64 maximum layers and 300 active cells. The source time step, physical inputs,
+output times and probe coordinates are retained. The native budget remains
+bounded at 900 seconds; the source native model must be regenerated when
+rerunning from moved files, rather than executing historical absolute paths.
+
+Source geometry, outlet set, engine identity and completed status are checked
+before solving. A completed result requires unchanged physical specification
+and staircase area plus passed native conservation/ledger checks. Output status
+is atomically recorded as running, completed or failed; existing results cannot
+be overwritten. Raw model/log/export files remain in the adjacent `*_files`
+folder. A failed/partial solve is not a completed refinement comparison.
+
+Use identical physical probe coordinates to compare pressure histories. Unlike
+cell counts should not be paired by index for moisture comparisons; use physical
+mapping or a volume-weighted domain summary. Compare horizontal and vertical
+effects on both resolution backgrounds. Numerical stability over a small matrix
+does not prove convergence to zero cell size, accuracy of the staircase domain,
+or physical validation. Comparing a subdivided staircase against a newly
+resampled ground shape includes geometry, discretization and mapping effects.
+
+`python3 -m unittest discover -s tests -p test_fixed_mesh.py -v` checks area and
+terrace preservation, resource/input guards and durable failure reporting.

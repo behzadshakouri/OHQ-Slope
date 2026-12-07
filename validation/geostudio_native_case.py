@@ -99,13 +99,19 @@ def case_inputs(archive_path, manifest, boundary, duration=2.):
                 geometry_mapping='Nearest-height staircase sampled at each horizontal cell centre; unit flume width.')
 
 
-def run_case(folder, inputs, columns, layers, step_s, budget_s):
+def run_case(folder, inputs, columns, layers, step_s, budget_s, *, column_cells=None):
     spec = dict(inputs['spec'], cells=layers, solver_step_h=step_s/3600)
     validate_column(spec, 0.1)
     width = 2.
     dx, dz = width/columns, spec['depth_m']/layers
-    heights = [max(.3, min(1.4, 1.9 - (i+.5)*dx)) for i in range(columns)]
-    counts = [math.floor(z/dz+.5+1e-10) for z in heights]
+    if column_cells is None:
+        heights = [max(.3, min(1.4, 1.9 - (i+.5)*dx)) for i in range(columns)]
+        counts = [math.floor(z/dz+.5+1e-10) for z in heights]
+    else:
+        counts = list(column_cells)
+        if (len(counts) != columns or any(type(n) is not int or not 1 <= n <= layers for n in counts)
+                or any(b > a for a, b in zip(counts, counts[1:]))):
+            raise ValueError('Explicit staircase counts must match the grid and descend toward the toe.')
     run = grid_trial(folder, spec, [0]*columns, width_m=width, column_cells=counts,
                      exposed_step_outlets=True, right_outlet_rows=range(counts[-1]),
                      engine_seconds=budget_s)
