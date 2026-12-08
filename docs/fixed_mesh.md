@@ -73,3 +73,7 @@ mapper weights and compares aligned projections without rerunning OHQ.
 For optional native link-flow observations, an explicit connector-averaging
 control, and bounded continuation with seam validation, see
 [lateral and continuation diagnostics](lateral_diagnostics.md).
+
+For a read-only check of the original polygon, clipped-cell feasibility,
+staircase shape discrepancy and face geometry, see
+[polygon geometry preflight](polygon_mesh.md). It is not a native flow adapter.
