@@ -69,3 +69,7 @@ terrace preservation, resource/input guards and durable failure reporting.
 For read-only wetting-front inspection after a mesh study, see
 [saved-field probe diagnostics](probe_diagnosis.md). It recovers the existing
 mapper weights and compares aligned projections without rerunning OHQ.
+
+For optional native link-flow observations, an explicit connector-averaging
+control, and bounded continuation with seam validation, see
+[lateral and continuation diagnostics](lateral_diagnostics.md).

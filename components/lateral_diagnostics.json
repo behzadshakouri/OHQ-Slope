@@ -1,0 +1,32 @@
+{
+  "Column Centre Lateral Link": {
+    "type": "link",
+    "typecategory": "Connectors",
+    "description": "Diagnostic lateral Darcy exchange using arithmetic adjacent cell conductivities; same face geometry as stock connector.",
+    "area": {
+      "type": "value",
+      "default": "1",
+      "unit": "m^2",
+      "includeinoutput": "true"
+    },
+    "length": {
+      "type": "value",
+      "default": "1",
+      "unit": "m",
+      "includeinoutput": "true"
+    },
+    "K_eff": {
+      "type": "expression",
+      "expression": "(K_sat.s*Se.s^L.s*(1-(1-Se.s^(1/m.s))^m.s)^2+K_sat.e*Se.e^L.e*(1-(1-Se.e^(1/m.e))^m.e)^2)/2",
+      "includeinoutput": "true",
+      "unit": "m/day"
+    },
+    "flow": {
+      "type": "expression",
+      "expression": "((bottom_elevation.s+depth.s/2+pressure_head.s)-(bottom_elevation.e+depth.e/2+pressure_head.e))*K_eff/length*area",
+      "includeinoutput": "true",
+      "applylimit": "true",
+      "unit": "m^3/day"
+    }
+  }
+}

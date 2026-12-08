@@ -1,6 +1,8 @@
 """Render and solve an elevation-aligned soil grid through native OHQ."""
 from bisect import bisect_left, bisect_right
 import hashlib
+import copy
+import json
 import math
 
 from hydrology.column import (
@@ -13,7 +15,14 @@ from hydrology.rainfall import cumulative_depth_m
 def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet_rows=(),
                route_runoff=False, width_m=.2, column_cells=None, surface_slope=.01,
                exposed_step_outlets=False, engine_seconds=120, cell_specs=None,
-               rain_schedules=None, cancelled=lambda: False):
+               rain_schedules=None, observe_lateral_flows=False, saved_state_initialization=False,
+               lateral_conductivity='stock', cancelled=lambda: False):
+    if lateral_conductivity not in ('stock','arithmetic') or (lateral_conductivity!='stock' and not link_columns):
+        raise ValueError('Lateral conductivity must be stock or arithmetic on a connected grid.')
+    if type(saved_state_initialization) is not bool or (saved_state_initialization and cell_specs is None):
+        raise ValueError('Saved-state initialization requires explicit cell states.')
+    if type(observe_lateral_flows) is not bool or (observe_lateral_flows and not link_columns):
+        raise ValueError('Lateral-flow observations require a connected grid and a boolean option.')
     if type(engine_seconds) is not int or not 1 <= engine_seconds <= 900:
         raise ValueError('Native engine budget must be 1–900 seconds.')
     reviewed = spec.get('surface_boundary') == 'reviewed_infiltration'
@@ -38,12 +47,23 @@ def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet
     datum_shift = -spec['depth_m'] if datum_at_surface else 0.
     if reviewed:
         lines.append(f'addtemplate;filename={ROOT}/components/reviewed_surface.json')
+    if lateral_conductivity=='arithmetic':
+        lines.append(f'addtemplate;filename={ROOT}/components/lateral_diagnostics.json')
+    if saved_state_initialization:
+        # Native evolution permits compressive theta above theta_sat. Preserve it
+        # at a continuation seam instead of clipping water or bypassing verification.
+        definition=copy.deepcopy(json.loads((ENGINE/'resources/unsaturated_soil.json').read_text())['Soil'])
+        definition['theta']['criteria']='theta_res<theta<1'
+        state_template=folder/'saved_state_soil.json'
+        state_template.write_text(json.dumps({'Soil Saved State':definition},indent=2)+'\n')
+        lines.append(f'addtemplate;filename={state_template}')
     rain_specs = [dict(spec, rainfall_mm_h=rate) for rate in rain_rates_mm_h]
     if rain_schedules is not None:
         rain_specs = [dict(spec, rainfall_schedule=schedule) for schedule in rain_schedules]
     if cell_specs is None:
         cell_specs = [[spec] * count for count in column_cells]
     initial = {}
+    lateral_links = []
     soil_specs = {}
     for i, (rain, count) in enumerate(zip(rain_specs, column_cells)):
         write_native_rainfall(folder, rain, f'rain_{i}.csv')
@@ -59,14 +79,22 @@ def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet
             material = cell_specs[i][j]
             soil_specs[soil] = material
             bottom = -(j+1)*dz if datum_at_surface else (count-j-1)*dz
-            lines.append(native_soil_block(material, soil, dx, dz, bottom))
+            soil_line=native_soil_block(material, soil, dx, dz, bottom)
+            if saved_state_initialization:
+                if not material['theta_res']<material['initial_theta']<1:
+                    raise ValueError('Saved cell moisture outside residual–unit-volume bounds.')
+                soil_line=soil_line.replace('type=Soil,','type=Soil Saved State,',1)
+            lines.append(soil_line)
             initial[soil] = ('Storage', dx * dz * material['initial_theta'])
             if j:
                 lines.append(f'create link;type=Column Centre Soil Link,from=Soil{i}_{j-1},'
                              f'to={soil},name=Vertical{i}_{j}')
             if i and link_columns:
                 left_j = j + column_cells[i-1] - count
-                lines.append(f'create link;type=soil_to_soil_H_link,from=Soil{i-1}_{left_j},'
+                lateral_links.append(dict(name=f'Lateral{i}_{j}',source_column=i-1,source_layer=left_j,
+                                          target_column=i,target_layer=j,elevation_m=datum_shift+(count-j-.5)*dz))
+                lateral_type='soil_to_soil_H_link' if lateral_conductivity=='stock' else 'Column Centre Lateral Link'
+                lines.append(f'create link;type={lateral_type},from=Soil{i-1}_{left_j},'
                              f'to={soil},name=Lateral{i}_{j},length={dx},area={dz}')
 
         if reviewed:
@@ -116,12 +144,19 @@ def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet
         if obj.startswith('Soil'):
             observe(f'pressure_{obj}', obj, 'pressure_head')
             observe(f'theta_{obj}', obj, 'theta')
+    if observe_lateral_flows:
+        for link in lateral_links:
+            observe('flow_'+link['name'],link['name'],'flow')
     lines.extend(line.replace('quantity=maximum_time_allowed,value=120',
                               f'quantity=maximum_time_allowed,value={engine_seconds}')
                  for line in native_settings(spec, centred=True, reviewed=reviewed))
     model = folder / 'section.ohq'
     model.write_text('\n'.join(lines) + '\n')
     raw = run_engine(folder, model, cancelled, wall_time_limit_s=engine_seconds+5)
+    lateral_raw = {}
+    if observe_lateral_flows:
+        for link in lateral_links:
+            lateral_raw[link['name']] = raw.pop('flow_'+link['name'])
     start_values = {f'storage_{obj}':value for obj, (_, value) in initial.items()}
     for obj, material in soil_specs.items():
         start_values[f'pressure_{obj}'] = initial_pressure(material)
@@ -173,7 +208,7 @@ def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet
          for time in times]
         for i in range(len(rain_rates_mm_h))
     ]
-    return dict(histories=histories, water_balance_max_residual_m3=residual,
+    result = dict(histories=histories, water_balance_max_residual_m3=residual,
                 rainfall_mm_h=rain_rates_mm_h, rainfall_schedules=rain_schedules, connected=link_columns, outlet_rows=list(right_outlet_rows),
                 outlet_history=[dict(time_h=time, cumulative_discharge_m3=discharge(time),
                                      cumulative_runoff_m3=runoff(time),
@@ -190,6 +225,15 @@ def grid_trial(folder, spec, rain_rates_mm_h, *, link_columns=True, right_outlet
                 minimum_native_outlet_ledger_m3=min(
                     (value for series in outlet_series for _, value in series), default=0.),
                 model_sha256=hashlib.sha256(model.read_bytes()).hexdigest())
+    if observe_lateral_flows:
+        expected_times=[t for t,_ in next(iter(raw.values()))]
+        if any([t for t,_ in values] != expected_times for values in lateral_raw.values()):
+            raise ValueError('Lateral observations must share accepted-step timestamps.')
+        result['lateral_flows'] = dict(unit='m3/day',positive_direction='source left column to target right column',
+            timing='Accepted-step endpoint; initial placeholder excluded from integration.',links=lateral_links,
+            series={key:[dict(time_h=t,flow_m3_day=v) for t,v in values] for key,values in lateral_raw.items()})
+    result['lateral_conductivity']=lateral_conductivity
+    return result
 
 
 def sample_at_probe(run, x_m, elevation_m, *, include_boundary_cells=False):

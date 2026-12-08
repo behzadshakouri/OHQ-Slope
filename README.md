@@ -57,7 +57,7 @@ materials or original experimental archives are included.
 
 The [native 2D seepage workflow](docs/section_scenario.md) supports editable
 section scenarios in the browser and CLI, forward hydraulic uncertainty,
-and model export to native OHQ-MCMC.
+and model export to native OHQ-MCMC. Offline [lateral-flow and continuation diagnostics](docs/lateral_diagnostics.md) support observation-only rate audits, explicit connector-averaging controls and bounded saved-state continuations with seam validation.
 
 ## Run locally
 

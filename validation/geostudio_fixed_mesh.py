@@ -117,6 +117,8 @@ def main(argv=None):
                         help='Optional shorter prefix ending at a saved reference/output time.')
     parser.add_argument('--isolate-columns',action='store_true',
                         help='Counterfactual: remove only lateral soil links from a connected source; no other controls.')
+    parser.add_argument('--observe-lateral-flows',action='store_true',help='Observation-only replay of connected source.')
+    parser.add_argument('--lateral-conductivity',choices=('stock','arithmetic'),default='stock',help='Explicit connector-law diagnostic; stock baseline is retained.')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args(argv)
     if args.source.resolve()==args.output.resolve():
@@ -126,6 +128,14 @@ def main(argv=None):
     source=json.loads(args.source.read_text())
     counts,layers=prepare(source,args.horizontal,args.vertical)
     step_s=controlled_step(source['spec']['solver_step_h'],args.step_seconds)
+    if source['native'].get('lateral_conductivity','stock')!='stock':
+        parser.error('Source must use the stock baseline connector.')
+    if args.lateral_conductivity!='stock' and (args.isolate_columns or args.horizontal!=1 or args.vertical!=1
+            or args.duration_hours is not None or step_s!=source['spec']['solver_step_h']*3600):
+        parser.error('Connector diagnostic must retain the connected source grid, step and duration.')
+    if args.observe_lateral_flows and (args.isolate_columns or args.horizontal!=1 or args.vertical!=1
+            or args.duration_hours is not None or step_s!=source['spec']['solver_step_h']*3600):
+        parser.error('Flow observations require unchanged connected source grid, step and duration.')
     if args.isolate_columns and (source['native'].get('connected') is not True
             or args.horizontal != 1 or args.vertical != 1 or args.duration_hours is not None
             or step_s != source['spec']['solver_step_h']*3600):
@@ -146,6 +156,11 @@ def main(argv=None):
     if args.isolate_columns:
         provenance['connectivity_control'] = dict(source_link_columns=True, selected_link_columns=False,
             interpretation='Counterfactual sealed internal interfaces; exterior outlet links retained.')
+    if args.observe_lateral_flows:
+        provenance['lateral_flow_observation_control']='Add lateral-link observations; separate physical controls are recorded independently.'
+    if args.lateral_conductivity!='stock':
+        provenance['lateral_conductivity_control']=dict(source='stock',selected=args.lateral_conductivity,
+            interpretation='Constitutive face-averaging sensitivity; not a calibrated replacement baseline.')
     args.output.parent.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
     def save(record):
@@ -156,7 +171,8 @@ def main(argv=None):
     try:
         inputs['geometry_mapping']='Cell subdivision of the saved source staircase; no ground resampling.'
         result=run_case(args.output.parent/(args.output.stem+'_files'),inputs,len(counts),layers,
-                        step_s,args.engine_seconds,column_cells=counts, link_columns=not args.isolate_columns)
+                        step_s,args.engine_seconds,column_cells=counts, link_columns=not args.isolate_columns,
+                        observe_lateral_flows=args.observe_lateral_flows,lateral_conductivity=args.lateral_conductivity)
         if args.isolate_columns and result['native']['connected'] is not False:
             raise ValueError('Isolation result still has lateral connectivity.')
         # run_case derives its material/time specification from the audited input record.
