@@ -135,18 +135,19 @@ class FixedMeshTests(unittest.TestCase):
                     'engine_binary_sha256':hashlib.sha256(b'engine').hexdigest(),
                     'engine':{'pin':'test'},'columns':2,'max_layers':4,
                     'spec':{'cells':4,'depth_m':1.4,'base':'sealed','surface_boundary':'reviewed_infiltration'},
-                    'native':{'column_cells':[4,2],'x_edges_m':[0,1,2],
+                    'native':{'column_cells':[4,2],'x_edges_m':[0,1,2],'connected':True,
                               'cell_height_m':.35,'surface_elevation_m':[1.4,.7],
                               'outlet_cells':[[1,0],[1,1],[0,0],[0,1]],'routed_runoff':False}}
             with patch('validation.geostudio_fixed_mesh.ROOT',root), \
                  patch('validation.geostudio_fixed_mesh.BINARY',Mock(read_bytes=lambda:b'engine')):
                 self.assertEqual(prepare(source,2,2),([8,8,4,4],8))
-                for change in ('outlet','height','engine','completion'):
+                for change in ('outlet','height','engine','completion','connectivity'):
                     bad=copy.deepcopy(source)
                     if change=='outlet':bad['native']['outlet_cells'].pop()
                     if change=='height':bad['native']['surface_elevation_m'][1]=.8
                     if change=='engine':bad['engine']['pin']='other'
                     if change=='completion':bad['state']='failed'
+                    if change=='connectivity':bad['native']['connected']=False
                     with self.subTest(change=change),self.assertRaises(ValueError):
                         prepare(bad,2,2)
 

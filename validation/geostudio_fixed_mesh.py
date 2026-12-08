@@ -82,6 +82,8 @@ def prepare(source, horizontal, vertical):
     if source['engine'] != json.loads((ROOT/'config/engine.json').read_text()):
         raise ValueError('Source and current engine identities differ.')
     run, spec = source['native'], source['spec']
+    if run.get('connected') is not True:
+        raise ValueError('Source must retain lateral connectivity; isolated cases are counterfactual outputs.')
     counts, layers = refine_counts(run['column_cells'], source['max_layers'], horizontal, vertical)
     n = len(run['column_cells'])
     if source['columns'] != n or spec['cells'] != source['max_layers']:
@@ -113,6 +115,8 @@ def main(argv=None):
                         help='Optional maximum step; at least 6 seconds and no larger than the source step.')
     parser.add_argument('--duration-hours',type=float,
                         help='Optional shorter prefix ending at a saved reference/output time.')
+    parser.add_argument('--isolate-columns',action='store_true',
+                        help='Counterfactual: remove only lateral soil links from a connected source; no other controls.')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args(argv)
     if args.source.resolve()==args.output.resolve():
@@ -122,6 +126,10 @@ def main(argv=None):
     source=json.loads(args.source.read_text())
     counts,layers=prepare(source,args.horizontal,args.vertical)
     step_s=controlled_step(source['spec']['solver_step_h'],args.step_seconds)
+    if args.isolate_columns and (source['native'].get('connected') is not True
+            or args.horizontal != 1 or args.vertical != 1 or args.duration_hours is not None
+            or step_s != source['spec']['solver_step_h']*3600):
+        parser.error('Isolation requires a connected source with unchanged grid, duration and step.')
     inputs, expected_spec = prefix_inputs(source, args.duration_hours)
     expected_spec.update(cells=layers, solver_step_h=step_s/3600)
     provenance=dict(source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
@@ -135,6 +143,9 @@ def main(argv=None):
                       selected_duration_h=expected_spec.get('duration_h'),
                       expected_spec_sha256=hashlib.sha256(json.dumps(
                           expected_spec, sort_keys=True, allow_nan=False).encode()).hexdigest())
+    if args.isolate_columns:
+        provenance['connectivity_control'] = dict(source_link_columns=True, selected_link_columns=False,
+            interpretation='Counterfactual sealed internal interfaces; exterior outlet links retained.')
     args.output.parent.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
     def save(record):
@@ -145,7 +156,9 @@ def main(argv=None):
     try:
         inputs['geometry_mapping']='Cell subdivision of the saved source staircase; no ground resampling.'
         result=run_case(args.output.parent/(args.output.stem+'_files'),inputs,len(counts),layers,
-                        step_s,args.engine_seconds,column_cells=counts)
+                        step_s,args.engine_seconds,column_cells=counts, link_columns=not args.isolate_columns)
+        if args.isolate_columns and result['native']['connected'] is not False:
+            raise ValueError('Isolation result still has lateral connectivity.')
         # run_case derives its material/time specification from the audited input record.
         if result['spec'] != expected_spec:
             raise ValueError('Source physical specification changed during refinement.')

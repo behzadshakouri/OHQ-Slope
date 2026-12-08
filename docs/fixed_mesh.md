@@ -45,6 +45,16 @@ The normal simulation resource limits still apply. A successful shorter run
 only supports that window; it cannot replace a failed full-duration comparison
 or establish drainage convergence.
 
+To diagnose lateral redistribution on an unchanged completed connected case,
+use `--horizontal 1 --vertical 1 --isolate-columns`. This explicit counterfactual
+removes internal lateral soil links while retaining vertical links, rainfall,
+all exterior seepage outlets and solver settings. It cannot be combined with
+grid, duration or time-step changes. Source and selected connectivity are recorded;
+an isolated case is rejected as a source for subsequent fixed-mesh controls.
+Removing links seals internal interfaces and changes the physical problem.
+The outcome diagnoses sensitivity to connectivity, not which baseline is more
+accurate. Retained exterior outlets mean horizontal boundary outflow can remain.
+
 Use identical physical probe coordinates to compare pressure histories. Unlike
 cell counts should not be paired by index for moisture comparisons; use physical
 mapping or a volume-weighted domain summary. Compare horizontal and vertical

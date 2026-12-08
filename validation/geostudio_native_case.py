@@ -99,7 +99,9 @@ def case_inputs(archive_path, manifest, boundary, duration=2.):
                 geometry_mapping='Nearest-height staircase sampled at each horizontal cell centre; unit flume width.')
 
 
-def run_case(folder, inputs, columns, layers, step_s, budget_s, *, column_cells=None):
+def run_case(folder, inputs, columns, layers, step_s, budget_s, *, column_cells=None, link_columns=True):
+    if type(link_columns) is not bool:
+        raise ValueError('Lateral connectivity must be a boolean.')
     spec = dict(inputs['spec'], cells=layers, solver_step_h=step_s/3600)
     validate_column(spec, 0.1)
     width = 2.
@@ -114,7 +116,7 @@ def run_case(folder, inputs, columns, layers, step_s, budget_s, *, column_cells=
             raise ValueError('Explicit staircase counts must match the grid and descend toward the toe.')
     run = grid_trial(folder, spec, [0]*columns, width_m=width, column_cells=counts,
                      exposed_step_outlets=True, right_outlet_rows=range(counts[-1]),
-                     engine_seconds=budget_s)
+                     engine_seconds=budget_s, link_columns=link_columns)
     probes = {}
     for name, ref in inputs['probes'].items():
         simulated = sample_at_probe(run, *ref['position_m'])
