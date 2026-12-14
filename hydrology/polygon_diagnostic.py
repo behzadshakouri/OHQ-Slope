@@ -29,7 +29,7 @@ def theta_at_pressure(spec, pressure):
 
 
 def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=None,
-                  flux_formulation='two_point'):
+                  flux_formulation='two_point', convex_cells=False):
     """Render sealed unit-thickness cells using native Soil and JSON links.
 
     Default two-point skew cells require constant total head. The separately
@@ -45,7 +45,7 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
     if total_head_m is not None and (isinstance(total_head_m, bool) or
             not isinstance(total_head_m, (int, float)) or not math.isfinite(total_head_m)):
         raise ValueError('Total head must be finite.')
-    mesh = preflight(polygon, columns, layers)
+    mesh = preflight(polygon, columns, layers, convex_cells=convex_cells)
     if not mesh['within_cell_budget']:
         raise ValueError('Polygon exceeds the unchanged 300-active-cell budget.')
     if flux_formulation not in ('two_point','corrected_diagnostic'):
@@ -127,10 +127,10 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
 
 
 def sealed_trial(folder, polygon, columns, layers, *, spec, total_head_m=None,
-                  flux_formulation='two_point'):
+                  flux_formulation='two_point', convex_cells=False):
     model, mesh, initial, spec = render_sealed(folder, polygon, columns, layers,
                                              spec=spec, total_head_m=total_head_m,
-                                             flux_formulation=flux_formulation)
+                                             flux_formulation=flux_formulation,convex_cells=convex_cells)
     raw = run_engine(model.parent, model)
     if set(raw) != set(initial):
         raise ValueError('Unexpected native polygon observations.')

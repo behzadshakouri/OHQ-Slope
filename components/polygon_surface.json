@@ -1,0 +1,20 @@
+{
+  "Polygon Reviewed Excess Link": {
+    "type": "link",
+    "description": "Zero-pressure reviewed capacity on one clipped upper face; no ponding or routing",
+    "face_z": {"type": "value", "default": "0", "unit": "m"},
+    "face_area": {"type": "value", "default": "1", "unit": "m^2"},
+    "normal_distance": {"type": "value", "default": "1", "unit": "m"},
+    "tangent_x": {"type": "value", "default": "0", "unit": "m"},
+    "tangent_z": {"type": "value", "default": "0", "unit": "m"},
+    "zero_head_capacity": {
+      "type": "expression",
+      "expression": "K_sat.s*face_area/normal_distance*(face_z-head.s-tangent_x*gradient_x.s-tangent_z*gradient_z.s)",
+      "unit": "m^3/day"
+    },
+    "flow": {
+      "type": "expression", "expression": "_max(0;Precipitation.e-zero_head_capacity)",
+      "applylimit": "false", "unit": "m^3/day"
+    }
+  }
+}

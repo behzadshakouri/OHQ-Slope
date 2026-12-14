@@ -134,3 +134,10 @@ general positivity, spatial convergence or nonlinear rainfall validity.
 Small-cell dynamics, physical boundary roles, projected rainfall/collector
 closure and transient refinement remain gates before this geometry replaces
 the existing flume solver. No polygon rainfall mode has been added to the app.
+
+An [offline polygon rainfall diagnostic](polygon_rainfall.md) now implements
+explicit sealed base/sides, projected upper-face rain and reviewed zero-pressure
+capacity/excess accounting. It first splits concave clipped cells into convex
+control volumes so each boundary distance has the correct positive orientation.
+This is separate from the default unsplit preflight and production app.
+Nonlinear stress checks and physical rainfall refinement remain required.

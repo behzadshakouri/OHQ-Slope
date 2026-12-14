@@ -62,8 +62,10 @@ and model export to native OHQ-MCMC. Offline [lateral-flow and continuation diag
 The [polygon-cell verification foundation](docs/polygon_mesh.md#native-verification-foundation)
 now runs sealed native OHQ storage/hydrostatic checks and physical-coordinate
 pressure reconstruction. An opt-in corrected native JSON flux supports sealed
-skew-face diagnostics and affine-field checks; polygon rainfall remains blocked
-pending boundary, small-cell and transient-accuracy verification.
+skew-face diagnostics and affine-field checks. The [offline polygon rainfall
+diagnostic](docs/polygon_rainfall.md) adds projected rain and reviewed excess
+accounting with sealed base/sides; its nonlinear and transient-accuracy gates
+remain open before experimental or FS use.
 
 ## Run locally
 

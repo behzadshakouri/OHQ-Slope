@@ -1,0 +1,48 @@
+{
+  "polygon_m": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0.28
+    ],
+    [
+      0.1,
+      0.28
+    ],
+    [
+      0.32,
+      0.06
+    ],
+    [
+      0.4,
+      0.06
+    ],
+    [
+      0.4,
+      0
+    ]
+  ],
+  "spec": {
+    "depth_m": 0.28,
+    "cells": 7,
+    "ksat_m_day": 0.5,
+    "alpha_per_m": 1.5,
+    "n": 1.6,
+    "theta_res": 0.05,
+    "theta_sat": 0.4,
+    "initial_theta": 0.3,
+    "specific_storage_per_m": 0.01,
+    "pore_connectivity": 0.5,
+    "rainfall_mm_h": 1.0,
+    "rain_duration_h": 0.25,
+    "duration_h": 0.25,
+    "output_interval_h": 0.05,
+    "solver_step_h": 0.008333333333333333,
+    "base": "sealed",
+    "formulation": "cell_centred",
+    "surface_boundary": "reviewed_infiltration"
+  }
+}

@@ -75,13 +75,31 @@ def contains(polygon, point):
     return inside
 
 
-def preflight(polygon, columns, layers, probes=None, cell_limit=300):
+def convex_parts(polygon):
+    """Split an x-monotone clipped profile at vertex x coordinates if concave."""
+    def convex(vertices):
+        turns=[(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])
+               for a,b,c in zip(vertices,vertices[1:]+vertices[:1],vertices[2:]+vertices[:2])]
+        return not (any(t>1e-12 for t in turns) and any(t< -1e-12 for t in turns))
+    if convex(polygon):return [polygon]
+    xs=sorted(set(p[0] for p in polygon));lo=min(p[1] for p in polygon);hi=max(p[1] for p in polygon)
+    parts=[rectangle_clip(polygon,a,b,lo,hi) for a,b in zip(xs,xs[1:])]
+    parts=[p for p in parts if area_centroid(p)[0]>1e-13]
+    if (not parts or any(not convex(p) for p in parts) or
+            abs(sum(area_centroid(p)[0] for p in parts)-area_centroid(polygon)[0])>1e-10):
+        raise ValueError('Unsupported concave cell; convex profile partition failed.')
+    return parts
+
+
+def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_cells=False):
     """Return exact clipped geometry, shared faces and centroid skew diagnostics.
 
     Intended for a single x-monotone soil section above a flat base. Cells are
     polygon intersections, NOT inputs supported by the current native renderer.
     """
     polygon = [tuple(p) for p in polygon]
+    if type(convex_cells) is not bool:
+        raise ValueError('convex_cells must be boolean.')
     if (len(polygon) < 3 or any(len(p) != 2 or not all(math.isfinite(v) for v in p)
                                for p in polygon)):
         raise ValueError('Expected a finite two-dimensional polygon.')
@@ -102,9 +120,11 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300):
             area, centre = area_centroid(vertices)
             if area <= 1e-13:
                 continue
-            index = len(cells)
-            cells.append(dict(id=index,column=i,layer_from_base=j,polygon_m=vertices,
-                              area_m2=area,centroid_m=centre,box_fraction=area/(dx*dz)))
+            for part in convex_parts(vertices) if convex_cells else [vertices]:
+                part_area,part_centre=area_centroid(part)
+                index = len(cells)
+                cells.append(dict(id=index,column=i,layer_from_base=j,polygon_m=part,
+                                  area_m2=part_area,centroid_m=part_centre,box_fraction=part_area/(dx*dz)))
     # A polygon corner on a grid line can split one Cartesian face into a
     # shared part and an exterior part. Split at every vertex before pairing.
     by_x, by_z = {}, {}
@@ -161,7 +181,7 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300):
         mapping[name] = dict(position_m=point,containing_cells=owners,
                              interpolation_defined=False)
     return dict(scope='Geometry only; no native forward model or pressure interpolation',
-                native_renderer_supported=False,columns=columns,layers=layers,
+                native_renderer_supported=False,convex_cells=convex_cells,columns=columns,layers=layers,
                 active_cells=len(cells),within_cell_budget=len(cells)<=cell_limit,
                 polygon_area_m2=total,partition_area_m2=summed,
                 area_closure_error_m2=summed-total,
