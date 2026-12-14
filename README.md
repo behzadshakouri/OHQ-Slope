@@ -67,6 +67,13 @@ diagnostic](docs/polygon_rainfall.md) adds projected rain and reviewed excess
 accounting with sealed base/sides; its nonlinear and transient-accuracy gates
 remain open before experimental or FS use.
 
+The [polygon stress audit](docs/polygon_stress.md) checks constitutive states,
+small cells and accepted-state flow limiting. A native linear control
+demonstrates that the corrected stencil does not preserve all head extrema;
+the water-Jacobian source audit also finds missing nonlocal derivatives.
+Verified engine support, stabilization and independent accuracy assessment
+remain required.
+
 ## Run locally
 
 Python 3.10 or newer is sufficient; the current app uses only its standard library. No front-end build or package installation is needed.

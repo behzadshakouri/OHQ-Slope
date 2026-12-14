@@ -55,8 +55,11 @@ no precipitation balance inflow, preventing a duplicate rain source.
 The soil block's storage-equivalent `area*depth` remains exact clipped volume;
 its `area` is never used as rain-catchment area. Boundary links do not define
 gradient RHS quantities, so they do not change the internal least-squares
-stencil's `.v` averaging count. Native interpreter evaluation, full Jacobian,
-strict Newton controls and the existing process limits remain in use.
+stencil's `.v` averaging count. Native interpreter evaluation, strict Newton
+controls and the existing process limits remain in use. The
+[source/stress audit](polygon_stress.md) identifies an endpoint-only water
+Jacobian despite the requested `Full` transport setting; wider water-gradient
+derivatives require a separately verified engine extension.
 
 Every accepted native time is checked against independent scheduled rainfall:
 
@@ -83,6 +86,10 @@ Provide JSON containing `polygon_m` vertices and a complete column-style `spec`
 with `formulation=cell_centred`, `surface_boundary=reviewed_infiltration` and
 `base=sealed`. Optional top-level `total_head_m` initializes a manufactured
 constant-total-head state, including native compression where admissible.
+Polygon geometry and discretization come from `polygon_m` and the explicit
+column/layer counts. Column-style `depth_m` and `cells` are retained for shared
+specification validation; the returned polygon mesh defines actual cell
+volumes and elevations in this diagnostic.
 
 ```sh
 python3 -m validation.polygon_rainfall inputs.json --columns 4 --layers 7 \
@@ -106,3 +113,9 @@ rain, no-rain exfiltration and comparison with the existing rectangular native
 reviewed boundary. These do not establish general positivity, wetting-front
 accuracy, spatial convergence, long-event robustness or experimental agreement.
 Those gates precede physical use and FS uncertainty analysis.
+
+The [stress and maximum-principle audit](polygon_stress.md) now records
+accepted-state applied versus unscaled internal flows and supplies a native
+linear-diffusion counterexample to unconditional head-bound preservation.
+The corrected formulation remains a diagnostic while its stabilization and
+nonlinear/independent accuracy gates are assessed.

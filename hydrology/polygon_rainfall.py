@@ -66,6 +66,9 @@ def render_rainfall(folder, polygon, columns, layers, *, spec, total_head_m=None
     def observe(name,obj,quantity):
         lines.append(f'create observation;type=Observation,name={name},object={obj},expression={quantity},'
                      'observed_data=,error_structure=normal,error_standard_deviation=1')
+    for k in range(len(mesh['internal_faces'])):
+        name=f'unlimited_flow_{k}';initial[name]=None
+        observe(name,f'Face{k}','darcy_flux')
     top=[f for f in roles if f['role']=='reviewed_rainfall']
     for k,face in enumerate(top):
         area=face['horizontal_area_m2']
@@ -140,6 +143,9 @@ def rainfall_trial(folder, polygon, columns, layers, *, spec, total_head_m=None)
     theta=[v for name,series in raw.items() if name.startswith('theta_') for _,v in series]
     surface_max=max(abs(v) for name,series in raw.items() if name.startswith('surface_storage_') for _,v in series)
     min_increment=min(b[1]-a[1] for name,series in raw.items() if name.startswith('excess_storage_') for a,b in zip(series,series[1:]))
+    limiter_differences=[abs(v-raw[f'flow_{k}'][i][1])
+                         for k in range(len(mesh['internal_faces']))
+                         for i,(_,v) in enumerate(raw[f'unlimited_flow_{k}']) if i]
     criteria={name:value<1e-10 for name,value in errors.items()}
     criteria.update(moisture_bounds=min(theta)>spec['theta_res'] and max(theta)<1,
                     zero_surface_storage=surface_max<1e-10,nondecreasing_collectors=min_increment>-1e-10)
@@ -149,5 +155,8 @@ def rainfall_trial(folder, polygon, columns, layers, *, spec, total_head_m=None)
                 projected_rainfall_area_m2=projected,actual_rainfall_surface_area_m2=math.fsum(f['face_area'] for f in top),
                 initial_soil_storage_m3=soil0,theta_range=[min(theta),max(theta)],
                 max_surface_storage_m3=surface_max,minimum_collector_increment_m3=min_increment,
+                internal_limiter=dict(max_rate_change_m3_day=max(limiter_differences,default=0.),
+                                      changed_samples=sum(v>1e-12 for v in limiter_differences),
+                                      samples=len(limiter_differences),rate_tolerance_m3_day=1e-12),
                 model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
                 surface_template_sha256=hashlib.sha256((ROOT/'components/polygon_surface.json').read_bytes()).hexdigest())

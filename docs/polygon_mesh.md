@@ -110,8 +110,12 @@ their product is unchanged; one RHS expression serves both cells.
 Rank-deficient stars are rejected rather than silently regularized.
 Each face uses one flow balance, preserving paired exchange. In actual Soil
 runs, conductivity is the existing arithmetic adjacent value and native
-storage limiting remains active. A full Jacobian rebuilt each Newton
-iteration covers the wider stencil; dependency-graph completeness is not assumed.
+storage limiting remains active. Jacobian refresh is requested every Newton
+iteration. A later [source/stress audit](polygon_stress.md) found that the
+`Full` setting controls transport, while water uses an endpoint-only
+`JacobianDirect`: this omits nonlocal gradient derivatives. The earlier
+assumption that the setting covered the wider water stencil was incorrect.
+Correct water-Jacobian support is an open gate.
 
 ```sh
 python3 -m validation.polygon_flux geometry.json --columns 4 --layers 7 \
