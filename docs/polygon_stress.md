@@ -75,6 +75,11 @@ the actual discrete residual rather than inferred from global mass balance.
 Any engine extension belongs in an isolated upstream branch with full versus
 assembled Jacobian checks before deliberately changing the dependency pin.
 
+An [isolated full water-Jacobian candidate](water_jacobian.md) now supplies
+complete residual differences and independent native derivative controls. Its
+patch is retained separately; the production dependency remains pinned. Dense
+assembly cost, spatial extrema and transient accuracy remain separate gates.
+
 ## Nonlinear trajectory audit
 
 Saved polygon rainfall runs can be audited without rerunning hydrology.

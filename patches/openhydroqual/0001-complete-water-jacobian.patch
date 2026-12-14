@@ -1,0 +1,340 @@
+From 23e06a0d75e2e1b2a21d19faf5833fe1b5d2ea79 Mon Sep 17 00:00:00 2001
+From: Behzad Shakouri <behzad.shakouri92@gmail.com>
+Date: Mon, 14 Dec 2026 11:21:14 -0500
+Subject: [PATCH] Add opt-in complete water residual Jacobian with
+ storage-scaled probes
+
+---
+ aquifolium/include/System.h   |  7 +++
+ aquifolium/src/System.cpp     | 85 +++++++++++++++++++++++++++++++++--
+ resources/settings.json       | 18 ++++++++
+ tests/water_full_jacobian.cpp | 73 ++++++++++++++++++++++++++++++
+ tests/water_full_jacobian.md  | 37 +++++++++++++++
+ 5 files changed, 217 insertions(+), 3 deletions(-)
+ create mode 100644 tests/water_full_jacobian.cpp
+ create mode 100644 tests/water_full_jacobian.md
+
+diff --git a/aquifolium/include/System.h b/aquifolium/include/System.h
+index 94a30d5..acfa224 100644
+--- a/aquifolium/include/System.h
++++ b/aquifolium/include/System.h
+@@ -133,6 +133,10 @@ struct solversettings
+     /// Default since it is exact and much faster for models with many blocks;
+     /// set jacobian_assembly = Full to fall back.
+     bool dependency_jacobian = true;
++    /// Water only: opt-in complete residual differences, including nonlocal
++    /// expression dependencies. Endpoint remains the compatibility default.
++    bool full_water_jacobian = false;
++    double water_jacobian_relative_step = 1e-7;
+     /// Assemble both ways and report max|difference|. Diagnostic only; slow.
+     bool verify_jacobian = false;
+     /// Resample every time series onto a uniform grid of spacing dt0 at the
+@@ -994,6 +998,7 @@ public:
+ protected:
+ 
+ private:
++    friend struct WaterJacobianTestAccess;
+ 
+     // =====================================================================
+     // Entity containers
+@@ -1047,6 +1052,8 @@ private:
+                               int perturbed_index, CVector_arma& F);
+     /// Blocks whose residuals can change when the given block's state changes.
+     std::vector<int> AffectedBlocks(int blockno);
++    CMatrix_arma WaterJacobian(const std::string& variable, CVector_arma& X);
++    CMatrix_arma JacobianWaterFull(const std::string& variable, CVector_arma& X);
+     CMatrix_arma JacobianDirect(const std::string& variable, CVector_arma& X, bool transport);
+     CVector_arma Jacobian(const std::string& variable, CVector_arma& V, CVector_arma& F0, int i, bool transport = false);
+ #ifdef SUPER_LU
+diff --git a/aquifolium/src/System.cpp b/aquifolium/src/System.cpp
+index 0d9c0b3..fc81f4d 100644
+--- a/aquifolium/src/System.cpp
++++ b/aquifolium/src/System.cpp
+@@ -1130,6 +1130,8 @@ bool System::Solve(bool applyparameters, bool uniformizeoutput)
+         st.push_back({"jacobian_method",       SolverSettings.use_sparse_solver ? "Sparse"
+                                           : (SolverSettings.direct_jacobian ? "Direct" : "Inverse Jacobian")});
+         st.push_back({"jacobian_assembly",     SolverSettings.dependency_jacobian ? "Dependency" : "Full"});
++        st.push_back({"water_jacobian_assembly", SolverSettings.full_water_jacobian ? "Full" : "Endpoint"});
++        st.push_back({"water_jacobian_relative_step", aquiutils::numbertostring(SolverSettings.water_jacobian_relative_step)});
+         st.push_back({"maximum_time_allowed",  aquiutils::numbertostring(SolverSettings.maximum_simulation_time)});
+         st.push_back({"blocks",                aquiutils::numbertostring(int(blocks.size()))});
+         st.push_back({"links",                 aquiutils::numbertostring(int(links.size()))});
+@@ -1969,6 +1971,14 @@ bool System::SetProp(const string &s, const double &val)
+ bool System::SetSystemSettingsObjectProperties(const string &s, const string &val, bool check_criteria)
+ {
+     bool out = SetProperty(s,val);
++    // A Settings template entry must not turn a rejected new water-Jacobian
++    // value into success or retain invalid text for a later settings reload.
++    if (!out && (s == "water_jacobian_assembly" || s == "water_jacobian_relative_step"))
++    {
++        errorhandler.Append("", "System", "SetSystemSettingsObjectProperties",
++                            "Invalid value '" + val + "' for property '" + s + "'", 631);
++        return false;
++    }
+     for (unsigned int i=0; i<Settings.size(); i++)
+     {
+         for (unordered_map<string, Quan>::iterator j=Settings[i].GetVars()->begin(); j!=Settings[i].GetVars()->end(); j++)
+@@ -2061,6 +2071,23 @@ bool System::SetProperty(const string &s, const string &val)
+         if (val=="Dependency") SolverSettings.dependency_jacobian=true;
+         return true;
+     }
++    if (s=="water_jacobian_assembly")
++    {
++        if (val != "Full" && val != "Endpoint") return false;
++        SolverSettings.full_water_jacobian = (val == "Full");
++        return true;
++    }
++    if (s=="water_jacobian_relative_step")
++    {
++        // Reject malformed/non-finite steps, including trailing characters.
++        try {
++            size_t used = 0;
++            double step = std::stod(val, &used);
++            if (used != val.size() || !std::isfinite(step) || step < 1e-10 || step > 1e-3) return false;
++            SolverSettings.water_jacobian_relative_step = step;
++            return true;
++        } catch (...) { return false; }
++    }
+     if (s=="verify_jacobian")
+     {
+         SolverSettings.verify_jacobian = aquiutils::atoi(val);
+@@ -2766,7 +2793,7 @@ bool System::OneStepSolve(unsigned int statevarno, bool transport)
+                         J = Jacobian(variable, X, transport);
+                 }
+                 else
+-                    J = JacobianDirect(variable, X, transport);
++                    J = WaterJacobian(variable, X);
+ 
+ 
+                 SolverTempVars.epoch_count ++;
+@@ -3659,6 +3686,58 @@ CMatrix_arma System::JacobianDependency(const string &variable, CVector_arma &X,
+     return Transpose(M);
+ }
+ 
++CMatrix_arma System::WaterJacobian(const string &variable, CVector_arma &X)
++{
++    return SolverSettings.full_water_jacobian ? JacobianWaterFull(variable, X)
++                                              : JacobianDirect(variable, X, false);
++}
++
++CMatrix_arma System::JacobianWaterFull(const string &variable, CVector_arma &X)
++{
++    SolverTempVars.jacobian_assemblies++;
++    const double started = ohq_now_seconds();
++    CMatrix_arma J(X.size());
++    const CVector_arma F0 = GetResiduals(variable, X, false);
++    const vector<double> baseline_throughput = SolverTempVars.block_flux_scale;
++    // GetResiduals resets every block/link expression cache and applies the
++    // actual rigid, inflow and availability-limiter equations. Do not infer
++    // sparsity from endpoints: .v expressions may reach beyond one hop.
++    try {
++        for (int col = 0; col < X.size(); ++col)
++        {
++            const double past = blocks[col].GetVal(variable, Expression::timing::past);
++            // A limited unknown is a dimensionless factor, not stored water.
++            // For storage avoid an absolute +1 m3 perturbation on tiny cells.
++            // Empty collectors need a scale resolvable against their inflow:
++            // use the water exchanged over this timestep, frozen at baseline.
++            const double scale = blocks[col].GetLimitedOutflow() ? std::max(1.0, fabs(X[col]))
++                : std::max(1e-12, std::max(std::max(fabs(X[col]), fabs(past)),
++                                          fabs(dt()) * baseline_throughput[col]));
++            const double h = SolverSettings.water_jacobian_relative_step * scale;
++            CVector_arma plus(X), minus(X);
++            plus[col] += h;
++            minus[col] -= h;
++            const CVector_arma Fplus = GetResiduals(variable, plus, false);
++            CVector_arma gradient;
++            // Do not probe negative storage when evaluating at a dry state.
++            if (!blocks[col].GetLimitedOutflow() && minus[col] < 0)
++                gradient = (Fplus - F0) / (plus[col] - X[col]);
++            else {
++                const CVector_arma Fminus = GetResiduals(variable, minus, false);
++                gradient = (Fplus - Fminus) / (plus[col] - minus[col]);
++            }
++            for (int row = 0; row < X.size(); ++row) J(row,col) = gradient[row];
++        }
++    } catch (...) {
++        GetResiduals(variable, X, false);
++        throw;
++    }
++    // Restore quantities, flow factors, throughput scales and caches at X.
++    GetResiduals(variable, X, false);
++    SolverTempVars.seconds_in_assembly += ohq_now_seconds() - started;
++    return J;
++}
++
+ CMatrix_arma System::Jacobian(const string &variable, CVector_arma &X, bool transport)
+ {
+     SolverTempVars.jacobian_assemblies++;
+@@ -6783,7 +6862,7 @@ bool System::ComputeNewtonStep(const string &variable, CVector_arma &X, CVector_
+         if (SolverTempVars.updatejacobian[statevarno])
+         {
+             CMatrix_arma J = transport ? Jacobian(variable, X, transport)
+-                                       : JacobianDirect(variable, X, transport);
++                                       : WaterJacobian(variable, X);
+             SolverTempVars.epoch_count++;
+             if (SolverSettings.scalediagonal)
+                 J.ScaleDiagonal(1.0 / SolverTempVars.NR_coefficient[statevarno]);
+@@ -6858,7 +6937,7 @@ bool System::ComputeNewtonStep(const string &variable, CVector_arma &X, CVector_
+         if (transport)
+             J = Jacobian(variable, X, transport);
+         else
+-            J = JacobianDirect(variable, X, transport);
++            J = WaterJacobian(variable, X);
+ 
+         SolverTempVars.epoch_count++;
+ 
+diff --git a/resources/settings.json b/resources/settings.json
+index 2ef7b7f..38dce42 100644
+--- a/resources/settings.json
++++ b/resources/settings.json
+@@ -302,6 +302,24 @@
+    "helptext": "How many times the solver may return to the same snapshot before refusing. The limit prevents returning to a state it cannot get past. If oscillation suppression reports that it gave up, raising this together with more frequent snapshots gives it more room.",
+    "ask_user": "false",
+    "code": "restore_point_max_uses"
++  },
++  "water_jacobian_assembly": {
++   "type": "string",
++   "default": "Endpoint",
++   "description": "Water Jacobian assembly",
++   "helptext": "Endpoint retains the traditional local derivative assembly. Full differences the entire water residual, including nonlocal expression dependencies. Transport jacobian_assembly is separate. Full costs two residual evaluations per water unknown.",
++   "ask_user": "true",
++   "delegate": "ComboBox, items: Endpoint, Full",
++   "code": "water_jacobian_assembly"
++  },
++  "water_jacobian_relative_step": {
++   "type": "number",
++   "default": "1e-7",
++   "description": "Full water Jacobian relative perturbation",
++   "helptext": "Relative finite-difference step (1e-10 to 1e-3), scaled by current/past storage, or unit scale for an availability factor. Check step sensitivity near constitutive transitions.",
++   "ask_user": "true",
++   "delegate": "ValueBox",
++   "code": "water_jacobian_relative_step"
+   }
+  },
+  "general_parameters": {
+diff --git a/tests/water_full_jacobian.cpp b/tests/water_full_jacobian.cpp
+new file mode 100644
+index 0000000..6228b97
+--- /dev/null
++++ b/tests/water_full_jacobian.cpp
+@@ -0,0 +1,73 @@
++// Native regression: full water residual derivatives, arbitrary graph reach,
++// state/cache restoration, availability factors and small storage scales.
++#include "System.h"
++#include "Script.h"
++#include <QCoreApplication>
++#include <fstream>
++#include <iostream>
++#include <stdexcept>
++#include <iomanip>
++
++struct WaterJacobianTestAccess {
++ static void run(System& s, const char* matrix) {
++  s.InitializeSolver(false);
++  auto X=s.GetStateVariables("Storage",Expression::timing::present,false);
++  const int n=X.size();
++  auto baseline=s.GetResiduals("Storage",X,false);
++  s.SolverSettings.full_water_jacobian=true;
++  auto J=s.WaterJacobian("Storage",X);
++  double worst=0,scale=0,restore=0;
++  const bool nonlinear=std::string(matrix)=="-";
++  if(!nonlinear){
++  std::ifstream input(matrix);int size; input>>size;
++  if(!input || size!=n)throw std::runtime_error("bad independent matrix size");
++  for(int i=0;i<n;++i)for(int j=0;j<n;++j){
++   double expected;input>>expected;
++   if(!input)throw std::runtime_error("truncated independent matrix");
++   worst=std::max(worst,std::abs(J(i,j)-expected));scale=std::max(scale,std::abs(expected));
++  }
++  }
++  auto after=s.GetResiduals("Storage",X,false);
++  for(int i=0;i<n;++i){
++   restore=std::max(restore,std::abs(after[i]-baseline[i]));
++   if(s.block(i)->GetVal("Storage",Expression::timing::present)!=X[i])throw std::runtime_error("state not restored");
++  }
++  if(worst>2e-7*scale || restore>1e-14)throw std::runtime_error("independent linear operator or restoration mismatch");
++  std::cout<<std::setprecision(17)<<"linear max_error="<<worst<<" scale="<<scale<<" restoration="<<restore<<"\n";
++  // Compare against independent five-point derivatives with a larger step.
++  // Include one availability factor and a zero-storage block. The RHS and
++  // limited-flow equations remain the engine's actual residuals.
++  for(int mode=0;mode<(nonlinear ? 1 : 3);++mode){
++   // Rigid balance unknowns are not storage-availability factors.
++   if(mode==1 && s.blocks[0].isrigid("Storage"))continue;
++   s.blocks[0].SetLimitedOutflow(mode==1);
++   auto Y=X;if(mode==1)Y[0]=.6;if(mode==2)Y[0]=0;
++   auto F=s.GetResiduals("Storage",Y,false);
++   auto M=s.WaterJacobian("Storage",Y);
++   double error=0,refscale=0;
++   for(int j=0;j<n;++j){
++    double h=(nonlinear ? 2e-8 : 2e-5)*std::max(1e-12,std::max(std::abs(Y[j]),std::abs(X[j])));
++    if(mode==1 && j==0)h=2e-5;
++    auto p=Y,pp=Y,m=Y,mm=Y;p[j]+=h;pp[j]+=2*h;m[j]-=h;mm[j]-=2*h;
++    auto fp=s.GetResiduals("Storage",p,false),fpp=s.GetResiduals("Storage",pp,false);
++    CVector_arma ref;
++    if(Y[j]==0)ref=(-3*F+4*fp-fpp)/(2*h);
++    else {auto fm=s.GetResiduals("Storage",m,false),fmm=s.GetResiduals("Storage",mm,false);ref=(-1*fpp+8*fp-8*fm+fmm)/(12*h);}
++    for(int i=0;i<n;++i){error=std::max(error,std::abs(M(i,j)-ref[i]));refscale=std::max(refscale,std::abs(ref[i]));}
++   }
++   if(error>2e-6*refscale)throw std::runtime_error("five-point derivative mismatch");
++   auto R=s.GetResiduals("Storage",Y,false);for(int i=0;i<n;++i)if(std::abs(R[i]-F[i])>1e-14)throw std::runtime_error("residual changed after probing");
++   std::cout<<"mode="<<mode<<" five_point_error="<<error<<" scale="<<refscale<<"\n";
++  }
++  if(s.SetSystemSettingsObjectProperties("water_jacobian_relative_step","nan") ||
++     s.SetSystemSettingsObjectProperties("water_jacobian_relative_step","1e-7junk") ||
++     s.SetSystemSettingsObjectProperties("water_jacobian_assembly","typo"))throw std::runtime_error("invalid setting accepted");
++ }
++};
++int main(int argc,char**argv){
++ QCoreApplication app(argc,argv);if(argc!=5)return 2;
++ try{System s;s.SetSilent(true);s.SetDefaultTemplatePath(argv[1]);s.SetWorkingFolder(argv[2]);Script script(argv[3],&s);
++ if(!s.CreateFromScript(script,std::string(argv[1])+"settings.json"))return 3;
++ WaterJacobianTestAccess::run(s,argv[4]);std::cout<<"PASS full water Jacobian\n";
++ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
++}
+diff --git a/tests/water_full_jacobian.md b/tests/water_full_jacobian.md
+new file mode 100644
+index 0000000..913704e
+--- /dev/null
++++ b/tests/water_full_jacobian.md
+@@ -0,0 +1,37 @@
++# Complete water residual Jacobian regression
++
++`water_full_jacobian.cpp` is a native test executable linked against all console
++build objects except `main.o`. Use the same compiler flags and libraries as the
++Qt6 console build. It accepts:
++
++```
++water_full_jacobian_test RESOURCES_DIRECTORY/ WORKING_DIRECTORY/ MODEL.ohq EXPECTED_MATRIX.txt
++```
++
++The script must create a sealed constant-conductivity model with Storage as its
++water balance unknown. The matrix file contains its dimension, then row-major
++entries of the independently assembled residual Jacobian, including 1/dt for
++non-rigid storage rows. Use `-` instead of the matrix path for a nonlinear Soil
++model: this checks the baseline against smaller-step five-point residual
++derivatives rather than a constant operator. Tests throw/exit nonzero without
++relying on assert (release builds define NDEBUG).
++
++The test checks centered full differences, state/cache restoration, dry-state
++one-sided differences, availability factors, rigid balances and invalid settings.
++Rigid balances are not also interpreted as storage-availability factors. The
++nonlinear check does not deliberately cross constitutive branches and is not a
++proof of differentiability at their switch points.
++
++OHQ-Slope's `scripts/check_water_jacobian.py` generates the independent skew and
++rectangular operator fixtures and runs this test with its retained offline Soil
++controls. No experimental observations are required. The default endpoint water
++assembly is unchanged; opt into the candidate with:
++
++```
++setvalue;object=system,quantity=water_jacobian_assembly,value=Full
++setvalue;object=system,quantity=water_jacobian_relative_step,value=1e-7
++```
++
++The second setting permits finite relative steps from 1e-10 to 1e-3. Complete
++finite differences are expensive and do not change the spatial flux stencil or
++provide a maximum principle. `jacobian_assembly` still controls transport only.
+-- 
+2.34.1
+

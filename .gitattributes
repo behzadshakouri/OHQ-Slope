@@ -1,0 +1,2 @@
+# Preserve unified-diff context and mail signature whitespace in saved patches.
+patches/openhydroqual/*.patch -whitespace

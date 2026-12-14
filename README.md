@@ -71,8 +71,10 @@ The [polygon stress audit](docs/polygon_stress.md) checks constitutive states,
 small cells and accepted-state flow limiting. A native linear control
 demonstrates that the corrected stencil does not preserve all head extrema;
 the water-Jacobian source audit also finds missing nonlocal derivatives.
-Verified engine support, stabilization and independent accuracy assessment
-remain required.
+An [isolated upstream water-Jacobian candidate](docs/water_jacobian.md) adds
+complete residual derivatives and explicit perturbation scaling without changing
+the production dependency. It remains an offline diagnostic: stabilization,
+bounded larger runs and independent accuracy assessment remain required.
 
 ## Run locally
 

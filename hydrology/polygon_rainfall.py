@@ -99,6 +99,11 @@ def render_rainfall(folder, polygon, columns, layers, *, spec, total_head_m=None
 def rainfall_trial(folder, polygon, columns, layers, *, spec, total_head_m=None):
     model,mesh,roles,initial,spec=render_rainfall(folder,polygon,columns,layers,spec=spec,total_head_m=total_head_m)
     raw=run_engine(model.parent,model)
+    return audit_rainfall(raw,mesh,spec,roles,initial,total_head_m=total_head_m,model=model)
+
+
+def audit_rainfall(raw, mesh, spec, roles, initial, *, total_head_m=None, model=None):
+    """Audit native endpoint histories without choosing or executing an engine."""
     times=[t for t,_ in raw.get('storage_0',[])]
     if (set(raw)!=set(initial) or len(times)<2 or abs(times[0])>1e-10 or
             abs(times[-1]-spec['duration_h'])>1e-8 or any(b<=a for a,b in zip(times,times[1:])) or
@@ -158,5 +163,5 @@ def rainfall_trial(folder, polygon, columns, layers, *, spec, total_head_m=None)
                 internal_limiter=dict(max_rate_change_m3_day=max(limiter_differences,default=0.),
                                       changed_samples=sum(v>1e-12 for v in limiter_differences),
                                       samples=len(limiter_differences),rate_tolerance_m3_day=1e-12),
-                model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
+                model_sha256=hashlib.sha256(model.read_bytes()).hexdigest() if model is not None else None,
                 surface_template_sha256=hashlib.sha256((ROOT/'components/polygon_surface.json').read_bytes()).hexdigest())
