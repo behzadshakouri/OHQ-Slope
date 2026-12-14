@@ -1,0 +1,8 @@
+{
+  "base_commit": "23e06a0d75e2e1b2a21d19faf5833fe1b5d2ea79",
+  "candidate_commit": "932bd61b5c0efd3a164d71556baf7d79f8f9e422",
+  "branch": "slope/colored-water-jacobian",
+  "patch_sha256": "ccdb218c30d400767e816038f7c135e8d28350e1944f039725448f4252e90a8e",
+  "requires": "0001-complete-water-jacobian.patch",
+  "status": "Local opt-in candidate; explicit model support required; production pin unchanged; not pushed"
+}

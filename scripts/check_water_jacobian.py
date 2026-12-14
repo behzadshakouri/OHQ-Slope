@@ -18,6 +18,7 @@ from validation.polygon_stress import operator_audit
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for key in ['source','build','archive','output']:p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--initial-rainfall',type=Path,help='Additional initial Full/Colored comparison on a frozen rainfall model')
     a=p.parse_args();a.source=a.source.resolve();a.build=a.build.resolve();a.output=a.output.resolve()
     a.output.mkdir(parents=True,exist_ok=False)
     lines=(a.build/'Makefile').read_text().splitlines()
@@ -58,6 +59,16 @@ def main():
         text=(src/'polygon_sealed.ohq').read_text().replace(str(ROOT/'OpenHydroQual/resources'),str(a.source/'resources'))
         (folder/'control.ohq').write_text(text)
         cmd=[str(test),str(a.source/'resources')+'/',str(folder)+'/',str(folder/'control.ohq'),'-']
+        with (folder/'test.log').open('w') as log:
+            result=subprocess.run(cmd,cwd=folder,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1'},stdout=log,stderr=subprocess.STDOUT)
+        outcomes.append(dict(control=folder.name,exit_code=result.returncode,command=cmd))
+        print(folder.name,result.returncode,flush=True)
+    if a.initial_rainfall:
+        folder=a.output/'rainfall_initial';folder.mkdir()
+        text=a.initial_rainfall.read_text()
+        (folder/'control.ohq').write_text(text)
+        (folder/'rainfall.csv').write_bytes((a.initial_rainfall.parent/'rainfall.csv').read_bytes())
+        cmd=[str(test),str(a.source/'resources')+'/',str(folder)+'/',str(folder/'control.ohq'),'--initial']
         with (folder/'test.log').open('w') as log:
             result=subprocess.run(cmd,cwd=folder,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1'},stdout=log,stderr=subprocess.STDOUT)
         outcomes.append(dict(control=folder.name,exit_code=result.returncode,command=cmd))

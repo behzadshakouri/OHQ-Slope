@@ -1,0 +1,86 @@
+From d6dc823bdcbf4c5761b4541ac2992b3c8a522e1e Mon Sep 17 00:00:00 2001
+From: Behzad Shakouri <behzad.shakouri92@gmail.com>
+Date: Mon, 14 Dec 2026 11:59:34 -0500
+Subject: [PATCH] Preserve verification through boolean settings reload and log
+ effective flags
+
+---
+ aquifolium/src/System.cpp     | 7 ++++++-
+ resources/settings.json       | 2 +-
+ tests/water_full_jacobian.cpp | 5 +++++
+ tests/water_full_jacobian.md  | 8 ++++++++
+ 4 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/aquifolium/src/System.cpp b/aquifolium/src/System.cpp
+index 9319836..ab48211 100644
+--- a/aquifolium/src/System.cpp
++++ b/aquifolium/src/System.cpp
+@@ -1131,6 +1131,8 @@ bool System::Solve(bool applyparameters, bool uniformizeoutput)
+                                           : (SolverSettings.direct_jacobian ? "Direct" : "Inverse Jacobian")});
+         st.push_back({"jacobian_assembly",     SolverSettings.dependency_jacobian ? "Dependency" : "Full"});
+         st.push_back({"water_jacobian_assembly", SolverSettings.colored_water_jacobian ? "Colored" : (SolverSettings.full_water_jacobian ? "Full" : "Endpoint")});
++        st.push_back({"verify_jacobian", SolverSettings.verify_jacobian ? "1" : "0"});
++        st.push_back({"update_jacobian_every_iteration", SolverSettings.update_jacobian_every_iteration ? "Yes" : "No"});
+         st.push_back({"water_jacobian_relative_step", aquiutils::numbertostring(SolverSettings.water_jacobian_relative_step)});
+         st.push_back({"maximum_time_allowed",  aquiutils::numbertostring(SolverSettings.maximum_simulation_time)});
+         st.push_back({"blocks",                aquiutils::numbertostring(int(blocks.size()))});
+@@ -2116,7 +2118,10 @@ bool System::SetProperty(const string &s, const string &val)
+     }
+     if (s=="verify_jacobian")
+     {
+-        SolverSettings.verify_jacobian = aquiutils::atoi(val);
++        // Boolean Settings quantities serialize as Yes/No on reload.
++        // atoi("Yes") silently disabled verification after a script requested 1.
++        const string flag=aquiutils::trim(aquiutils::tolower(val));
++        SolverSettings.verify_jacobian = (flag=="yes" || flag=="true" || aquiutils::atoi(flag)!=0);
+         return true;
+     }
+     if (s=="update_jacobian_every_iteration")
+diff --git a/resources/settings.json b/resources/settings.json
+index 6cc7173..d634d29 100644
+--- a/resources/settings.json
++++ b/resources/settings.json
+@@ -254,7 +254,7 @@
+    "code": "jacobian_assembly"
+   },
+   "verify_jacobian": {
+-   "type": "bool",
++   "type": "boolean",
+    "default": "0",
+    "description": "Verify Jacobian assembly (diagnostic)",
+    "helptext": "Assembles the Jacobian both ways and logs the largest disagreement. Roughly doubles the cost of every step; for diagnosis, not production.",
+diff --git a/tests/water_full_jacobian.cpp b/tests/water_full_jacobian.cpp
+index 86cc777..257cd2d 100644
+--- a/tests/water_full_jacobian.cpp
++++ b/tests/water_full_jacobian.cpp
+@@ -101,6 +101,11 @@ struct WaterJacobianTestAccess {
+   s.SolverSettings.water_jacobian_rows=good;s.SolverSettings.colored_water_jacobian=false;s.SolverSettings.verify_jacobian=false;
+   const auto bad=s.GetWorkingFolder()+"bad_pattern.txt";
+   {std::ofstream f(bad);f<<n<<"\n2 0 0\n";}
++  // Exercise the same settings reload as the console, not only direct fields.
++  s.SetSystemSettingsObjectProperties("verify_jacobian","1");s.SetSystemSettings();
++  if(!s.SolverSettings.verify_jacobian)throw std::runtime_error("verification disabled by settings reload");
++  s.SetSystemSettingsObjectProperties("verify_jacobian","0");s.SetSystemSettings();
++  if(s.SolverSettings.verify_jacobian)throw std::runtime_error("verification not disabled by settings reload");
+   if(s.SetSystemSettingsObjectProperties("water_jacobian_pattern",bad))throw std::runtime_error("malformed support accepted");
+   if(s.SetSystemSettingsObjectProperties("water_jacobian_relative_step","nan") ||
+      s.SetSystemSettingsObjectProperties("water_jacobian_relative_step","1e-7junk") ||
+diff --git a/tests/water_full_jacobian.md b/tests/water_full_jacobian.md
+index 23fadfa..2a81d9e 100644
+--- a/tests/water_full_jacobian.md
++++ b/tests/water_full_jacobian.md
+@@ -60,3 +60,11 @@ incorrect diagonal-only pattern. Passing `--initial` as the matrix argument
+ checks only initial Full/Colored parity; OHQ-Slope uses this for the full 362-block
+ rainfall model. Its Python generator additionally restricts template hashes,
+ block/link types and scalar assignments to the audited polygon renderer.
++
++The verification template now uses the supported `boolean` type (the inherited
++`bool` spelling was unrecognized). The switch must survive `SetSystemSettings()`: boolean template
++quantities reload as `Yes`/`No`. The candidate fixes the inherited numeric-only
++parser that silently turned `Yes` into false, and the regression test checks
++both enabled and disabled round trips. Effective verification/refresh settings
++are included in the native log header; an active Colored verification run also
++emits `water Jacobian verification` events.
+-- 
+2.34.1
+

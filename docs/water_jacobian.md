@@ -67,3 +67,52 @@ A complete Jacobian cannot repair negative off-diagonal coefficients in the
 current spatial flux correction. The native extremum counterexample, spatial and
 time refinement, physical boundary/forcing registration and independent physical
 validation remain separate gates before FS uncertainty analysis.
+
+## Colored assembly for the audited polygon renderer
+
+The second candidate patch adds `water_jacobian_assembly=Colored` and an explicit
+`water_jacobian_pattern` file. Apply patches 0001, 0002 and 0003 in order in the isolated engine
+checkout. The production dependency remains unchanged.
+
+For the current polygon/rainfall expressions, a water residual reaches at most
+two link hops: a face reads its endpoints and their incident head averages.
+`hydrology/polygon_sparsity.py` constructs a conservative support map, including
+rain/excess blocks and availability factors. It accepts only the audited loaded
+template bytes, supported block/link/source types and scalar assignments. It
+rejects per-object expression overrides and other model commands. This is a
+contract for this renderer, not dependency inference for arbitrary OHQ models.
+Changes to the template hashes require a dependency review.
+
+The engine groups columns with disjoint declared row supports. Each group uses
+plus/minus complete residual evaluations, with each column's existing scaled
+perturbation. A forward-only dry column stays at baseline in the minus probe.
+The baseline residual restores state and caches as in Full. File validation
+rejects invalid dimensions, duplicate/out-of-range rows and missing diagonals;
+structural completeness must also be established. `--verify` compares every
+Colored matrix against Full entry by entry and fails on disagreement/nonfinite
+values. It adds the reference cost.
+
+```sh
+python3 -m scripts.water_jacobian_experiment \
+  --source /absolute/candidate/source --binary /absolute/immutable/candidate-console \
+  --archive /absolute/Dropbox/stress-study --output /absolute/new/colored-folder \
+  --assembly Colored --verify --details --case near_sat_pulse_4x7_30s
+```
+
+The finest rainfall model has 362 total unknowns (294 soil cells plus surface and
+excess collectors). Its conservative pattern uses 20 groups: 42 residual calls
+per matrix instead of 726. This reduces assembly work; it does not establish
+full-event runtime, spatial monotonicity or physical accuracy.
+
+`--reuse-jacobian` separately selects OHQ's existing modified-Newton refresh
+schedule instead of forcing a fresh matrix every iteration. Those runs are
+labelled controls with a changed refresh schedule. They retain the equations,
+space/time discretization, convergence/accounting tolerances and execution caps;
+they are not exact-refresh archived replays.
+
+Patch 0003 fixes the inherited verification-flag reload: it corrects the
+unrecognized `bool` template spelling to `boolean`, and boolean settings become
+Yes/No, which the previous numeric-only parser treated as zero. Verification is
+now checked after the console's settings reload. With `--details`, confirm
+`verify_jacobian : 1` and the `water Jacobian verification` events in the native
+log; requesting a flag alone is not evidence that comparison ran.

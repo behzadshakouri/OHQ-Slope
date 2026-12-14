@@ -1,0 +1,11 @@
+{
+  "base_commit": "932bd61b5c0efd3a164d71556baf7d79f8f9e422",
+  "candidate_commit": "d6dc823bdcbf4c5761b4541ac2992b3c8a522e1e",
+  "patch_sha256": "44724a56a46ab6253499e4d82041fa33644b0c88d53dc3f395e77f7f3d634cd1",
+  "required_sequence": [
+    "0001-complete-water-jacobian.patch",
+    "0002-colored-water-jacobian.patch",
+    "0003-preserve-verification-on-settings-reload.patch"
+  ],
+  "status": "Local candidate; production pin unchanged; not pushed"
+}
