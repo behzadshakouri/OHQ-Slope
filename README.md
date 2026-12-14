@@ -59,6 +59,11 @@ The [native 2D seepage workflow](docs/section_scenario.md) supports editable
 section scenarios in the browser and CLI, forward hydraulic uncertainty,
 and model export to native OHQ-MCMC. Offline [lateral-flow and continuation diagnostics](docs/lateral_diagnostics.md) support observation-only rate audits, explicit connector-averaging controls and bounded saved-state continuations with seam validation.
 
+The [polygon-cell verification foundation](docs/polygon_mesh.md#native-verification-foundation)
+now runs sealed native OHQ storage/hydrostatic checks and physical-coordinate
+pressure reconstruction. Skew-face rainfall and transient simulations remain
+blocked until a consistent flux formulation is verified.
+
 ## Run locally
 
 Python 3.10 or newer is sufficient; the current app uses only its standard library. No front-end build or package installation is needed.

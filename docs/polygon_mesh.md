@@ -38,3 +38,50 @@ hydrostatic, affine constant-K and rainfall/collector-conservation checks before
 using such an adapter for a physical slope or FS uncertainty.
 
 Run `python3 -m unittest discover -s tests -p test_polygon_mesh.py -v`.
+
+## Native verification foundation
+
+`hydrology.polygon_diagnostic` now assembles **sealed diagnostic** polygon cells
+in the pinned OHQ interpreter. It derives a JSON template from stock `Soil`,
+retaining its storage, retention, compressibility and conductivity equations.
+For unit out-of-plane thickness, `area*depth` equals the exact clipped-cell
+volume. `depth` is the cell bounding height and `area` is volume divided by that
+height; neither is a rainfall-collection area. The explicitly supplied centroid
+elevation defines total head, rather than the stock block-top convention.
+The initialization criterion admits the same compressive states as native
+evolution, with residual < theta < 1 and no water-content clipping.
+
+Internal links are single shared OHQ balances with arithmetic adjacent
+conductivity. The projected-distance two-point formula is **not consistent
+for general skew faces**. Accordingly, skew meshes are restricted to a supplied
+constant-total-head equilibrium check. Non-equilibrium skew initialization and
+all rainfall requests are rejected. This verifies storage and the hydrostatic
+limit, not transient accuracy. Orthogonal sealed redistribution is permitted
+and compared against the existing native rectangular grid.
+
+Supply a local JSON file containing `{"polygon_m": [[x,z], ...]}` and run:
+
+```sh
+python3 -m validation.polygon_native geometry.json --columns 4 --layers 7 \
+  --total-head-m 1.5 --output results/polygon-sealed.json
+python3 -m unittest discover -s tests -p test_polygon_native.py -v
+```
+
+The report records native accepted-step observations, geometry, conservation,
+head drift, face flows and source/build hashes. Limits remain 300 active cells,
+32 columns, 64 layers and the existing bounded native process allowance.
+
+`sample_pressure` reconstructs pressure at physical coordinates using local
+centroid triangles. It reproduces affine fields, rejects triangles crossing
+outside the soil, and rejects points outside the physical polygon. A point
+outside local centroid triangles requires explicit extrapolation; signed
+weights and an `extrapolated` flag are retained. There is no silent boundary
+clamping. This is a diagnostic interpolation rule, not a positivity-preserving
+flow scheme or validated sensor-response model.
+
+The next gate remains a conservative, consistent skew-face formulation in
+native JSON (or a separately verified upstream extension), with constant-K
+affine flux checks. Small-cell dynamics, physical boundary roles, projected
+rainfall/collector closure and transient refinement must follow before this
+geometry can replace the existing flume solver. No polygon rainfall mode has
+been added to the app.
