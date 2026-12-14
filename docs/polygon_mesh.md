@@ -53,8 +53,8 @@ evolution, with residual < theta < 1 and no water-content clipping.
 
 Internal links are single shared OHQ balances with arithmetic adjacent
 conductivity. The projected-distance two-point formula is **not consistent
-for general skew faces**. Accordingly, skew meshes are restricted to a supplied
-constant-total-head equilibrium check. Non-equilibrium skew initialization and
+for general skew faces**. Accordingly, default two-point skew meshes require a
+constant-total-head equilibrium check. Non-equilibrium initialization with that formula and
 all rainfall requests are rejected. This verifies storage and the hydrostatic
 limit, not transient accuracy. Orthogonal sealed redistribution is permitted
 and compared against the existing native rectangular grid.
@@ -79,9 +79,58 @@ weights and an `extrapolated` flag are retained. There is no silent boundary
 clamping. This is a diagnostic interpolation rule, not a positivity-preserving
 flow scheme or validated sensor-response model.
 
-The next gate remains a conservative, consistent skew-face formulation in
-native JSON (or a separately verified upstream extension), with constant-K
-affine flux checks. Small-cell dynamics, physical boundary roles, projected
-rainfall/collector closure and transient refinement must follow before this
-geometry can replace the existing flume solver. No polygon rainfall mode has
-been added to the app.
+## Corrected skew-face diagnostic
+
+The opt-in `corrected_diagnostic` formulation reconstructs the hydraulic-head
+gradient from neighbouring heads inside the native interpreter. Geometry-only
+coefficients are assembled by `hydrology.polygon_flux`; all head-dependent
+gradient and Darcy expressions are evaluated in OHQ JSON.
+
+For centroid displacement `d`, oriented unit normal `n`, `dn = d·n > 0` and
+tangential displacement `t = d − dn*n`, source-to-target exchange is
+
+```text
+Q = K_face * A / dn * [H_source − H_target + t·(grad_source + grad_target)/2]
+M_cell = sum_neighbours (d*d^T)/|d|²
+grad_cell = inverse(M_cell) * sum_neighbours d*(H_neighbour − H_cell)/|d|²
+```
+
+This is an over-relaxed nonorthogonal correction: compare the
+[OpenFOAM corrected surface-normal gradient documentation](https://doc.openfoam.com/2312/tools/processing/numerics/schemes/sngrad/rtm/corrected/).
+Our reconstruction, JSON implementation and benchmarks are separate from
+OpenFOAM. For affine head the least-squares gradients are exact on full-rank
+stars, and the correction cancels spurious tangential flux. No analytic
+gradient is supplied to the native benchmark renderer.
+
+The pinned engine's `quantity.v` suffix averages over incident links which
+define that quantity (`aquifolium/src/Block.cpp`, `GetAvgOverLinks`). Multiplying
+the inverse moment coefficients by this link count implements the sum above.
+At the destination both displacement and head difference reverse sign, so
+their product is unchanged; one RHS expression serves both cells.
+Rank-deficient stars are rejected rather than silently regularized.
+Each face uses one flow balance, preserving paired exchange. In actual Soil
+runs, conductivity is the existing arithmetic adjacent value and native
+storage limiting remains active. A full Jacobian rebuilt each Newton
+iteration covers the wider stencil; dependency-graph completeness is not assumed.
+
+```sh
+python3 -m validation.polygon_flux geometry.json --columns 4 --layers 7 \
+  --output results/polygon-affine.json
+python3 -m validation.polygon_native geometry.json --columns 4 --layers 7 \
+  --flux-formulation corrected_diagnostic --step-seconds 30 \
+  --output results/polygon-sealed-corrected.json
+```
+
+The first command tests H=x, H=z, a mixed affine field and a constant field at
+constant K=0.3 m/day. Probe water exchange is deliberately zero: observed
+`darcy_flux` tests expression evaluation, not applied hydraulic dynamics.
+The second command uses native Soil constitutive physics with actual corrected
+face exchanges, zero rainfall and sealed boundaries for 0.25 h. Results include
+a separate per-cell endpoint-flow/storage ledger. Use a new output path for
+every run; failures and prior reports are retained.
+
+These diagnostics do not establish monotonicity, maximum-principle behaviour,
+general positivity, spatial convergence or nonlinear rainfall validity.
+Small-cell dynamics, physical boundary roles, projected rainfall/collector
+closure and transient refinement remain gates before this geometry replaces
+the existing flume solver. No polygon rainfall mode has been added to the app.

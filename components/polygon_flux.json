@@ -1,0 +1,29 @@
+{
+  "Polygon Gradient Probe": {
+    "type": "block",
+    "description": "Frozen-head interpreter probe; no hydraulic evolution or rainfall",
+    "Storage": {"type": "balance", "massbalance": "true", "flow": "flow", "initial_value_expression": "1", "unit": "m^3"},
+    "head": {"type": "value", "default": "0", "unit": "m"},
+    "ls_xx": {"type": "value", "default": "0"},
+    "ls_xz": {"type": "value", "default": "0"},
+    "ls_zz": {"type": "value", "default": "0"},
+    "gradient_x": {"type": "expression", "expression": "ls_xx*gradient_rhs_x.v+ls_xz*gradient_rhs_z.v"},
+    "gradient_z": {"type": "expression", "expression": "ls_xz*gradient_rhs_x.v+ls_zz*gradient_rhs_z.v"}
+  },
+  "Polygon Corrected Flux Probe": {
+    "type": "link",
+    "description": "Frozen-field Darcy expression diagnostic; flow deliberately disabled",
+    "ls_dx": {"type": "value", "default": "0", "unit": "1/m"},
+    "ls_dz": {"type": "value", "default": "0", "unit": "1/m"},
+    "gradient_rhs_x": {"type": "expression", "expression": "ls_dx*(head.e-head.s)"},
+    "gradient_rhs_z": {"type": "expression", "expression": "ls_dz*(head.e-head.s)"},
+    "tangent_x": {"type": "value", "default": "0", "unit": "m"},
+    "tangent_z": {"type": "value", "default": "0", "unit": "m"},
+    "normal_distance": {"type": "value", "default": "1", "unit": "m"},
+    "face_area": {"type": "value", "default": "1", "unit": "m^2"},
+    "conductivity": {"type": "value", "default": "1", "unit": "m/day"},
+    "uncorrected_flux": {"type": "expression", "expression": "conductivity*face_area/normal_distance*(head.s-head.e)", "unit": "m^3/day"},
+    "darcy_flux": {"type": "expression", "expression": "conductivity*face_area/normal_distance*(head.s-head.e+tangent_x*(gradient_x.s+gradient_x.e)/2+tangent_z*(gradient_z.s+gradient_z.e)/2)", "unit": "m^3/day"},
+    "flow": {"type": "expression", "expression": "0", "unit": "m^3/day"}
+  }
+}

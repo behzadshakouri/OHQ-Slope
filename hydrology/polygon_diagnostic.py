@@ -28,10 +28,12 @@ def theta_at_pressure(spec, pressure):
     return theta
 
 
-def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=None):
+def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=None,
+                  flux_formulation='two_point'):
     """Render sealed unit-thickness cells using native Soil and JSON links.
 
-    Skew cells are allowed ONLY in a constant-total-head equilibrium test.
+    Default two-point skew cells require constant total head. The separately
+    selected corrected formulation is a sealed transient diagnostic only.
     No rain, drain, surface reservoir or FS coupling is supplied here.
     """
     spec = dict(dict(DEFAULT, rainfall_mm_h=0., rain_duration_h=0.,
@@ -46,8 +48,15 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
     mesh = preflight(polygon, columns, layers)
     if not mesh['within_cell_budget']:
         raise ValueError('Polygon exceeds the unchanged 300-active-cell budget.')
-    if mesh['maximum_nonorthogonality_deg'] > 1e-5 and total_head_m is None:
+    if flux_formulation not in ('two_point','corrected_diagnostic'):
+        raise ValueError('Unknown polygon diagnostic flux formulation.')
+    corrected = flux_formulation == 'corrected_diagnostic'
+    if mesh['maximum_nonorthogonality_deg'] > 1e-5 and total_head_m is None and not corrected:
         raise ValueError('Skew-face transient flow is blocked pending a consistent native stencil.')
+    geometry = None
+    if corrected:
+        from hydrology.polygon_flux import reconstruction
+        geometry = reconstruction(mesh)
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     soil = copy.deepcopy(json.loads((ENGINE/'resources/unsaturated_soil.json').read_text())['Soil'])
@@ -57,6 +66,17 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
     soil['theta']['criteria'] = 'theta_res<theta<1'
     link = copy.deepcopy(json.loads((ROOT/'components/lateral_diagnostics.json').read_text())['Column Centre Lateral Link'])
     link['flow']['expression'] = '(head.s-head.e)*K_eff/length*area'
+    if corrected:
+        probes = json.loads((ROOT/'components/polygon_flux.json').read_text())
+        block_probe = probes['Polygon Gradient Probe']
+        flux_probe = probes['Polygon Corrected Flux Probe']
+        for name in ('ls_xx','ls_xz','ls_zz','gradient_x','gradient_z'):
+            soil[name] = copy.deepcopy(block_probe[name])
+        for name in ('ls_dx','ls_dz','gradient_rhs_x','gradient_rhs_z',
+                     'tangent_x','tangent_z','normal_distance','face_area','darcy_flux'):
+            link[name] = copy.deepcopy(flux_probe[name])
+        link['darcy_flux']['expression'] = link['darcy_flux']['expression'].replace('conductivity','K_eff')
+        link['flow']['expression'] = 'darcy_flux'
     template = folder/'polygon_sealed_components.json'
     template.write_text(json.dumps({'Polygon Diagnostic Soil': soil,
                                     'Polygon Diagnostic Link': link}, indent=2)+'\n')
@@ -74,6 +94,9 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
         # area*depth is the exact polygon volume at unit out-of-plane thickness.
         line = native_soil_block(material, f'Cell{k}', cell['area_m2']/height, height, lo)
         lines.append(line.replace('type=Soil,', 'type=Polygon Diagnostic Soil,', 1)+f',centroid_z={z:.17g}')
+        if corrected:
+            lines[-1] += ',' + ','.join(f'{name}={geometry["cells"][k][name]:.17g}'
+                                       for name in ('ls_xx','ls_xz','ls_zz'))
         initial.update({f'storage_{k}':cell['area_m2']*material['initial_theta'],
                         f'pressure_{k}':initial_pressure(material),
                         f'theta_{k}':material['initial_theta'],
@@ -86,18 +109,28 @@ def render_sealed(folder, polygon, columns, layers, *, spec=None, total_head_m=N
         a,b = face['cells']
         lines.append(f'create link;type=Polygon Diagnostic Link,name=Face{k},from=Cell{a},to=Cell{b},'
                      f"area={face['length_m']:.17g},length={face['normal_distance_m']:.17g}")
+        if corrected:
+            lines[-1] += ',' + ','.join(f'{name}={geometry["faces"][k][name]:.17g}' for name in
+                                       ('ls_dx','ls_dz','tangent_x','tangent_z','normal_distance','face_area'))
         lines.append(f'create observation;type=Observation,name=flow_{k},object=Face{k},'
                      'expression=flow,observed_data=,error_structure=normal,error_standard_deviation=1')
         initial[f'flow_{k}'] = 0. if total_head_m is not None else None
     lines.extend(native_settings(spec, centred=True))
+    if corrected:
+        # A corrected face depends on neighbours of both endpoints. Do not assume
+        # the existing nearest-neighbour Jacobian graph covers this wider stencil.
+        lines.extend(['setvalue;object=system,quantity=jacobian_assembly,value=Full',
+                      'setvalue;object=system,quantity=update_jacobian_every_iteration,value=Yes'])
     model = folder/'polygon_sealed.ohq'
     model.write_text('\n'.join(lines)+'\n')
     return model, mesh, initial, spec
 
 
-def sealed_trial(folder, polygon, columns, layers, *, spec, total_head_m=None):
+def sealed_trial(folder, polygon, columns, layers, *, spec, total_head_m=None,
+                  flux_formulation='two_point'):
     model, mesh, initial, spec = render_sealed(folder, polygon, columns, layers,
-                                             spec=spec, total_head_m=total_head_m)
+                                             spec=spec, total_head_m=total_head_m,
+                                             flux_formulation=flux_formulation)
     raw = run_engine(model.parent, model)
     if set(raw) != set(initial):
         raise ValueError('Unexpected native polygon observations.')
@@ -117,9 +150,22 @@ def sealed_trial(folder, polygon, columns, layers, *, spec, total_head_m=None):
     storage0 = math.fsum(v for name,v in initial.items() if name.startswith('storage_'))
     residual = max(abs(math.fsum(raw[f'storage_{c["id"]}'][i][1]
                                 for c in mesh['cells'])-storage0) for i in range(len(times)))
-    result = dict(scope='Sealed diagnostic only; skew rainfall/transient adapter remains blocked',
+    cell_ledger = [0.] * len(mesh['cells'])
+    ledger_error = 0.
+    for i in range(1,len(times)):
+        dt_days = (times[i]-times[i-1])/24
+        for k,face in enumerate(mesh['internal_faces']):
+            exchange = dt_days*raw[f'flow_{k}'][i][1]
+            a,b = face['cells']
+            cell_ledger[a] -= exchange
+            cell_ledger[b] += exchange
+        ledger_error = max(ledger_error,max(abs(raw[f'storage_{k}'][i][1]-initial[f'storage_{k}']-change)
+                                             for k,change in enumerate(cell_ledger)))
+    result = dict(scope='Sealed diagnostic only; rainfall adapter remains blocked',
+                  flux_formulation=flux_formulation,
                   mesh=mesh, raw=raw, total_head_m=total_head_m,
                   water_balance_max_residual_m3=residual,
+                  per_cell_endpoint_ledger_max_residual_m3=ledger_error,
                   initial_storage_m3=storage0, model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
                   template_sha256=hashlib.sha256((model.parent/'polygon_sealed_components.json').read_bytes()).hexdigest())
     if total_head_m is not None:
