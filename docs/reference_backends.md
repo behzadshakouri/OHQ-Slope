@@ -1,0 +1,135 @@
+# External reference backends
+
+OHQ-Slope can now replay the supplied A1 numerical model and normalize the
+supplied A1/GeoStudio pressure histories. These tools run offline alongside the
+native OHQ workflow. They do not change the app's engine or register a model as
+physically validated.
+
+## Run the available workflows
+
+Use Python from the repository root. `SOURCE` is the extracted package folder,
+not an archive. Paths are supplied explicitly; no Dropbox path is hard-coded.
+Choose a new output directory for each run. Results and copied solver snapshots
+belong outside git, preferably in the research Dropbox workspace.
+
+```bash
+python3 -m validation.external_cases inventory \
+  --source /path/to/code_packages --output /path/to/review/inventory.json
+
+python3 -m validation.external_cases run-a1 \
+  --source /path/to/A1_validated_code/A1_validated_code \
+  --python /path/to/compatible/python --fine \
+  --output /path/to/review/a1_wrapped
+
+python3 -m validation.external_cases import-a1-shipped \
+  --source /path/to/A1_validated_code/A1_validated_code \
+  --output /path/to/review/a1_shipped
+
+python3 -m validation.external_cases compare \
+  --left /path/to/review/a1_wrapped --right /path/to/review/a1_shipped \
+  --left-variant full --right-variant full \
+  --output /path/to/review/replay_comparison.json
+
+python3 -m validation.external_cases geostudio-readiness \
+  --source /path/to/Calibration_package_final \
+  --output /path/to/review/geostudio_readiness.json
+
+python3 -m validation.external_cases import-geostudio \
+  --source /path/to/Calibration_package_final \
+  --output /path/to/review/geostudio_earlier_export
+```
+
+The A1 worker needs NumPy and SciPy in the chosen interpreter; the normal app and
+all import/comparison commands remain standard-library only. The tested local
+worker environment is Python 3.10.12 / NumPy 1.21.5 / SciPy 1.8.0. The wrapper
+sets `PYTHONNOUSERSITE=1` to avoid incompatible user-site packages and limits BLAS
+threads. It installs nothing. Choose an interpreter whose own environment has
+compatible dependencies. `--timeout` defaults to 300 seconds and terminates the
+numerical worker on expiry, retaining a failed manifest and log.
+
+`run-a1` explicitly executes the supplied `richards2d.py` in a subprocess. This is
+process/environment separation, not a security sandbox. Only use a reviewed
+source package. It copies the solver, parameter file and required observations
+to the output snapshot. It does not execute author calibration/report scripts,
+load pickles, modify the originals or generate Word/Excel reports. Source and
+wrapper hashes, runtime versions, parameters, mesh settings, mass-error diagnostics,
+raw sampled pressures, transformed pressures and reference FS assumptions are
+retained. Output directories and source trees must be disjoint.
+
+## History contract
+
+Every completed normalized run contains `history.csv` and `manifest.json` with
+schema `ohq-slope.reference-history.v1`, an explicit case ID, backend label, state,
+source provenance and history SHA-256. The CLI creates these manifests. Histories
+use these exact columns:
+
+| Column | Meaning |
+|---|---|
+| `time_h` | Nonnegative time in hours, strictly increasing within each series |
+| `quantity` | `pore_pressure` or `factor_of_safety` |
+| `location_id` | Registered sensor ID, or `slope` for the A1 FS calculation |
+| `variant` | Explicit realization/fit/operator label |
+| `unit` | `kPa` for pressure, `1` for FS |
+| `value` | Finite signed value; negative pressure is retained |
+
+A1 variants `full`, `split`, and optional `fine` apply the author's sensor-pressure
+clipping and reference FS equation. Their `_raw` variants contain signed
+interpolated pressure only. `observations` contains pressure observations and the
+paper's **calculated FS target**, not a direct measurement of FS. The A1 worker
+matches the original solver defaults, including full-fit 40×12 and finer 72×20
+mesh settings; the FS baseline remains derived from the target before 8 h.
+
+`scores.json` separates full-record fit, calibration through 20 h and holdout
+strictly after 20 h. With `--fine`, it also reports fine-minus-coarse differences.
+It does not implement the author bootstrap/plots, a physical validity verdict or
+predictive interval coverage. Original author entrypoints remain available
+externally when their additional dependencies are installed.
+
+The GeoStudio importer keeps 0 h in the history and checks the earlier-run
+identity against per-point RMSE for t>0, matching the supplied log convention.
+Its manifest explicitly records `selected_final_run=false`. The importer is not
+a solver replay. `geostudio-readiness` reads scripts without executing them;
+local core-module presence alone cannot establish a runnable complete model, so
+full replay remains disabled until its missing inputs and portable entrypoint
+are reviewed.
+
+Comparison requires equal registered case IDs, matching time/location/quantity
+keys and unmodified history hashes. It never interpolates, converts units or
+pools pressure errors with FS errors. Signs are left minus right. Optional
+`--after-h` is exclusive; `--through-h` is inclusive. Select matching variants
+explicitly: comparing transformed and raw pressures is an intentional diagnostic,
+not equivalent sensor scoring. Case IDs express registration, not independent
+proof of physical equivalence.
+
+## Native OHQ mapping: next scientific implementation
+
+| Requirement | External A1 behavior | Native work required |
+|---|---|---|
+| Geometry | Inclined base, clipped tips, crest-only rain | Map the actual physical polygon and boundary lengths; do not substitute the Liu staircase |
+| Retention | Independent m=0.63, n=2.7, alpha=0.24 kPa⁻¹; theta=por×[0.25+0.67 Se] | Native Soil currently ties m=1−1/n and uses its own near-saturation transition; match curves with a reviewed custom JSON component before translating fitted values |
+| Unit conversion | Ks in m/h; head in m; pressure in kPa using 9.81 | OHQ conductivity uses m/day (multiply by 24); alpha in m⁻¹ is 0.24×9.81; preserve pressure conversion in exported probes |
+| Conductivity | Kx/Ky=Ka, absolute-elevation layer multipliers | Register directional flow and each layer region, checking face transmissibility and layer interfaces |
+| Storage/IC | Uniform suction; additional Ss only at positive head | Verify the complete theta/head and compressible-storage law, not only initial theta |
+| Surface | Fitted crest cap; active seepage on slope/truncated toe | Reproduce boundary switching, rainfall support and accepted-flow ledgers; clarify the 1.5% prescribed-amount difference |
+| Observation | Interpolation then pressure clipping | Keep both raw and transformed probe histories; apply the identical declared comparison operator |
+| Stability | Target-derived baseline; absent P1 retains divisor two | Retain as reference diagnostic; use independently verified OHQ/infinite-slope or Bishop mechanics for native claims |
+
+The current native polygon diagnostics, corrected flux and water-Jacobian work
+are reusable foundations, but they do not yet establish this inclined-base,
+anisotropic, layered, ponded A1 problem. No executable native A1 JSON is emitted
+until those requirements are implemented and checked. Once native runs satisfy
+them, their exporter can use `reference_history.row` / `write_history` and the
+same manifest contract for direct comparison. No native A1 result exists yet.
+
+## Script dispositions and supervision
+
+`inventory` assigns all 22 supplied Python scripts a role. Numerical kernels are
+wrapped, existing calibration/report entrypoints remain external, common loaders
+and comparison routines are replaced by strict repository interfaces, and mesh
+helpers await a complete GeoStudio package. New/unrecognized scripts are marked
+unclassified, never silently approved. See the [task plan](plans/reference_integration.md)
+and [reference-case limitations](external_reference_cases.md).
+
+Only new adapter code is licensed as OHQ-Slope code. Referencing an external
+solver does not relicense it. Do not vendor supplied source or data until its
+redistribution terms are established.

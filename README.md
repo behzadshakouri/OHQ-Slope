@@ -31,7 +31,9 @@ New modeling work follows an [OHQ-first development policy](docs/development.md#
 
 The [external reference case intake](docs/external_reference_cases.md) records
 the rainfall-only A1 replay and GeoStudio calibration-package checks, including
-the remaining requirements before native OHQ comparison.
+the remaining requirements before native OHQ comparison. The
+[reference backend CLI](docs/reference_backends.md) now wraps A1 numerical solves
+and imports pressure exports with explicit provenance.
 
 ## Current capability
 

@@ -1,0 +1,58 @@
+# Reference solver integration plan
+
+Execution started 20 December 2026. Each task requires an implementation review,
+behavioral checks and recorded evidence before completion. Original research
+packages remain in Dropbox. Supplied code runs by explicit external path; it is
+not relicensed or vendored into OHQ-Slope.
+
+| ID | Task | Completion gate | Status |
+|---|---|---|---|
+| R1 | Inventory every supplied Python script and choose its role | No script unclassified; preserve sources | Complete: 22/22 classified |
+| R2 | Define a shared history contract and comparison path | Explicit units/provenance; reject malformed or mismatched histories | Complete: strict schema, exact matching and tamper checks |
+| R3 | Wrap A1 numerical solves without report/export dependencies | Coarse/full and split histories reproduce supplied results; raw pressures retained | Complete: full/split/fine replay; pressure agreement <4.18e-14 kPa |
+| R4 | Expose GeoStudio readiness and import its existing pressure export | Diagnose missing numerical dependencies; preserve earlier-run identity | Complete: static readiness + earlier export importer; full replay blocked |
+| R5 | Map native OHQ integration requirements | Document equation/boundary differences and enforce reference/native distinction | Complete: equation/boundary translation table; native execution deferred below |
+| R6 | Exercise complete available workflows; update Dropbox handoff | Tests, real replay, source hashes and inspectable outputs | Complete: real replay/source checks, 8 adapter tests and regression checks passed |
+| R7 | Review changes and commit locally | Clean diff checks; commit; no push | Complete: local feature commit; no push |
+
+## Deferred physical work, with explicit prerequisites
+
+- Native A1 OHQ JSON hydrology: constitutive/boundary equivalence, inclined base
+  geometry and anisotropy/layers must be implemented and checked; current native
+  nonlinear/spatial accuracy gates must be resolved before physical validation.
+- GeoStudio solver execution: missing core modules, reference arrays and the
+  selected final histories must be supplied. Do not reconstruct hidden inputs
+  from reports or silently replace its Bishop solver.
+- Calibration: first reproduce the forward problems, then adapt calibration to
+  existing OHQ runners. Never pool units, target cases or fitted/holdout roles.
+- FS integration: preserve A1's target-derived baseline and missing-P1 assumption
+  as reference behavior; native mechanical validation is a separate calculation.
+- Reporting/ML: use the shared exported histories, not imported author report
+  scripts. Independent event validation precedes calibrated predictive claims.
+
+## Supervision record
+
+- R1: static inventory classified 22/22 scripts; no original source vendored.
+- R2: tests reject wrong units, nonfinite values, reversed/duplicate samples,
+  unequal grids, cross-case comparisons and tampered history hashes.
+- R3: actual external full/split/fine solves completed. Full/split pressure
+  histories match shipped values within 4.18e-14 kPa; FS within 1.34e-15.
+  Timeout behavior retains a failed manifest; original source hashes are unchanged.
+- R4: importer verifies per-point earlier-run RMSE identity and marks the export
+  non-final; static readiness lists four missing core modules without executing
+  supplied scripts. A fabricated mismatched calibration is rejected in tests.
+- R5: mapping review identifies geometry, retention/storage, anisotropy, boundary
+  and observation differences. No native-equivalence claim or JSON run is emitted.
+- R6: eight adapter tests pass. The full regression run executed 186 tests, with
+  one optional skip and seven localhost-socket permission errors. All ten tests
+  in the server module pass when rerun with local socket access. Other regression
+  checks passed; source dependency pin, compilation, metadata preview and new
+  documentation links pass. The timeout test added during review also passed
+  in the eight-test targeted run. All 61 original package files retain their hashes.
+- R7: source/diff review complete. Documentation and research status updated;
+  local commit only. The research audit folder records the commit identifier.
+
+Numerical sensitivity remains visible: fine-minus-coarse A1 pressures differ by
+up to 1.0773 kPa. Reproducing an external solver is not proof of convergence or
+physical validation. Missing GeoStudio inputs and native OHQ translation remain
+open work, rather than silently completed tasks.

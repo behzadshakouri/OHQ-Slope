@@ -1,5 +1,8 @@
 # External reference case intake
 
+See the [working wrappers and comparison CLI](reference_backends.md) and
+[supervised integration plan](plans/reference_integration.md).
+
 The 20 December 2026 delivery adds two standalone Python finite-element
 reference models. They are not OHQ plugins or native OHQ validation results.
 Research originals, numerical replays and detailed audits remain in the private
