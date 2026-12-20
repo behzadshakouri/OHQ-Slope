@@ -1,0 +1,21 @@
+{
+ "A1 Boundary Flux Diagnostic": {
+  "type":"link", "typecategory":"Connectors", "description":"Frozen tensor-normal atmospheric boundary algebra; source/collector are prescribed-head mass ledgers",
+  "normal_x":{"type":"value","default":"0"},
+  "normal_z":{"type":"value","default":"1"},
+  "half_distance":{"type":"value","default":"0.25","unit":"m"},
+  "tangent_x":{"type":"value","default":"0","unit":"m"},
+  "tangent_z":{"type":"value","default":"0","unit":"m"},
+  "gradient_x":{"type":"value","default":"0"},
+  "gradient_z":{"type":"value","default":"0"},
+  "face_area":{"type":"value","default":"1","unit":"m^2"},
+  "atmospheric_head":{"type":"value","default":"0","unit":"m"},
+  "sealed":{"type":"value","default":"0"},
+  "normal_conductivity":{"type":"expression","expression":"conductivity_x.s*normal_x*normal_x+conductivity_y.s*normal_z*normal_z","unit":"m/day"},
+  "conductance":{"type":"expression","expression":"face_area*normal_conductivity/half_distance","unit":"m^2/day"},
+  "trial_flux":{"type":"expression","expression":"conductance*(head.s-atmospheric_head+tangent_x*gradient_x+tangent_z*gradient_z)-face_area*((conductivity_x.s-normal_conductivity)*normal_x*gradient_x+(conductivity_y.s-normal_conductivity)*normal_z*gradient_z)","unit":"m^3/day"},
+  "flow":{"type":"expression","expression":"(1-sealed)*_pos(trial_flux)","unit":"m^3/day","applylimit":"true"},
+  "recovered_face_pressure":{"type":"expression","expression":"(trial_flux-flow)/conductance","unit":"m"},
+  "complementarity":{"type":"expression","expression":"flow*recovered_face_pressure","unit":"m^4/day"}
+ }
+}

@@ -354,3 +354,25 @@ or exact FEM nodal load distribution. See [load map](../a1_rainfall_map.md).
 Next: bounded inclined tensor-normal one-way seepage geometry/accounting, then
 unsaturated cap controls. Spatial-method qualification and native full-case
 histories/refinement/physical validation remain gated. No app/pin promotion.
+
+### N3f3 inclined atmospheric/sealed boundary algebra — 20 December 2026
+
+Twelve native batches pass2,144 frozen face/field probes on every noncrest face
+of six meshes and both fit profiles; maximum261 native blocks retains300 cap.
+Outward normal/positive half-distance, centroid skew and full anisotropic
+cross term give exact affine Q=-A*n.K.g. One-way atmospheric slope/left,
+explicitly sealed base/right and finite body/collector mass accounting pass.
+Exact gradients are imposed only for this boundary algebra test, not LS/Soil
+coupling or a full native slope.
+
+Raw/applied flux error<=7.55e-15m³/day; face-pressure/complementarity and
+local/global mass errors0. Tangential gradient drives up to1.7523m³/day outward
+flux on inclined anisotropic faces, exposing normal-gradient-only omissions.
+Three focused geometry tests pass. Source/registration unchanged. See
+[inclined boundary controls](../a1_boundary_flux.md). No production promotion.
+
+Next: bounded unsaturated crest-cap/conductivity and one-way seepage evolution
+controls, reusing actual A1 Soil and independent conserved-water references;
+include dry cap-limited wetting, not merely a saturated replay. Keep N2d
+conditioning/time uncertainty, spatial-method/sign/spectrum qualification and
+full-case history/refinement/physical validation gates open.

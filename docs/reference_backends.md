@@ -176,3 +176,8 @@ pond storage, and unsaturated/full-case boundary gates remain open.
 crest load from the explicit truncated-wedge corner term. Twelve native ledger
 controls pass with separate conventions; infiltration/cap coupling and exact FEM
 nodal distribution are not implied.
+
+[Inclined A1 boundary algebra](a1_boundary_flux.md) now passes2,144 frozen
+face/field probes in twelve native batches, including anisotropic cross terms,
+one-way slope/left and impermeable base/right faces. Evolving Soil/gradient
+coupling and unsaturated/full-history checks remain separate.
