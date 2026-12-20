@@ -40,9 +40,9 @@ def backward_euler(s,previous,dt):
     return (s['capacity']*previous+dt*s['g']*s['cap'])/(s['capacity']+dt*s['g'])
 
 
-def run(folder,variant,mode,steps):
+def execute(folder,s,steps):
     if isinstance(steps,bool) or not isinstance(steps,int) or not 10<=steps<=400:raise ValueError('Use10–400 steps.')
-    s=specification(variant,mode);folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
+    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
     initial_water=reference(s['initial']-s['centre'],s['material'])['water_content'];initial_storage=s['volume']*initial_water
     lines=[f'loadtemplate;filename={ENGINE}/resources/main_components.json',f'addtemplate;filename={MATERIAL}',f'addtemplate;filename={EXCHANGE}',f'addtemplate;filename={TEMPLATE}']
     values=dict(s['material'],area=1,depth=.5,centroid_elevation=s['centre'],initial_water_content=initial_water)
@@ -60,13 +60,21 @@ def run(folder,variant,mode,steps):
     times=[t/24 for t,v in raw['head']]
     if len(times)<2 or abs(times[-1]-s['duration'])>1e-10 or any([t/24 for t,v in values]!=times for values in raw.values()):raise ValueError('Incomplete crest-cap window.')
     if any(b<=a for a,b in zip(times,times[1:])) or any(not math.isfinite(v) for values in raw.values() for t,v in values):raise ValueError('Invalid crest-cap history.')
-    q0=max(s['rain']-s['g']*(s['cap']-s['initial']),0.)
-    fh0=s['initial']+(s['rain']-q0)/s['g']
-    initial=dict(head=s['initial'],pressure=s['initial']-s['centre'],storage=initial_storage,rain_storage=10.,excess_storage=10.,rain=s['rain'],excess=q0,face_head=fh0,cap_gap=s['cap']-fh0,complementarity=q0*(s['cap']-fh0),conductance=s['g'])
+    initial_g=reference(s['initial']-s['centre'],s['material'])['conductivity_y']/s['distance']
+    q0=max(s['rain']-initial_g*(s['cap']-s['initial']),0.)
+    fh0=s['initial']+(s['rain']-q0)/initial_g
+    initial=dict(head=s['initial'],pressure=s['initial']-s['centre'],storage=initial_storage,rain_storage=10.,excess_storage=10.,rain=s['rain'],excess=q0,face_head=fh0,cap_gap=s['cap']-fh0,complementarity=q0*(s['cap']-fh0),conductance=initial_g)
     placeholders=all(v[0][1]==0 for v in raw.values())
     for key,value in initial.items():
         if not placeholders and abs(raw[key][0][1]-value)>1e-8:raise ValueError('Unexpected native initial value.')
         raw[key][0]=(0.,value)
+    return raw,model,initial_storage
+
+
+def run(folder,variant,mode,steps):
+    s=specification(variant,mode)
+    raw,model,initial_storage=execute(folder,s,steps)
+    times=[t/24 for t,v in raw['head']]
     errors=dict(native_vs_BE_head_m=0.,continuous_head_m=0.,global_mass_m3=0.,local_endpoint_ledger_m3=0.,flow_law_m3_day=0.,face_cap_head_m=0.,complementarity_product=0.,rain_inventory_m3=0.)
     be=s['initial'];infiltration_ledger=0.
     for i,t in enumerate(times):

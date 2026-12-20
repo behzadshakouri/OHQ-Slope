@@ -376,3 +376,28 @@ controls, reusing actual A1 Soil and independent conserved-water references;
 include dry cap-limited wetting, not merely a saturated replay. Keep N2d
 conditioning/time uncertainty, spatial-method/sign/spectrum qualification and
 full-case history/refinement/physical validation gates open.
+
+### N3f4 dry cap-limited local Soil wetting — 20 December 2026
+
+Six native actual-topfit cap controls pass50/100/200steps, h=-1→-0.8m
+continuous target, with dynamic unsaturated K limiting infiltration and finite
+rain/Soil/excess ledgers. Shared unchanged JSON and extracted renderer; all
+six saturated model variants byte-identical, without rerunning18 old solves.
+Independent nested pressure-travel Simpson2048/4096 plus per-observation root
+inversion and a separate implicit scalar root distinguish continuous time error
+from native implementation. Three new/five prior reference tests pass.
+
+Native/implicit<=7.26e-12m, reference resolution<=8.89e-16m, mass<=2.03e-13m³;
+flow<=1.12e-16m³/day and cap/complementarity<=1.43e-14. Ratios2.015–2.032;
+finest continuous head error0.000805m retained. Strict unsaturated/active-cap
+gates and requested steps pass. Synthetic durations0.6030/1.1659days are not
+the experimental26h. See [dry crest checks](../a1_unsaturated_crest.md).
+
+Next: bounded spatial-method decision before more full-case runs, with evolving
+seepage/cap switching remaining separate component tasks. Assess a conservative
+native element assembly against the supplied FEM as an explicit alternative
+to the diagnosed corrected-FV stencil, without silently changing governing laws,
+production pins or acceptance criteria. Require consistency/conservation/energy
+stability and explicit extremum evidence; do not mark the failed maximum-
+principle gate closed merely because another spectral screen passes. Actual
+histories/refinement/physical observations and FS integration remain gated.

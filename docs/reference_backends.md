@@ -181,3 +181,8 @@ nodal distribution are not implied.
 face/field probes in twelve native batches, including anisotropic cross terms,
 one-way slope/left and impermeable base/right faces. Evolving Soil/gradient
 coupling and unsaturated/full-history checks remain separate.
+
+[Dry cap-limited A1 wetting](a1_unsaturated_crest.md) now passes six actual-Soil
+negative-pressure controls with dynamic K and independent continuous/implicit
+references. This qualifies local unsaturated cap behavior, not saturation
+switching, spatial histories or physical validation.
