@@ -62,7 +62,7 @@ open work, rather than silently completed tasks.
 | ID | Task | Review gate | Status |
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
-| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | Open |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: N2a saturated pair controls pass; unsaturated/spatial gates remain |
 | N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
@@ -73,3 +73,20 @@ and production engine remain unchanged. Scope is material points only; no full
 native A1 rainfall or validation result is claimed. See [material equations and
 checks](../a1_material.md). Research outputs remain in Dropbox's
 `Progress/07_A1_Native_Material_2026-12-20`.
+
+### N2a supervision — 20 December 2026
+
+Saved a finite 16-run plan with fixed acceptance criteria before numerical work.
+The new optional axis/series-resistance JSON connector passes saturated x/y,
+5:1 interface contrast, gravity, hydrostatic and reverse-flow controls at three
+time steps. Maximum discrete head error 2.13e-13 m; per-cell endpoint ledger
+error 2.91e-16 m³. Continuous errors refine by >1.99 per halving, with finest
+error 0.000459 m. Four focused tests and five material tests pass. All 16 engine
+logs are free of warnings/errors; source pin and original input hashes remain
+unchanged. See [pair equations and evidence](../a1_pair.md). No FEM spatial
+equivalence or full N2 completion is claimed.
+
+Next N2b: save a bounded unsaturated two-cell transient plan, compare with an
+independently time-refined reference and check local/global ledgers. Then N2c:
+spatial/interface accuracy controls. Saturation crossing and skew-face behavior
+must be assessed explicitly before full-slope coupling.

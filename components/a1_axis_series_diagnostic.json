@@ -1,0 +1,34 @@
+{
+  "A1 Axis Series Diagnostic": {
+    "type": "link",
+    "typecategory": "Connectors",
+    "description": "Orthogonal axis-aligned series-resistance diagnostic for positive A1 conductivities; not a skew-face or full-slope connector",
+    "direction_x": {"type": "value", "default": "0", "ask_user": "true"},
+    "face_area": {"type": "value", "default": "1", "unit": "m^2", "criteria": "face_area>0"},
+    "distance_s": {"type": "value", "default": "0.5", "unit": "m", "criteria": "distance_s>0"},
+    "distance_e": {"type": "value", "default": "0.5", "unit": "m", "criteria": "distance_e>0"},
+    "conductivity_s": {
+      "type": "expression",
+      "expression": "direction_x*conductivity_x.s+(1-direction_x)*conductivity_y.s",
+      "unit": "m/day"
+    },
+    "conductivity_e": {
+      "type": "expression",
+      "expression": "direction_x*conductivity_x.e+(1-direction_x)*conductivity_y.e",
+      "unit": "m/day"
+    },
+    "conductance": {
+      "type": "expression",
+      "expression": "face_area/(distance_s/conductivity_s+distance_e/conductivity_e)",
+      "unit": "m^2/day",
+      "includeinoutput": "true"
+    },
+    "flow": {
+      "type": "expression",
+      "expression": "conductance*(head.s-head.e)",
+      "unit": "m^3/day",
+      "includeinoutput": "true",
+      "applylimit": "true"
+    }
+  }
+}

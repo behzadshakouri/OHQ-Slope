@@ -67,3 +67,7 @@ stock links clamp saturation and choose different conductivity averages; do not
 attach them and assume FEM equivalence. Next is a small native hydraulic control
 with these laws and independently verified connector/ledger behavior, followed
 by geometry and boundary mapping. Existing nonlinear/spatial gates still apply.
+
+The first transient gate now passes: [saturated axis/interface pair controls](a1_pair.md)
+verify native elastic storage, gravity, signed Darcy exchange and endpoint
+ledgers. Unsaturated transient and spatial gates remain open.
