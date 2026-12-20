@@ -71,3 +71,7 @@ unsaturated transient check against an independently converged reference, follow
 by spatial/interface controls. Native full-slope comparison and calibration remain
 later gates. Research evidence is in Dropbox's
 `Progress/08_A1_Native_Pair_Controls_2026-12-20`.
+
+The strictly unsaturated two-cell gate is now separately verified in
+[nonlinear pair controls](a1_unsaturated.md). Spatial, saturation-transition and
+skew controls remain open.

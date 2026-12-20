@@ -62,7 +62,7 @@ open work, rather than silently completed tasks.
 | ID | Task | Review gate | Status |
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
-| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: N2a saturated pair controls pass; unsaturated/spatial gates remain |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: N2a saturated and N2b unsaturated controls pass; spatial/transition/skew gates remain |
 | N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
@@ -90,3 +90,22 @@ Next N2b: save a bounded unsaturated two-cell transient plan, compare with an
 independently time-refined reference and check local/global ledgers. Then N2c:
 spatial/interface accuracy controls. Saturation crossing and skew-face behavior
 must be assessed explicitly before full-slope coupling.
+
+### N2b supervision — 20 December 2026
+
+Saved the finite 12-run strictly unsaturated plan before numerical work. All
+x/y, homogeneous/5:1 layer and 50/100/200-step controls pass. An independently
+refined RK4 conserved-water reference differs by <4.38e-14 m between resolutions.
+Finest native/reference errors are <=0.00015604 m; time refinement ratios exceed
+1.99. Global residual <4.45e-16 m³, local endpoint ledger <7.39e-12 m³; all frozen
+gates retained. Four new nonlinear tests, four saturated-pair tests and five
+material tests pass. A missing time-list variable during common-runner extraction
+was caught and corrected by the saturated regression before study execution;
+the failed log is preserved. Material/connector JSON and pin are unchanged.
+See [nonlinear equations and evidence](../a1_unsaturated.md).
+
+Next N2c: finite spatial/interface refinement controls with an analytical or
+independently converged spatial reference, retaining separate time error and
+local/global ledgers. N2d must assess saturation crossing and dry/wet behavior.
+Skew-face/gradient reconstruction and existing nonlinear/spatial gates remain
+before N3 inclined-base/rain boundary coupling and N4 physical comparisons.

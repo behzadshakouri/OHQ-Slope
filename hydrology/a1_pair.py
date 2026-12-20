@@ -22,19 +22,17 @@ def series_conductance(a,b,axis,area=1.,distances=(.5,.5)):
     return area/(distances[0]/a+distances[1]/b)
 
 
-def trial(folder,axis='x',layer_b=1.,steps=100,hydrostatic=False,reverse=False):
-    if axis not in ('x','y') or isinstance(steps,bool) or not isinstance(steps,int) or not 10<=steps<=400:
-        raise ValueError('Use axis x/y and 10–400 steps.')
-    materials=[dict(DEFAULT,aniso_ratio=3.),dict(DEFAULT,aniso_ratio=3.,layer_multiplier=layer_b)]
-    k=[reference(1,p)['conductivity_'+axis] for p in materials]
-    g=series_conductance(*k,axis)
-    capacity=[p['specific_storage'] for p in materials]  # unit-volume sealed cells
-    rate=g*sum(1/c for c in capacity)
-    duration=1/rate  # identical nondimensional relaxation horizon across controls
-    elevations=[0.,0.] if axis=='x' else [.5,-.5]
-    heads0=[2.,2.] if hydrostatic else ([1.5,2.5] if reverse else [2.5,1.5])
+def run_pair(folder,materials,elevations,heads0,axis,steps,duration):
+    """Shared native harness; caller owns scenario-specific independent checks."""
+    if (axis not in ('x','y') or isinstance(steps,bool) or not isinstance(steps,int)
+            or not 10<=steps<=400 or not math.isfinite(duration) or duration<=0):
+        raise ValueError('Invalid pair axis, time resolution or duration.')
+    if len(materials)!=2 or len(elevations)!=2 or len(heads0)!=2:
+        raise ValueError('Exactly two cells are required.')
     pressure0=[h-z for h,z in zip(heads0,elevations)]
     initial=[reference(h,p)['water_content'] for h,p in zip(pressure0,materials)]
+    k=[reference(h,p)['conductivity_'+axis] for h,p in zip(pressure0,materials)]
+    g=series_conductance(*k,axis)
     folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
     lines=[f'loadtemplate;filename={ENGINE}/resources/main_components.json',
            f'addtemplate;filename={MATERIAL}',f'addtemplate;filename={CONNECTOR}']
@@ -67,6 +65,22 @@ def trial(folder,axis='x',layer_b=1.,steps=100,hydrostatic=False,reverse=False):
         if not placeholders and abs(raw[name][0][1]-expected)>1e-8:
             raise ValueError('Unexpected native initial observation '+name)
         raw[name][0]=(0.,expected)
+    return raw,initial,model
+
+
+def trial(folder,axis='x',layer_b=1.,steps=100,hydrostatic=False,reverse=False):
+    if axis not in ('x','y') or isinstance(steps,bool) or not isinstance(steps,int) or not 10<=steps<=400:
+        raise ValueError('Use axis x/y and 10–400 steps.')
+    materials=[dict(DEFAULT,aniso_ratio=3.),dict(DEFAULT,aniso_ratio=3.,layer_multiplier=layer_b)]
+    k=[reference(1,p)['conductivity_'+axis] for p in materials]
+    g=series_conductance(*k,axis)
+    capacity=[p['specific_storage'] for p in materials]  # unit-volume sealed cells
+    rate=g*sum(1/c for c in capacity)
+    duration=1/rate  # identical nondimensional relaxation horizon across controls
+    elevations=[0.,0.] if axis=='x' else [.5,-.5]
+    heads0=[2.,2.] if hydrostatic else ([1.5,2.5] if reverse else [2.5,1.5])
+    raw,initial,model=run_pair(folder,materials,elevations,heads0,axis,steps,duration)
+    times=[t for t,v in raw['flow']]
     mean=sum(c*h for c,h in zip(capacity,heads0))/sum(capacity)
     d0=heads0[0]-heads0[1];d_discrete=d0
     ledger=[0.,0.]
