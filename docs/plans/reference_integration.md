@@ -62,8 +62,8 @@ open work, rather than silently completed tasks.
 | ID | Task | Review gate | Status |
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
-| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial and one-cell transition controls pass; unsaturated-space/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Next N3a registration/preflight; executable use still requires remaining accuracy/boundary gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -146,3 +146,22 @@ Next N2e: bounded unsaturated spatial controls with an independent continuous
 or converged spatial reference. Skew/gradient reconstruction and existing
 nonlinear/spatial gates remain before N3 inclined-base rain/ponding/seepage
 mapping and N4 full registered hydrology/mechanics/calibration comparisons.
+
+### N2e steady-space supervision — 20 December 2026
+
+Resumed the saved finite plan once after confirming no active jobs. All 12
+horizontal steady-throughflow and vertical hydrostatic controls pass for
+uniform/5:1 materials at 8/16/32 interior nodes. Independent Kirchhoff
+resolution <5.92e-10 m; native/discrete error <3.61e-16 m. Finest continuous
+head errors 0.000046457/0.00016578 m; head ratios >2.90, flux ratios >3.56;
+finest relative flux error <0.0463%. Mass/ledger/flow gates and five tests pass.
+No retries, scientific-threshold changes, equation changes or pin changes.
+See [steady spatial equations and evidence](../a1_steady_space.md).
+
+Next N3a: register actual A1 inclined-base polygon, calibrated parameter sets,
+physical material regions, sensors, initial conditions and rain/seepage support
+with source hashes and geometry/probe preflight. This is registration only and
+may proceed without claiming remaining N2 gates closed. Executable transient
+case use still requires skew/gradient and nonlinear wetting-front/boundary
+controls. Retain N2d pressure time uncertainty; N4 full comparison and mechanics/
+calibration remain later gates.

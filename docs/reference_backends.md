@@ -138,3 +138,9 @@ The first native bridge component is now available: [A1 material equations and
 native scalar checks](a1_material.md). Retention, elastic storage and directional
 conductivity match at the material points; spatial/transient connector and
 boundary parity remain separate open tasks.
+
+Native bridge evidence now includes [saturated pairs](a1_pair.md),
+[nonlinear unsaturated pairs](a1_unsaturated.md), [saturated spatial controls](a1_spatial.md),
+[wet/dry crossing controls](a1_transition.md) and [unsaturated steady spatial
+controls](a1_steady_space.md). These are scoped implementation/numerical checks;
+full native A1 geometry/boundaries and physical validation remain open.

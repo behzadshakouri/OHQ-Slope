@@ -78,3 +78,7 @@ full A1 geometry or physical validation. Unsaturated spatial controls are next;
 near-transition pressure error must remain visible in later case refinement.
 Detailed native files, frozen plan, traces, tests and pressure-conditioning
 audit are in Dropbox's `Progress/11_A1_Transition_Controls_2026-12-20`.
+
+The [unsaturated steady spatial gate](a1_steady_space.md) now passes separately.
+Actual-case registration is next; transient-front/skew/boundary qualification
+and the reported crossing pressure time uncertainty remain open.
