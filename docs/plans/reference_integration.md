@@ -63,7 +63,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Next N3a registration/preflight; executable use still requires remaining accuracy/boundary gates |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a registration complete; next tiny-cell/skew preparation, then executable boundary/transient gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -165,3 +165,22 @@ may proceed without claiming remaining N2 gates closed. Executable transient
 case use still requires skew/gradient and nonlinear wetting-front/boundary
 controls. Retain N2d pressure time uncertainty; N4 full comparison and mechanics/
 calibration remain later gates.
+
+### N3a actual-source registration — 20 December 2026
+
+Audited solver/driver hashes gate AST-only extraction; no supplied code executes.
+Actual source polygon, four material bands, both calibrated fits/ICs, all exterior
+boundary roles and five sensor positions are registered. Three interface-aligned
+meshes have 39/98/182 cells; material/area/perimeter/storage/rain/probe and <=300-cell
+gates pass. Source corner rain 0.0045 m³/h remains distinct from geometric crest
+rain; source total 0.2925 vs geometric 0.2880 and ideal 0.2970. Five new and four
+legacy geometry tests pass; six default legacy meshes have exact data equality.
+Original inputs and pins unchanged. See [registration contract](../a1_registration.md).
+
+Actual quality finding: ~56-degree face nonorthogonality and minimum box fractions
+3.73e-5/1.12e-4/2.24e-4. Registration stays explicitly non-executable; ownership
+is not pressure interpolation. Next N3b: predeclare conservative tiny-cell
+agglomeration within physical material regions, preserving geometry/material
+volumes, boundary support, rain definitions and sensor ownership. Then verify
+case-specific affine/tensor/skew reconstruction, native transient and surface
+boundary ledgers. Do not move physical geometry or ignore N2d pressure time error.

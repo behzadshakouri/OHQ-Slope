@@ -91,11 +91,14 @@ def convex_parts(polygon):
     return parts
 
 
-def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_cells=False):
+def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_cells=False,
+              x_edges=None, z_edges=None):
     """Return exact clipped geometry, shared faces and centroid skew diagnostics.
 
-    Intended for a single x-monotone soil section above a flat base. Cells are
+    Intended for a single x-monotone soil section. Cells are
     polygon intersections, NOT inputs supported by the current native renderer.
+    Optional explicit edges align physical material interfaces without moving
+    the polygon. Uniform-grid behavior remains the default.
     """
     polygon = [tuple(p) for p in polygon]
     if type(convex_cells) is not bool:
@@ -112,11 +115,21 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_c
     left, right = min(p[0] for p in polygon), max(p[0] for p in polygon)
     bottom, top = min(p[1] for p in polygon), max(p[1] for p in polygon)
     dx, dz = (right-left)/columns, (top-bottom)/layers
+    explicit = x_edges is not None or z_edges is not None
+    def grid_edges(values, count, lo, hi):
+        if values is None:
+            step=(hi-lo)/count
+            return [lo+i*step for i in range(count+1)]
+        if (len(values)!=count+1 or any(isinstance(v,bool) or not isinstance(v,(int,float))
+                or not math.isfinite(v) for v in values) or any(b<=a for a,b in zip(values,values[1:]))
+                or abs(values[0]-lo)>1e-10 or abs(values[-1]-hi)>1e-10):
+            raise ValueError('Explicit edges must strictly increase across the physical polygon bounds.')
+        return [lo,*values[1:-1],hi]
+    xe, ze = grid_edges(x_edges,columns,left,right), grid_edges(z_edges,layers,bottom,top)
     cells, faces = [], {}
     for i in range(columns):
         for j in range(layers):
-            vertices = rectangle_clip(polygon, left+i*dx,left+(i+1)*dx,
-                                      bottom+j*dz,bottom+(j+1)*dz)
+            vertices = rectangle_clip(polygon, xe[i],xe[i+1],ze[j],ze[j+1])
             area, centre = area_centroid(vertices)
             if area <= 1e-13:
                 continue
@@ -124,7 +137,8 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_c
                 part_area,part_centre=area_centroid(part)
                 index = len(cells)
                 cells.append(dict(id=index,column=i,layer_from_base=j,polygon_m=part,
-                                  area_m2=part_area,centroid_m=part_centre,box_fraction=part_area/(dx*dz)))
+                                  area_m2=part_area,centroid_m=part_centre,
+                                  box_fraction=part_area/((xe[i+1]-xe[i])*(ze[j+1]-ze[j]) if explicit else dx*dz)))
     # A polygon corner on a grid line can split one Cartesian face into a
     # shared part and an exterior part. Split at every vertex before pairing.
     by_x, by_z = {}, {}
@@ -191,7 +205,8 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_c
                 nonorthogonal_faces=sum(f['nonorthogonality_deg']>1e-5 for f in internal),
                 maximum_two_point_affine_flux_error_per_unit_face=max(
                     (f['two_point_affine_flux_error_per_unit_face'] for f in internal),default=0.),
-                cells=cells,internal_faces=internal,boundary_faces=boundary,probes=mapping)
+                cells=cells,internal_faces=internal,boundary_faces=boundary,probes=mapping,
+                **({'grid_edges_m':dict(x_m=xe,z_m=ze)} if explicit else {}))
 
 
 def staircase_difference(polygon, x_edges, heights):

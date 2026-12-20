@@ -144,3 +144,8 @@ Native bridge evidence now includes [saturated pairs](a1_pair.md),
 [wet/dry crossing controls](a1_transition.md) and [unsaturated steady spatial
 controls](a1_steady_space.md). These are scoped implementation/numerical checks;
 full native A1 geometry/boundaries and physical validation remain open.
+
+The [actual A1 source registration](a1_registration.md) now supplies both fits,
+exact geometry/material regions, boundary support and physical sensor ownership.
+It is explicitly non-executable while tiny-cell, skew, pressure interpolation
+and rain/seepage/transient gates remain open.
