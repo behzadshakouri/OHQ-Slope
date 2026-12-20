@@ -282,3 +282,32 @@ expensive histories; do not silently suppress tangent flux or modify physics.
 Pressure sampling can also be qualified independently while this spatial gate
 is open. Closed transient/refinement, forcing/ponding/seepage, histories and
 physical validation remain separate tasks.
+
+### N3d3 spatial options and N3e point operator — 20 December 2026
+
+[Spatial decision](../a1_spatial_options.md) reuses completed evidence: current
+correction/agglomeration/suppression/time-step/Full choices cannot jointly
+resolve all gates. Scalar two-point vector consistency is incompatible with
+centroid skew on the exact layer fields. No method substitution or new matrices.
+
+[Native point reconstruction](../a1_sampling.md) passes48 manufactured cases
+(original/agglomerated ×3grids ×2fits ×4fields ×5physical sensors). Uses native
+shared-profile r(z), reconstructed total head and actual sensor elevation.
+Head error<=3.56e-15m, raw/clipped pressure<=4.27e-14kPa, head drift0.
+Constant H=2.13 exercises positive/zero/negative pressures with separate clipping;
+raw negatives retained and P1 source observations remain absent. Containing-cell
+pressure alone would bias these fields by up to8.632kPa.
+
+Three new focused tests and four tensor regressions pass. Two exact model-byte
+checks preserve legacy frozen rendering after extracting its shared renderer.
+Initial inline max observation failed on the script semicolon delimiter; test
+log/persistent native reproduction and initial code saved. Unary positive-part
+representation fixes it without physics/scoring changes. Not a transient or
+physical-validation gate, and canonical registration remains unchanged.
+
+Next: predeclare bounded rain/corner-source, crest ponding/head-cap and inclined
+one-way seepage accounting controls. In parallel in the work plan, retain the
+spatial-method design task under the stated consistency/conservation/spectrum/
+maximum-principle criteria before full-case transient histories. Sensor-grid/time
+accuracy for nonlinear fields, N2d temporal uncertainty, observations and FS
+calibration remain open. No app or production pin promotion.

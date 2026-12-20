@@ -160,3 +160,9 @@ The [actual A1 applied-operator audit](a1_operator.md) now preserves constants
 and water algebraically but exposes nonmonotonicity on both mesh families and a
 positive eigenvalue on the original finest/full case. Native Full-Jacobian
 confirmation and spatial-method review precede actual-case transient promotion.
+
+[Native A1 point sampling](a1_sampling.md) now reconstructs total head at all five
+physical sensor locations and exports raw/clipped pressure separately. Forty-eight
+manufactured cases pass; P1 observations and nonlinear transient/spatial gates
+remain open. The [spatial options decision](a1_spatial_options.md) prevents a
+silent two-point or time-step substitution for the diagnosed spatial problem.

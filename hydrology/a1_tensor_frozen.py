@@ -57,10 +57,11 @@ def prepare(mesh,variant):
     return dict(lengths=lengths,coordinates=coordinates,multipliers=multipliers,base=base,aniso=aniso,faces=faces)
 
 
-def trial(folder,mesh,variant,field):
-    if field not in FIELDS:raise ValueError('Unknown frozen field.')
+def render_frozen(folder,mesh,variant,coefficients,observations=()):
+    if len(coefficients)!=3 or any(not math.isfinite(v) for v in coefficients):
+        raise ValueError('Three finite manufactured-field coefficients required.')
     if not mesh['within_cell_budget'] or len(mesh['cells'])>300:raise ValueError('Preserve the 300-cell limit.')
-    basis=prepare(mesh,variant);a,b,c=FIELDS[field]
+    basis=prepare(mesh,variant);a,b,c=coefficients
     heads=[a*x+b*r+c for x,r in basis['coordinates']]
     folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
     lines=[f'loadtemplate;filename={ENGINE}/resources/main_components.json',f'addtemplate;filename={TEMPLATE}']
@@ -75,11 +76,20 @@ def trial(folder,mesh,variant,field):
         lines.append(f'create link;type=A1 Layer Tensor Flux Probe,name=Face{i},from=Cell{source},to=Cell{target},'+','.join(f'{key}={value:.17g}' for key,value in values.items()))
         for name in ('darcy_flux','uncorrected_flux'):
             lines.append(f'create observation;type=Observation,name={name}_{i},object=Face{i},expression={name},observed_data=,error_structure=normal,error_standard_deviation=1')
+    lines.extend(observations)
     settings=dict(simulation_start_time=0,simulation_end_time=1e-6,initial_time_step=1e-6,max_timestep_increase_factor=1,
         minimum_timestep=1e-10,nr_tolerance=1e-12,maximum_time_allowed=120,make_timeseries_uniform='No',record_results='No',
         alloutputfile='',observed_outputfile='observations.csv',write_solution_details='No',n_threads=1)
     lines.extend(f'setvalue;object=system,quantity={key},value={value}' for key,value in settings.items())
-    model=folder/'tensor_frozen.ohq';model.write_text('\n'.join(lines)+'\n');raw=run_engine(folder,model)
+    model=folder/'tensor_frozen.ohq';model.write_text('\n'.join(lines)+'\n')
+    return model,basis,heads
+
+
+def trial(folder,mesh,variant,field):
+    if field not in FIELDS:raise ValueError('Unknown frozen field.')
+    model,basis,heads=render_frozen(folder,mesh,variant,FIELDS[field])
+    a,b,c=FIELDS[field]
+    raw=run_engine(Path(folder).resolve(),model)
     expected_count=5*len(mesh['cells'])+2*len(basis['faces'])
     if len(raw)!=expected_count or any(abs(series[-1][0]-24e-6)>1e-10 for series in raw.values()):
         raise ValueError('Incomplete native frozen-field observations.')
