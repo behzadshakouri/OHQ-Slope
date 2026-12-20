@@ -54,3 +54,8 @@ physical volumes/material interfaces/boundary loads, test conservation and the
 chosen consistency criterion explicitly, and recheck spectrum and extrema
 before any long native case. A diagnostic method change must not alter the
 production app or engine pin automatically.
+
+The [source-compatible P1 assessment](a1_elements.md) now passes source matrix
+parity and energy/spectrum screens, but all six cases still fail the extremum
+sign gate. It is a source-reproduction candidate rather than a validated repair;
+triangle-centroid material-area errors are also retained explicitly.

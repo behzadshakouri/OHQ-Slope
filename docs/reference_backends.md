@@ -186,3 +186,7 @@ coupling and unsaturated/full-history checks remain separate.
 negative-pressure controls with dynamic K and independent continuous/implicit
 references. This qualifies local unsaturated cap behavior, not saturation
 switching, spatial histories or physical validation.
+
+[Source-compatible A1 elements](a1_elements.md) provide an offline conservative
+P1 assessment against guarded original geometry. Energy/source parity passes;
+monotonicity/material-resolution and native JSON feasibility remain open.

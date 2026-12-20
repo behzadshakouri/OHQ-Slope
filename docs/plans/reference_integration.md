@@ -401,3 +401,28 @@ production pins or acceptance criteria. Require consistency/conservation/energy
 stability and explicit extremum evidence; do not mark the failed maximum-
 principle gate closed merely because another spectral screen passes. Actual
 histories/refinement/physical observations and FS integration remain gated.
+
+### N3g1 conservative source-element assessment — 20 December 2026
+
+Six offline source-compatible P1 operators pass geometry/source/algebra/energy
+gates for40/144/264nodes (source-effective7/15/23xintervals), both fits.
+Independent stdlib loops match guarded original source geometry AST prefix/
+NumPy stiffness: coords<=8.89e-16m, mass<=2.23e-16m³, stiffness<=5.69e-14,
+gradients<=7.82e-14; symmetry/constant<=6.06e-17/1.22e-16 relative, area
+<=3.56e-15m², affine energy<=1.18e-12 relative. Spectral/energy screens pass.
+No source transient/calibration or native solve. Four focused tests pass. Initial
+endpoint-rounding duplicate shoulder/degenerate-element test failure retained;
+match source linspace endpoint semantics, no regularization/tolerance change.
+
+All6 still fail monotonicity:56/240/460 negative head off-diagonals bygrid.
+Witnesses retained; no criterion closed by spectral success. Source triangle-
+centroid layer assignment has coarse material area error up to1.7112m² and
+nonmonotone finer errors. This is a source-reproduction alternative assessment,
+not an adopted/validated repair. See [element route](../a1_elements.md).
+
+Next N3g2: bounded native JSON element-exchange/third-node conductivity probes
+on the coarse source mesh, explicitly compute triangle arithmetic K mean via
+unique link quantities and incident averages; no extra element-storage blocks.
+Native feasibility is presently source-inspected only. Then complete derivative/
+applied controls if passed; retain maximum-principle/material-area and boundary/
+sensor/refinement/physical gates. No governing-law or production pin changes.
