@@ -171,3 +171,8 @@ silent two-point or time-step substitution for the diagnosed spatial problem.
 capacity with finite rain/excess ledgers and independent BE/continuous references.
 Eighteen cases pass; this is neither FEM active-set reproduction nor surface
 pond storage, and unsaturated/full-case boundary gates remain open.
+
+[Registered A1 rainfall support](a1_rainfall_map.md) now distinguishes projected
+crest load from the explicit truncated-wedge corner term. Twelve native ledger
+controls pass with separate conventions; infiltration/cap coupling and exact FEM
+nodal distribution are not implied.

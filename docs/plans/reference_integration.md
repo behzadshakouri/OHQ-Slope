@@ -335,3 +335,22 @@ Next: bounded registered rainfall/corner-source accounting and inclined one-way
 seepage controls, then unsaturated cap checks. Spatial-method qualification,
 nonlinear sensor/refinement histories and physical/FS validation remain open;
 retain N2d pressure uncertainty as well as this local cap time error.
+
+### N3f2 rain/corner support — 20 December 2026
+
+Twelve native finite-ledger controls pass on all six actual meshes under two
+explicit forcing conventions,26h/foursteps each. Uniform flat-crest face
+projection gives0.288m³/h; distinct physical corner load0.0045m³/h is assigned
+only to its unique owner. Source total0.2925m³/h,26h7.605m³; geometric-only
+26h7.488m³. Rates and support first moments independently derived from source
+geometry; no rain on slope/base/left/right and no uniform corner redistribution.
+
+Component rate/global mass/support moment errors0; receiving-cell/source
+inventory errors<=5.33e-15/1.51e-14m³. Three focused tests pass. Original/
+derivative and supplied sources unchanged. Receivers are inert mass ledgers,
+not Soil; this does not qualify infiltration, cap coupling, surface routing
+or exact FEM nodal load distribution. See [load map](../a1_rainfall_map.md).
+
+Next: bounded inclined tensor-normal one-way seepage geometry/accounting, then
+unsaturated cap controls. Spatial-method qualification and native full-case
+histories/refinement/physical validation remain gated. No app/pin promotion.
