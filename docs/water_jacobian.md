@@ -116,3 +116,11 @@ Yes/No, which the previous numeric-only parser treated as zero. Verification is
 now checked after the console's settings reload. With `--details`, confirm
 `verify_jacobian : 1` and the `water Jacobian verification` events in the native
 log; requesting a flag alone is not evidence that comparison ran.
+
+## Explicit A1 profile
+
+The [A1 initial-state audit](a1_water_jacobian.md) uses an independently guarded
+Soil/tensor profile and a separate harness rather than extending the older
+archived-polygon replay's template contract. Six Full derivative controls agree
+with the independent physical-capacity operator; they confirm a spatially
+unstable original finest/full case, so no production promotion follows.

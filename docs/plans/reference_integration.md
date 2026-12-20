@@ -255,3 +255,30 @@ runner is template-specific and cannot be silently reused. Confirm the issue
 before separately planned spatial correction/mesh investigation. Closed transient
 and all physical-boundary/sampling/history gates remain open. Do not treat a
 smaller time step or complete Jacobian as a fix for an unstable spatial operator.
+
+### N3d2 native applied derivatives — 20 December 2026
+
+Explicit A1 candidate profile combines original Soil storage/head/K laws and
+N3c dynamic layer-coordinate tensor link, with actual volumes and shared profile.
+Clean isolated d6dc823 source, jsoncpp, make-verified object build and all
+source/object/harness/template/model hashes recorded. No engine/pin/app edit.
+Six initial-state Full derivative checks (original/agglomerated finest/full,
+steps1e-6/1e-7/1e-8) pass independent J=I/dt-C*A/C to relative<=4.97e-9
+versus predeclared2e-7. Initial Storage/restoration error0, head<=8.35e-14m.
+
+Native Full confirms original positive eigenvalue4.81032e6/day at all three
+steps; all agglomerated controls pass the spectrum screen. Endpoint differs
+from Full by up to5.03e6, reinforcing its incompatibility with nonlocal gradients.
+Four focused profile/parser tests pass. Initial build failed before any native
+case because qmake object parsing consumed later source assignments; preserved
+log, fixed logical-line parser, unchanged objects/physics/gates.
+See [native A1 derivatives](../a1_water_jacobian.md). No time integration or
+monotonicity/forward promotion.
+
+Next N3d3: save a bounded spatial-method/mesh option assessment, retaining
+layer/tensor consistency, conservative physical volumes and the failed
+maximum-principle/spectral evidence. Establish what can meet those gates before
+expensive histories; do not silently suppress tangent flux or modify physics.
+Pressure sampling can also be qualified independently while this spatial gate
+is open. Closed transient/refinement, forcing/ponding/seepage, histories and
+physical validation remain separate tasks.

@@ -68,3 +68,8 @@ actual-case histories, physical validation and FS UQ remain gated.
 
 Detailed evidence: Dropbox
 `Progress/16_A1_Applied_Operator_Audit_2026-12-20`.
+
+The [N3d2 native Full derivative check](a1_water_jacobian.md) now confirms
+the original finest/full positive eigenvalue across three perturbation scales
+and the agglomerated control's nonpositive spectrum. The spatial sign gate
+remains open; this was not a transient run or a method repair.
