@@ -166,3 +166,8 @@ physical sensor locations and exports raw/clipped pressure separately. Forty-eig
 manufactured cases pass; P1 observations and nonlinear transient/spatial gates
 remain open. The [spatial options decision](a1_spatial_options.md) prevents a
 silent two-point or time-step substitution for the diagnosed spatial problem.
+
+[Local saturated crest-cap controls](a1_crest_cap.md) now verify the actual Soil
+capacity with finite rain/excess ledgers and independent BE/continuous references.
+Eighteen cases pass; this is neither FEM active-set reproduction nor surface
+pond storage, and unsaturated/full-case boundary gates remain open.

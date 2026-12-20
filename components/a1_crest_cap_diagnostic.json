@@ -1,0 +1,17 @@
+{
+  "A1 Crest Excess Diagnostic": {
+    "type": "link", "typecategory": "Connectors",
+    "description": "Local flat-crest flux/head-cap complementarity diagnostic; Cell to excess mass ledger",
+    "rain_rate": {"type": "value", "default": "0.72", "unit": "m^3/day"},
+    "face_area": {"type": "value", "default": "1", "unit": "m^2", "criteria": "face_area>0"},
+    "half_distance": {"type": "value", "default": "0.25", "unit": "m", "criteria": "half_distance>0"},
+    "conductance": {"type": "expression", "expression": "face_area*conductivity_y.s/half_distance", "unit": "m^2/day"},
+    "cap_infiltration": {"type": "expression", "expression": "conductance*(head.e-head.s)", "unit": "m^3/day"},
+    "excess": {"type": "expression", "expression": "_pos(rain_rate-cap_infiltration)", "unit": "m^3/day"},
+    "net_infiltration": {"type": "expression", "expression": "rain_rate-excess", "unit": "m^3/day"},
+    "face_head": {"type": "expression", "expression": "head.s+net_infiltration/conductance", "unit": "m"},
+    "cap_gap": {"type": "expression", "expression": "head.e-face_head", "unit": "m"},
+    "complementarity": {"type": "expression", "expression": "excess*cap_gap", "unit": "m^4/day"},
+    "flow": {"type": "expression", "expression": "excess", "unit": "m^3/day", "applylimit": "true"}
+  }
+}

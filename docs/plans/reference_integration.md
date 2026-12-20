@@ -311,3 +311,27 @@ spatial-method design task under the stated consistency/conservation/spectrum/
 maximum-principle criteria before full-case transient histories. Sensor-grid/time
 accuracy for nonlinear fields, N2d temporal uncertainty, observations and FS
 calibration remain open. No app or production pin promotion.
+
+### N3f1 saturated local crest cap — 20 December 2026
+
+Eighteen native one-cell actual-Soil cap/excess cases pass (2registered topfits
+×3modes ×50/100/200steps), using physical0.5m³ volume and0.72m/day rain.
+Finite rain/soil/excess ledgers close; local face complementarity uses
+E=pos(R-G*(Hb-Hcell)), net infiltration R-E, recovered face head<=Hb. This
+is an explicit FV candidate, not FEM nodal active-set timing/threshold replay
+or explicit surface pond storage. No internal spatial exchanges.
+
+Independent exact continuous and BE references separate implementation/time:
+native/BE<=2.21e-12m, mass/rain<=1.46e-13m³, local ledger<=1.12e-15m³;
+flow/cap/complementarity errors0. Active/relief refinement ratios1.968–1.995;
+finest continuous head error0.001340m retained. Below-cap linear-time branch
+is exact in BE, so roundoff ratios do not measure order. Five focused tests
+pass; initial incompatible synthetic fixture failure is retained/rejection tested.
+Postprocessing separates rate sign/head units; original executed adapter saved
+and all18 histories re-audited, with one bounded native regression.
+See [crest cap controls](../a1_crest_cap.md). No production/forward promotion.
+
+Next: bounded registered rainfall/corner-source accounting and inclined one-way
+seepage controls, then unsaturated cap checks. Spatial-method qualification,
+nonlinear sensor/refinement histories and physical/FS validation remain open;
+retain N2d pressure uncertainty as well as this local cap time error.
