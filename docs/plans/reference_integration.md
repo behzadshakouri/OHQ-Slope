@@ -231,3 +231,27 @@ transient checks before nonlocal-gradient flow. Preserve default endpoint/full
 distinctions and diagnose stability/extremum behavior rather than silently
 relaxing gates. Pressure sampling, rain/cap/seepage and N4 actual-case histories
 remain open; keep N2d time uncertainty.
+
+### N3d1 applied-operator preflight — 20 December 2026
+
+Twelve independent saturated operators use actual V*Ss capacity and N3c
+layer/tensor flux on both mesh families/fits. Constant, capacity-weighted
+conservation and exact-field identities pass (relative<=2.22e-16/1.35e-16,
+flux<=3.85e-14m³/day). Five focused tests pass. No native evolution.
+
+All12 fail monotonicity (59–181 negative off-diagonals;127–415 nonlocal entries).
+Original finest/full also has a positive eigenvalue4.81032e6/day (~0.018s
+e-folding). Other11 pass the spectral screen, including agglomerated finest/full,
+but no mesh passes the sign gate. Saved exact matrices, initial records,
+constructive pulse witnesses and supplemental dominant-eigenpair residuals.
+The initial three-cell negative-sign test assumption was false; retained its log
+and used the established skew counterexample instead, without changing gates.
+See [operator assessment](../a1_operator.md). No forward promotion.
+
+Next N3d2: explicitly register the new A1 research profile and provenance, then
+compare the unstable finest/full and one agglomerated control against native
+complete-water Jacobian using real Soil capacity. Existing archived-polygon
+runner is template-specific and cannot be silently reused. Confirm the issue
+before separately planned spatial correction/mesh investigation. Closed transient
+and all physical-boundary/sampling/history gates remain open. Do not treat a
+smaller time step or complete Jacobian as a fix for an unstable spatial operator.

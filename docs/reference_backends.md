@@ -155,3 +155,8 @@ gradients and corrected internal flux expressions on both actual mesh families.
 They apply no water flow; operator/Jacobian and transient/boundary gates remain.
 For signed geometric squares, use explicit multiplication: the pinned console's
 legacy `^` protects negative bases and is not ordinary signed integer power.
+
+The [actual A1 applied-operator audit](a1_operator.md) now preserves constants
+and water algebraically but exposes nonmonotonicity on both mesh families and a
+positive eigenvalue on the original finest/full case. Native Full-Jacobian
+confirmation and spatial-method review precede actual-case transient promotion.
