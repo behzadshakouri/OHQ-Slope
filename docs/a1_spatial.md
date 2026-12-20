@@ -79,3 +79,7 @@ accuracy, saturation crossing, dry/wet and skew-face/gradient behavior remain
 open before full inclined-base/rain/ponding/seepage mapping. The external FEM
 uses different nodal/element averaging: continuum accuracy of this synthetic
 finite-volume control does not establish FEM equivalence or physical validation.
+
+The [one-cell wet/dry transition controls](a1_transition.md) now pass their
+water/event criteria, with explicit near-zero conditioning and remaining
+pressure time error. Unsaturated spatial and skew/boundary gates remain open.

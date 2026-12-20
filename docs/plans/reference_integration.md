@@ -62,7 +62,7 @@ open work, rather than silently completed tasks.
 | ID | Task | Review gate | Status |
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
-| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair controls and saturated orthogonal spatial controls pass; unsaturated-space/transition/skew gates remain |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial and one-cell transition controls pass; unsaturated-space/skew gates remain |
 | N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
@@ -125,3 +125,24 @@ Next N2d: bounded saturation-crossing/dry-wet controls with independent storage
 references, explicit near-zero-pressure treatment and ledgers. Unsaturated
 spatial refinement and skew/gradient reconstruction still require their own
 gates before N3 physical geometry/boundaries and N4 registered comparisons.
+
+### N2d water/event transition supervision — 20 December 2026
+
+All 18 predeclared forced/coupled wet/dry controls pass without equation, NR
+tolerance or scientific-threshold changes. Forced W error <2.45e-15; dynamic
+zero-head roundoff produces up to 2.39e-6 m head error, within a predeclared
+conditioning band. Coupled refined-reference W difference <2.95e-10; finest
+native W error <8.34e-6 and event error <0.112% of duration, with W refinement
+ratios >=1.88. Global/local mass errors <1.60e-14/1.20e-13 m³. Five tests pass
+after replacing an inappropriate exact-float assertion; its failure log remains.
+See [transition equations and evidence](../a1_transition.md).
+
+Finest coupled pressure error is still 0.004755 m; the pressure-reference
+resolution audit is <3.20e-9 m. Event alignment does not remove the error and
+worsens drying, so no shifted scoring or high-precision pressure claim is made.
+Retain/refine this temporal uncertainty in application-case checks.
+
+Next N2e: bounded unsaturated spatial controls with an independent continuous
+or converged spatial reference. Skew/gradient reconstruction and existing
+nonlinear/spatial gates remain before N3 inclined-base rain/ponding/seepage
+mapping and N4 full registered hydrology/mechanics/calibration comparisons.

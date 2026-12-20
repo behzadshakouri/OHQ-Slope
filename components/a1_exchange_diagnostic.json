@@ -1,0 +1,16 @@
+{
+  "A1 Exchange Bath Diagnostic": {
+    "type": "block", "typecategory": "Blocks",
+    "description": "Finite mass ledger with prescribed total head/conductivities; test boundary, not an evolving soil cell",
+    "Storage": {"type": "balance", "massbalance": "true", "flow": "flow", "initial_value_expression": "10", "unit": "m^3", "includeinoutput": "true"},
+    "head": {"type": "value", "default": "0", "unit": "m"},
+    "conductivity_x": {"type": "value", "default": "0.24", "unit": "m/day", "criteria": "conductivity_x>0"},
+    "conductivity_y": {"type": "value", "default": "0.24", "unit": "m/day", "criteria": "conductivity_y>0"}
+  },
+  "A1 Prescribed Exchange Diagnostic": {
+    "type": "link", "typecategory": "Connectors",
+    "description": "Signed prescribed exchange for closed-form storage crossing controls",
+    "rate_m3_day": {"type": "value", "default": "0", "unit": "m^3/day"},
+    "flow": {"type": "expression", "expression": "rate_m3_day", "unit": "m^3/day", "includeinoutput": "true", "applylimit": "true"}
+  }
+}
