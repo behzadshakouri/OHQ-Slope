@@ -70,3 +70,7 @@ N2 still requires spatial/interface controls, saturation crossing and skew-face
 assessment. These tests establish neither full slope geometry/boundaries nor
 external FEM spatial equivalence or physical validation. Detailed evidence is
 in Dropbox's `Progress/09_A1_Unsaturated_Pair_2026-12-20`.
+
+The [saturated orthogonal spatial gate](a1_spatial.md) now separately passes
+with isolated implementation, temporal and spatial references. Unsaturated
+spatial accuracy and saturation/skew transitions remain unqualified.

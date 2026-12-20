@@ -62,7 +62,7 @@ open work, rather than silently completed tasks.
 | ID | Task | Review gate | Status |
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
-| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: N2a saturated and N2b unsaturated controls pass; spatial/transition/skew gates remain |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair controls and saturated orthogonal spatial controls pass; unsaturated-space/transition/skew gates remain |
 | N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
@@ -109,3 +109,19 @@ independently converged spatial reference, retaining separate time error and
 local/global ledgers. N2d must assess saturation crossing and dry/wet behavior.
 Skew-face/gradient reconstruction and existing nonlinear/spatial gates remain
 before N3 inclined-base/rain boundary coupling and N4 physical comparisons.
+
+### N2c saturated orthogonal supervision — 20 December 2026
+
+All 12 frozen-plan x/y, uniform/5:1 layer and 8/16/32-cell controls pass.
+Independent backward Euler matches native heads within 4.65e-13 m. Refined RK4
+is resolved within 2.11e-10 m and separates spatial from native time error.
+Uniform/layered finest spatial errors are 0.000029503/0.000049128 m with
+refinement ratios >3.23. Global residual <1.67e-16 m³ and local ledger error
+<6.36e-17 m³. Five new tests pass; no model equation, pin or threshold change.
+See [spatial mathematics and evidence](../a1_spatial.md). This is the saturated
+orthogonal part of N2c, not a nonlinear/skew spatial or full A1 validation.
+
+Next N2d: bounded saturation-crossing/dry-wet controls with independent storage
+references, explicit near-zero-pressure treatment and ledgers. Unsaturated
+spatial refinement and skew/gradient reconstruction still require their own
+gates before N3 physical geometry/boundaries and N4 registered comparisons.
