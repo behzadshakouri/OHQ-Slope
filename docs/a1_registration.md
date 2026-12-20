@@ -81,3 +81,8 @@ registration passes its frozen area, perimeter, material, storage, rainfall,
 probe and source-preservation gates. No hydrology experiment was rerun.
 Research JSON, schematic and review evidence are in Dropbox's
 `Progress/13_A1_Case_Registration_2026-12-20`.
+
+The [conservative mesh-preparation derivative](a1_mesh_quality.md) now passes
+its area/material/volume-support gates. It removes tiny cells but increases
+maximum skew, so the original grids remain comparison candidates and tensor/
+gradient/forward qualification remains open.

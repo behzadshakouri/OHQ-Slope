@@ -63,7 +63,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a registration complete; next tiny-cell/skew preparation, then executable boundary/transient gates |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a registration and N3b conservative mesh preparation complete; tensor/skew and executable boundary/transient gates remain |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -184,3 +184,25 @@ agglomeration within physical material regions, preserving geometry/material
 volumes, boundary support, rain definitions and sensor ownership. Then verify
 case-specific affine/tensor/skew reconstruction, native transient and surface
 boundary ledgers. Do not move physical geometry or ignore N2d pressure time error.
+
+### N3b conservative mesh preparation — 20 December 2026
+
+Frozen 1%-of-input-mean area rule passes on all three actual grids, with
+39→37, 98→95 and 182→179 cells (2/3/3 same-material convex merges). No cell
+volume, physical region or boundary support is dropped. Area/material/moment/
+perimeter/storage/rain/probe checks pass; canonical registration unchanged.
+Five new, four geometry and five registration tests pass. Nine legacy/actual
+preflight comparisons have exact data equality after topology extraction.
+See [mesh preparation and tradeoff](../a1_mesh_quality.md). No native reruns.
+
+Minimum area fractions become 3.97%/1.11%/1.23%, but maximum face skew rises
+from ~56° to 74.82°/60.53°/69.29°. Geometric LS rank remains full with condition
+numbers <=21.34; this is not material-aware/tensor/native flux qualification.
+The derivative remains non-executable.
+
+Next N3c: bounded case-specific frozen tensor/gradient checks on original and
+agglomerated meshes, including constant/affine and layer-interface-compatible
+fields for both fits. Reuse existing JSON gradient machinery where valid;
+respect normal-distance series resistance and conductivity jumps. Then assess
+applied transient exchange, pressure sampling and rain/cap/seepage ledgers.
+Do not treat tiny-volume improvement or frozen expressions as forward validation.

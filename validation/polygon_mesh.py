@@ -91,54 +91,15 @@ def convex_parts(polygon):
     return parts
 
 
-def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_cells=False,
-              x_edges=None, z_edges=None):
-    """Return exact clipped geometry, shared faces and centroid skew diagnostics.
+def face_topology(cells):
+    """Pair full/split axis faces of a polygon-cell partition.
 
-    Intended for a single x-monotone soil section. Cells are
-    polygon intersections, NOT inputs supported by the current native renderer.
-    Optional explicit edges align physical material interfaces without moving
-    the polygon. Uniform-grid behavior remains the default.
+    Non-axis faces may be paired as complete segments; arbitrary non-axis
+    T-junctions are not supplied by the current Cartesian clipping workflow.
     """
-    polygon = [tuple(p) for p in polygon]
-    if type(convex_cells) is not bool:
-        raise ValueError('convex_cells must be boolean.')
-    if (len(polygon) < 3 or any(len(p) != 2 or not all(math.isfinite(v) for v in p)
-                               for p in polygon)):
-        raise ValueError('Expected a finite two-dimensional polygon.')
-    if any(type(n) is not int or not 1 <= n <= limit
-           for n, limit in ((columns,32),(layers,64),(cell_limit,300))):
-        raise ValueError('Grid must respect 32 columns, 64 layers and 300-cell limit.')
-    total, _ = area_centroid(polygon)
-    if total <= 0:
-        raise ValueError('Polygon has no area.')
-    left, right = min(p[0] for p in polygon), max(p[0] for p in polygon)
-    bottom, top = min(p[1] for p in polygon), max(p[1] for p in polygon)
-    dx, dz = (right-left)/columns, (top-bottom)/layers
-    explicit = x_edges is not None or z_edges is not None
-    def grid_edges(values, count, lo, hi):
-        if values is None:
-            step=(hi-lo)/count
-            return [lo+i*step for i in range(count+1)]
-        if (len(values)!=count+1 or any(isinstance(v,bool) or not isinstance(v,(int,float))
-                or not math.isfinite(v) for v in values) or any(b<=a for a,b in zip(values,values[1:]))
-                or abs(values[0]-lo)>1e-10 or abs(values[-1]-hi)>1e-10):
-            raise ValueError('Explicit edges must strictly increase across the physical polygon bounds.')
-        return [lo,*values[1:-1],hi]
-    xe, ze = grid_edges(x_edges,columns,left,right), grid_edges(z_edges,layers,bottom,top)
-    cells, faces = [], {}
-    for i in range(columns):
-        for j in range(layers):
-            vertices = rectangle_clip(polygon, xe[i],xe[i+1],ze[j],ze[j+1])
-            area, centre = area_centroid(vertices)
-            if area <= 1e-13:
-                continue
-            for part in convex_parts(vertices) if convex_cells else [vertices]:
-                part_area,part_centre=area_centroid(part)
-                index = len(cells)
-                cells.append(dict(id=index,column=i,layer_from_base=j,polygon_m=part,
-                                  area_m2=part_area,centroid_m=part_centre,
-                                  box_fraction=part_area/((xe[i+1]-xe[i])*(ze[j+1]-ze[j]) if explicit else dx*dz)))
+    if any(c['id']!=i for i,c in enumerate(cells)):
+        raise ValueError('Cell IDs must match contiguous topology indices.')
+    faces = {}
     # A polygon corner on a grid line can split one Cartesian face into a
     # shared part and an exterior part. Split at every vertex before pairing.
     by_x, by_z = {}, {}
@@ -182,6 +143,58 @@ def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_c
                                  horizontal_projection_m=abs(b[0]-a[0])))
         else:
             raise ValueError('Nonmanifold face ownership.')
+    return internal, boundary
+
+
+def preflight(polygon, columns, layers, probes=None, cell_limit=300, *, convex_cells=False,
+              x_edges=None, z_edges=None):
+    """Return exact clipped geometry, shared faces and centroid skew diagnostics.
+
+    Intended for a single x-monotone soil section. Cells are
+    polygon intersections, NOT inputs supported by the current native renderer.
+    Optional explicit edges align physical material interfaces without moving
+    the polygon. Uniform-grid behavior remains the default.
+    """
+    polygon = [tuple(p) for p in polygon]
+    if type(convex_cells) is not bool:
+        raise ValueError('convex_cells must be boolean.')
+    if (len(polygon) < 3 or any(len(p) != 2 or not all(math.isfinite(v) for v in p)
+                               for p in polygon)):
+        raise ValueError('Expected a finite two-dimensional polygon.')
+    if any(type(n) is not int or not 1 <= n <= limit
+           for n, limit in ((columns,32),(layers,64),(cell_limit,300))):
+        raise ValueError('Grid must respect 32 columns, 64 layers and 300-cell limit.')
+    total, _ = area_centroid(polygon)
+    if total <= 0:
+        raise ValueError('Polygon has no area.')
+    left, right = min(p[0] for p in polygon), max(p[0] for p in polygon)
+    bottom, top = min(p[1] for p in polygon), max(p[1] for p in polygon)
+    dx, dz = (right-left)/columns, (top-bottom)/layers
+    explicit = x_edges is not None or z_edges is not None
+    def grid_edges(values, count, lo, hi):
+        if values is None:
+            step=(hi-lo)/count
+            return [lo+i*step for i in range(count+1)]
+        if (len(values)!=count+1 or any(isinstance(v,bool) or not isinstance(v,(int,float))
+                or not math.isfinite(v) for v in values) or any(b<=a for a,b in zip(values,values[1:]))
+                or abs(values[0]-lo)>1e-10 or abs(values[-1]-hi)>1e-10):
+            raise ValueError('Explicit edges must strictly increase across the physical polygon bounds.')
+        return [lo,*values[1:-1],hi]
+    xe, ze = grid_edges(x_edges,columns,left,right), grid_edges(z_edges,layers,bottom,top)
+    cells = []
+    for i in range(columns):
+        for j in range(layers):
+            vertices = rectangle_clip(polygon, xe[i],xe[i+1],ze[j],ze[j+1])
+            area, centre = area_centroid(vertices)
+            if area <= 1e-13:
+                continue
+            for part in convex_parts(vertices) if convex_cells else [vertices]:
+                part_area,part_centre=area_centroid(part)
+                index = len(cells)
+                cells.append(dict(id=index,column=i,layer_from_base=j,polygon_m=part,
+                                  area_m2=part_area,centroid_m=part_centre,
+                                  box_fraction=part_area/((xe[i+1]-xe[i])*(ze[j+1]-ze[j]) if explicit else dx*dz)))
+    internal, boundary = face_topology(cells)
     summed = math.fsum(c['area_m2'] for c in cells)
     perimeter = math.fsum(math.dist(a,b) for a,b in zip(polygon,polygon[1:]+polygon[:1]))
     boundary_length = math.fsum(f['length_m'] for f in boundary)
