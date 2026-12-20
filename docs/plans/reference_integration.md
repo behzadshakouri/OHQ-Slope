@@ -426,3 +426,21 @@ unique link quantities and incident averages; no extra element-storage blocks.
 Native feasibility is presently source-inspected only. Then complete derivative/
 applied controls if passed; retain maximum-principle/material-area and boundary/
 sensor/refinement/physical gates. No governing-law or production pin changes.
+
+### N3g2 native element/third-node arithmetic — 20 December 2026
+
+Sixteen coarse40-node/56-triangle native frozen cases pass (2fits×4headfields
+×2Kpatterns). Unique per-triangle endpoint-sum incident averages compute the
+actual all-three-node K mean natively, no supplied mean or extra storage nodes.
+Mean error<=4.45e-16m/day, edge coefficient/flux<=7.11e-15m²/day/8.89e-16
+m³/day; weak-form/source-matrix residual<=1.68e-13/7.15e-13m³/day.
+Anchor head/storage drift0. Endpoint-only K would differ up to2.0248m²/day.
+Three focused tests (2native) verify third-vertex influence, adjacent-triangle
+isolation/cyclic ordering and unique template properties. No failed runs.
+See [native element probes](../a1_element_native.md). Applied flow0, no Soil
+evolution/physical validation; negative coefficients and all prior gates retained.
+
+Next N3g3: explicit candidate real-Soil/lumped-volume element profile with
+independent native operator/Full water-Jacobian checks, then bounded closed
+transients. Saturated derivatives alone cannot qualify nonlocal unsaturated
+K derivatives. No governing-law or production pin/app change.

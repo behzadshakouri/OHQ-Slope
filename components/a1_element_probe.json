@@ -1,0 +1,19 @@
+{
+ "A1 Element Probe Node": {
+  "type":"block", "typecategory":"Blocks", "description":"Frozen source-element node; unit storage anchor, not evolving Soil",
+  "Storage":{"type":"balance","massbalance":"true","flow":"flow","initial_value_expression":"1","unit":"m^3"},
+  "head":{"type":"value","default":"10","unit":"m"},
+  "conductivity_y":{"type":"value","default":"1","unit":"m/day"},
+  "aniso_ratio":{"type":"value","default":"1"}
+ },
+ "A1 Element Probe Edge": {
+  "type":"link", "typecategory":"Connectors", "description":"Frozen element algebraic exchange; generated triangle quantities, applied flow disabled",
+  "shape_x":{"type":"value","default":"0","unit":""},
+  "shape_z":{"type":"value","default":"0","unit":""},
+  "layer_multiplier":{"type":"value","default":"1"},
+  "element_conductivity":{"type":"value","default":"1","unit":"m/day"},
+  "transmissibility":{"type":"expression","expression":"-layer_multiplier*element_conductivity*(aniso_ratio.s*shape_x+shape_z)","unit":"m^2/day"},
+  "algebraic_flux":{"type":"expression","expression":"transmissibility*(head.s-head.e)","unit":"m^3/day"},
+  "flow":{"type":"expression","expression":"0","unit":"m^3/day"}
+ }
+}

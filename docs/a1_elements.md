@@ -82,3 +82,7 @@ Keep maximum-principle, centroid-material, boundary switching, sensor/refinement
 physical validation and FS gates explicit. No production pin/app/manuscript change.
 
 Evidence: Dropbox `Progress/23_A1_Element_Spatial_Assessment_2026-12-20`.
+
+The [native frozen element probes](a1_element_native.md) now verify the
+third-node arithmetic/edge expressions. Real-Soil derivatives and applied
+histories remain separate gates; this is not spatial-method promotion.
