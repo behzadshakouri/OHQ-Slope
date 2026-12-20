@@ -149,3 +149,9 @@ The [actual A1 source registration](a1_registration.md) now supplies both fits,
 exact geometry/material regions, boundary support and physical sensor ownership.
 It is explicitly non-executable while tiny-cell, skew, pressure interpolation
 and rain/seepage/transient gates remain open.
+
+[Native layer-compatible tensor diagnostics](a1_tensor_frozen.md) now evaluate
+gradients and corrected internal flux expressions on both actual mesh families.
+They apply no water flow; operator/Jacobian and transient/boundary gates remain.
+For signed geometric squares, use explicit multiplication: the pinned console's
+legacy `^` protects negative bases and is not ordinary signed integer power.

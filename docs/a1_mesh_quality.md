@@ -68,3 +68,7 @@ applied transient exchange, pressure interpolation and rain/cap/seepage
 accounting. Keep the N2d pressure time error visible and retain the original
 mesh as a comparison candidate rather than assuming agglomeration is always
 more accurate.
+
+The [frozen native layer/tensor expression gate](a1_tensor_frozen.md) now passes
+for both original and agglomerated candidates. Applied exchange/Jacobian,
+transient stability, sampling and external boundary qualification remain open.

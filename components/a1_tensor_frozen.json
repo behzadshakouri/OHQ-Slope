@@ -1,0 +1,243 @@
+{
+  "A1 Layer Gradient Probe": {
+    "type": "block",
+    "typecategory": "Blocks",
+    "description": "Frozen A1 layer/tensor gradient probe; no hydraulic evolution",
+    "Storage": {
+      "type": "balance",
+      "massbalance": "true",
+      "flow": "flow",
+      "initial_value_expression": "1",
+      "unit": "m^3"
+    },
+    "head": {
+      "type": "value",
+      "default": "10",
+      "unit": "m"
+    },
+    "x_coordinate": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "base_conductivity": {
+      "type": "value",
+      "default": "1",
+      "unit": "m/day"
+    },
+    "aniso_ratio": {
+      "type": "value",
+      "default": "1",
+      "unit": ""
+    },
+    "material_0": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "criteria": "material_0>0"
+    },
+    "r_length_0": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "region_mask_0": {
+      "type": "value",
+      "default": "1",
+      "unit": ""
+    },
+    "material_1": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "criteria": "material_1>0"
+    },
+    "r_length_1": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "region_mask_1": {
+      "type": "value",
+      "default": "0",
+      "unit": ""
+    },
+    "material_2": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "criteria": "material_2>0"
+    },
+    "r_length_2": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "region_mask_2": {
+      "type": "value",
+      "default": "0",
+      "unit": ""
+    },
+    "material_3": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "criteria": "material_3>0"
+    },
+    "r_length_3": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "region_mask_3": {
+      "type": "value",
+      "default": "0",
+      "unit": ""
+    },
+    "material_multiplier": {
+      "type": "expression",
+      "expression": "region_mask_0*material_0+region_mask_1*material_1+region_mask_2*material_2+region_mask_3*material_3",
+      "unit": ""
+    },
+    "resistance_coordinate": {
+      "type": "expression",
+      "expression": "r_length_0/material_0+r_length_1/material_1+r_length_2/material_2+r_length_3/material_3",
+      "unit": "m"
+    },
+    "conductivity_y": {
+      "type": "expression",
+      "expression": "base_conductivity*material_multiplier",
+      "unit": "m/day"
+    },
+    "conductivity_x": {
+      "type": "expression",
+      "expression": "aniso_ratio*conductivity_y",
+      "unit": "m/day"
+    },
+    "gradient_determinant": {
+      "type": "expression",
+      "expression": "moment_xx.v*moment_rr.v-moment_xr.v*moment_xr.v",
+      "unit": ""
+    },
+    "gradient_x": {
+      "type": "expression",
+      "expression": "(moment_rr.v*gradient_rhs_x.v-moment_xr.v*gradient_rhs_r.v)/gradient_determinant",
+      "unit": ""
+    },
+    "gradient_r": {
+      "type": "expression",
+      "expression": "(moment_xx.v*gradient_rhs_r.v-moment_xr.v*gradient_rhs_x.v)/gradient_determinant",
+      "unit": ""
+    },
+    "gradient_z": {
+      "type": "expression",
+      "expression": "gradient_r/material_multiplier",
+      "unit": ""
+    }
+  },
+  "A1 Layer Tensor Flux Probe": {
+    "type": "link",
+    "typecategory": "Connectors",
+    "description": "Frozen axis-normal tensor and layer-compatible skew correction; no applied flow",
+    "delta_x": {
+      "type": "expression",
+      "expression": "x_coordinate.e-x_coordinate.s",
+      "unit": "m"
+    },
+    "delta_r": {
+      "type": "expression",
+      "expression": "resistance_coordinate.e-resistance_coordinate.s",
+      "unit": "m"
+    },
+    "metric_distance_squared": {
+      "type": "expression",
+      "expression": "delta_x*delta_x+delta_r*delta_r",
+      "unit": "m^2"
+    },
+    "moment_xx": {
+      "type": "expression",
+      "expression": "delta_x*delta_x/metric_distance_squared",
+      "unit": ""
+    },
+    "moment_xr": {
+      "type": "expression",
+      "expression": "delta_x*delta_r/metric_distance_squared",
+      "unit": ""
+    },
+    "moment_rr": {
+      "type": "expression",
+      "expression": "delta_r*delta_r/metric_distance_squared",
+      "unit": ""
+    },
+    "gradient_rhs_x": {
+      "type": "expression",
+      "expression": "delta_x*(head.e-head.s)/metric_distance_squared",
+      "unit": ""
+    },
+    "gradient_rhs_r": {
+      "type": "expression",
+      "expression": "delta_r*(head.e-head.s)/metric_distance_squared",
+      "unit": ""
+    },
+    "direction_x": {
+      "type": "value",
+      "default": "0",
+      "unit": ""
+    },
+    "distance_s": {
+      "type": "value",
+      "default": "0.5",
+      "unit": "m"
+    },
+    "distance_e": {
+      "type": "value",
+      "default": "0.5",
+      "unit": "m"
+    },
+    "face_area": {
+      "type": "value",
+      "default": "1",
+      "unit": "m^2"
+    },
+    "tangent_x": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "tangent_z": {
+      "type": "value",
+      "default": "0",
+      "unit": "m"
+    },
+    "normal_conductivity_s": {
+      "type": "expression",
+      "expression": "direction_x*conductivity_x.s+(1-direction_x)*conductivity_y.s",
+      "unit": "m/day"
+    },
+    "normal_conductivity_e": {
+      "type": "expression",
+      "expression": "direction_x*conductivity_x.e+(1-direction_x)*conductivity_y.e",
+      "unit": "m/day"
+    },
+    "normal_conductance": {
+      "type": "expression",
+      "expression": "face_area/(distance_s/normal_conductivity_s+distance_e/normal_conductivity_e)",
+      "unit": "m^2/day"
+    },
+    "uncorrected_flux": {
+      "type": "expression",
+      "expression": "normal_conductance*(head.s-head.e)",
+      "unit": "m^3/day"
+    },
+    "darcy_flux": {
+      "type": "expression",
+      "expression": "normal_conductance*(head.s-head.e+tangent_x*(gradient_x.s+gradient_x.e)/2+tangent_z*(gradient_z.s+gradient_z.e)/2)",
+      "unit": "m^3/day"
+    },
+    "flow": {
+      "type": "expression",
+      "expression": "0",
+      "unit": "m^3/day"
+    }
+  }
+}

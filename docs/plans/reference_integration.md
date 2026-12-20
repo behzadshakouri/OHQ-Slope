@@ -63,7 +63,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a registration and N3b conservative mesh preparation complete; tensor/skew and executable boundary/transient gates remain |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; applied operator/Jacobian, sampling and boundary/transient gates remain |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -206,3 +206,28 @@ fields for both fits. Reuse existing JSON gradient machinery where valid;
 respect normal-distance series resistance and conductivity jumps. Then assess
 applied transient exchange, pressure sampling and rain/cap/seepage ledgers.
 Do not treat tiny-volume improvement or frozen expressions as forward validation.
+
+### N3c frozen layer/tensor supervision — 20 December 2026
+
+Native JSON computes resistance-coordinate LS moments and gradients itself,
+then physical tensor/series/tangent fluxes; no analytical gradients are supplied.
+Initial48 cases exposed18 agglomerated nonconstant failures. Two retained
+diagnostic probes and pinned Expression.cpp identify protected nonnegative-base
+`^`: signed squares produced zero norms. Replaced signed squares with explicit
+products, including determinant cross moments. No target equation, physical
+input, native tolerance or scientific criterion changed. Initial template/results
+remain, and a justified bounded48-case corrected-component retry passes.
+
+Worst gradient error7.39e-13, corrected flux2.34e-14 m³/day; head/anchor drift0.
+Uncorrected two-point error reaches1.991 m³/day. Four focused tests include
+negative coordinate differences and negative cross moments plus material-jump
+normal flux. Both mesh families pass the expression gate, not applied flow or
+transient/physical validation. See [native tensor diagnostics](../a1_tensor_frozen.md).
+
+Next N3d: inspect/reuse the isolated complete-water-Jacobian candidate and its
+existing experiment runner/provenance controls, without changing the production
+pin. Predeclare independent applied linear operator/Jacobian and bounded closed
+transient checks before nonlocal-gradient flow. Preserve default endpoint/full
+distinctions and diagnose stability/extremum behavior rather than silently
+relaxing gates. Pressure sampling, rain/cap/seepage and N4 actual-case histories
+remain open; keep N2d time uncertainty.
