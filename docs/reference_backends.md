@@ -133,3 +133,8 @@ and [reference-case limitations](external_reference_cases.md).
 Only new adapter code is licensed as OHQ-Slope code. Referencing an external
 solver does not relicense it. Do not vendor supplied source or data until its
 redistribution terms are established.
+
+The first native bridge component is now available: [A1 material equations and
+native scalar checks](a1_material.md). Retention, elastic storage and directional
+conductivity match at the material points; spatial/transient connector and
+boundary parity remain separate open tasks.

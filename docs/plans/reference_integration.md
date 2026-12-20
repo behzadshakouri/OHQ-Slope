@@ -56,3 +56,20 @@ Numerical sensitivity remains visible: fine-minus-coarse A1 pressures differ by
 up to 1.0773 kPa. Reproducing an external solver is not proof of convergence or
 physical validation. Missing GeoStudio inputs and native OHQ translation remain
 open work, rather than silently completed tasks.
+
+## Native bridge continuation
+
+| ID | Task | Review gate | Status |
+|---|---|---|---|
+| N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
+| N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | Open |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | Open; requires N2 and existing native accuracy gates |
+| N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
+
+N1 supervision: the first native attempt failed because OHQ's criteria parser
+does not accept >=/<=. The failed artifact was retained, supported strict
+criteria substituted, and native parity rerun successfully. Source parameters
+and production engine remain unchanged. Scope is material points only; no full
+native A1 rainfall or validation result is claimed. See [material equations and
+checks](../a1_material.md). Research outputs remain in Dropbox's
+`Progress/07_A1_Native_Material_2026-12-20`.
