@@ -29,6 +29,10 @@ remains a future stage.
 
 New modeling work follows an [OHQ-first development policy](docs/development.md#ohq-reuse-across-the-project), with custom OHQ JSON for missing component behavior.
 
+The [external reference case intake](docs/external_reference_cases.md) records
+the rainfall-only A1 replay and GeoStudio calibration-package checks, including
+the remaining requirements before native OHQ comparison.
+
 ## Current capability
 
 - Configure a uniform infinite slope with either an OHQ rainfall column or a prescribed pressure history.
