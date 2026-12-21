@@ -1,5 +1,8 @@
 # Centered spatial release controls
 
+Latest: [generic nonlinear scaled-water components](a1_scaled_water.md) now
+pass law/emptying/isolated zero-cap gates. Generic spatial/source gates remain open.
+
 Six spatially coupled positive-branch release restarts pass both fitted variants
 at50/100/200steps. This extends the scalar release check; it is a synthetic
 withdrawal control rather than an actual rainfall or experimental history.

@@ -801,3 +801,30 @@ source saturation histories; retain near-saturation water/head bands. Positive
 affine law is not an unsaturated model. Source boundary-algorithm/spatial/extrema/
 material/physical/mechanics/FS and N2d0.004754748m pressure-time gates remain;
 no engine/app/pin/manuscript promotion; supervisor active.
+
+
+### N3g11a generic nonlinear scaled-water components — 21 December 2026
+
+Separate generic JSON retains original VG/head/K law, eta=X/mu, physicalX=mueta
+and commonmu1e-4m³ flowsQ/mu. Physical empty aligns exactly with eta0; original
+positive affine profile is not used. One12point sealed batch passes2fits/2volumes/
+heads-1.8,-.1,+.1. Head<=1.102e-14m, K<=5.996e-15m/day, physicalX<=1.388e-17m³.
+One finite-ledger source2.1e-4/sink2e-4m³, Q.01m³day empties within step53 at
+.021day;100steps accepted flow error<=1.605e-16m³day, mass<=3.253e-19m³, no
+negative stock and post-empty flow0. Soil below residual domain not evaluated.
+
+Eight100step zero-cap controls pass2fits/2volumes/activation-release, exact water/
+interval-reaction references and inherited W±1e-11 inverse head/K bands. Max
+volumetricwater4.287e-15, reaction2.774e-13m³day, physical global/localwater
+1.832e-15/1.828e-15m³, flow6.413e-19m³day. Raw pointhead2.472e-6m and
+pointK1.419e-9m/day retained; not positive-branch tolerance or exact-saturation
+claims. Full/refresh/FD checked; all61 originals/source/object/profile hashes
+and production dependency pins unchanged. See [generic profile](../a1_scaled_water.md).
+
+Next N3g11b: predeclare generic negative-domain source-element Full derivatives,
+third-node K and complete boundary/control support before any generic source
+history. Uniform scaling predicts same spatial Jacobian, requiring native proof.
+Then bounded source pre-saturation histories with retained physical references,
+followed by actual coupled zero-cap saturation. Source algorithm/spatial/extrema/
+material/physical/mechanics/FS and N2d0.004754748m pressure-time gates remain.
+No production/app/pin/manuscript promotion; supervisor active.
