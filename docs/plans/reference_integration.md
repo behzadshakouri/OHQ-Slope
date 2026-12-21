@@ -579,3 +579,31 @@ then bounded coupled boundary histories. No evolving spatial K in N3g8.
 Source extrema/nonmonotonicity/material-area, actual histories, refinement,
 physical observations, mechanics/calibration and FS uncertainty gates remain.
 The N2d coupled pressure time error 0.004754748 m remains open.
+
+
+### N3g9 source nodal forcing/caps/sensors — 20 December 2026
+
+Six offline mesh/fit registrations pass (40/144/264 nodes × full/split),
+against a guarded original boundary prefix and original sensor loop on four
+synthetic histories. No source transient/native solves. Geometry≤8.89e-16 m,
+nodal rain≤1.12e-16 m³/day; cap/initial heads exactly match. Rain separates
+0.288 geometric +0.0045 unique corner =0.2925 m³/h. Cap sets disjoint and exact;
+seepage/crest counts 7/5,14/10,19/15. Sensor source readout is terrain-coordinate
+tensor-product, not triangle P1: all five supports pass synthetic history error
+≤5.69e-14 kPa, position≤1.78e-15 m. P1 observation remains unavailable.
+
+Source lagged active-set activation excess 1e-3 m and active-retention flux
+conditions are explicit; they are not equivalent to exact native water-gap
+complementarity. Review corrected one explanatory retention branch, preserving
+prior artifacts; one offline re-audit passed with no additional source worker
+or native solve. Three focused tests pass, all 61 originals/hash gates pass,
+production dependency pins unchanged. See
+[nodal registration](../a1_nodal_registration.md).
+
+Next N3g10: predeclare bounded source-forced coupled element/controller histories,
+using registered loads/caps/readout and independently verified physical ledgers,
+switching and time reference. Declare exact-vs-lagged boundary semantics rather
+than silently changing the source algorithm. Spatial nonmonotonicity/extrema,
+material-area, actual histories/refinement/observations/mechanics/calibration/FS
+and N2d coupled pressure time error 0.004754748 m remain open. No app/manuscript
+or production pin promotion.
