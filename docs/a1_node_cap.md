@@ -53,10 +53,10 @@ focused template/reference tests pass. No engine source or production pin change
 
 ## Remaining gate
 
-This verifies a positive-pressure cap in isolation. Zero-pressure seepage caps
-need a separate water-to-head conditioning band near saturation, nonunit volumes
-and actual fitted materials. Source mesh loading, coupled boundaries, active-set
-history differences, extrema/material resolution and physical/FS validation
-remain open.
+This verifies a positive-pressure cap in isolation. The separate
+[zero-pressure conditioning controls](a1_zero_cap.md) now pass on nonunit
+volumes and fitted materials with an explicit inverse-water pressure band.
+Source mesh loading, coupled boundaries, active-set history differences,
+extrema/material resolution and physical/FS validation remain open.
 
 Evidence: Dropbox `Progress/29_A1_Nodal_Cap_Controller_2026-12-20`.

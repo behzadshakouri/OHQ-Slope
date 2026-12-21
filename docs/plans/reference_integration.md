@@ -551,3 +551,31 @@ and fitted materials, using the explicit water-to-head conditioning band.
 Retain raw pressure; positive-branch point-head tolerance cannot be silently
 reused near saturation. Then source nodal forcing/constraints/sensor coupling
 and histories, with all source extrema/material/spatial/physical gates open.
+
+
+### N3g8 zero-pressure cap conditioning — 20 December 2026
+
+All 36 Full-candidate controls pass: 2 fitted materials × 3 fixed volumes
+(1, 0.37, source coarse minimum 0.010118343195266279 m³) × activation/release
+× 50/100/200 steps. Independent exact continuous/implicit water and reaction
+references, physical ledgers, cap, normalized coordinate and actual step gates
+pass. Volumetric water error ≤6.76e-15, reaction/constraint ≤7.71e-13 /
+1.45e-13 m³/day; global/local mass ≤1.67e-13 / 1.64e-13 m³. Cap violation
+≤1.45e-15 m³, negative reaction/transfer error 0; min coordinate 1.
+
+Raw saved point pressure error ≤2.986e-6 m. All raw saved pressures lie in the
+predeclared inverse-water band at volumetric water ±1e-11, maximum width
+6.99935e-5 m. No reuse of positive-cap point tolerance or raw clipping. Initial
+placeholder handling is explicit. Three focused and three renderer tests pass;
+three legacy default model/reference byte comparisons pass without broad native
+reruns. All 61 original file hashes and candidate/source/object/profile hashes
+verified. No production pin/app/manuscript changes. See
+[zero-cap conditioning](../a1_zero_cap.md).
+
+Next N3g9: register source-compatible nodal rain weights, pressure-cap ownership
+and sensor interpolation with an independent source comparison. Predeclare
+geometry/total forcing/overlap and sensor-support gates before implementation;
+then bounded coupled boundary histories. No evolving spatial K in N3g8.
+Source extrema/nonmonotonicity/material-area, actual histories, refinement,
+physical observations, mechanics/calibration and FS uncertainty gates remain.
+The N2d coupled pressure time error 0.004754748 m remains open.

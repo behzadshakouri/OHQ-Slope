@@ -1,4 +1,4 @@
-"""Positive nodal water cap with a normalized rigid reaction coordinate."""
+"""Reusable nodal water-cap renderer and positive-branch benchmark."""
 import json
 import math
 from pathlib import Path
@@ -24,10 +24,13 @@ def specification(mode,active_initial=False):
     return dict(cap=cap,initial=reference(h0,DEFAULT)['water_content'],h0=h0,rain=rain,duration=duration,initial_coordinate=2. if active_initial else 1.)
 
 
-def render(folder,source,mode,steps,*,active_initial=False):
-    s=specification(mode,active_initial);folder=Path(folder).resolve()
+def render(folder,source,mode,steps,*,active_initial=False,custom_spec=None,write_jacobian_reference=True):
+    s=specification(mode,active_initial) if custom_spec is None else dict(custom_spec);folder=Path(folder).resolve()
+    volume=s.get('volume',1.);material=s.get('material',DEFAULT)
+    if not math.isfinite(volume) or volume<=0:raise ValueError('Positive physical volume required.')
+    if abs(s['initial']/volume-reference(s['h0'],material)['water_content'])>1e-12:raise ValueError('Initial physical water/head mismatch.')
     lines=[f'loadtemplate;filename={source}/resources/main_components.json',f'addtemplate;filename={MATERIAL}',f'addtemplate;filename={EXCHANGE}',f'addtemplate;filename={TEMPLATE}']
-    values=dict(DEFAULT,area=1,depth=1,centroid_elevation=0,initial_water_content=s['initial'])
+    values=dict(material,area=volume,depth=1,centroid_elevation=0,initial_water_content=s['initial']/volume)
     lines.append('create block;type=A1 Reference Soil,name=Soil,'+','.join(f'{k}={v:.17g}' for k,v in values.items()))
     lines.append(f'create block;type=A1 Nodal Reaction Controller,name=Controller,water_cap={s["cap"]:.17g},flux_scale={SCALE:.17g},constraint_time={TAU:.17g},initial_coordinate={s["initial_coordinate"]:.17g}')
     for name in ('Rain','Collector'):lines.append(f'create block;type=A1 Exchange Bath Diagnostic,name={name},head=0')
@@ -42,7 +45,7 @@ def render(folder,source,mode,steps,*,active_initial=False):
     if active_initial:j[1][0]=-1/TAU;j[3][0]=1/TAU;j[3][1]=-SCALE
     else:j[1][1]=SCALE;j[3][1]=-2*SCALE
     tail=[s['initial'],s['initial_coordinate'],10.,10.];heads=[s['h0'],s['h0'],0.,0.]
-    (folder/'expected.txt').write_text('4\n'+'\n'.join(' '.join(format(v,'.17g') for v in row) for row in j)+'\n'+' '.join(format(v,'.17g') for v in tail)+'\n'+' '.join(format(v,'.17g') for v in heads)+'\n')
+    if write_jacobian_reference:(folder/'expected.txt').write_text('4\n'+'\n'.join(' '.join(format(v,'.17g') for v in row) for row in j)+'\n'+' '.join(format(v,'.17g') for v in tail)+'\n'+' '.join(format(v,'.17g') for v in heads)+'\n')
     return model,s
 
 
