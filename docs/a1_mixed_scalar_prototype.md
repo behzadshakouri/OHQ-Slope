@@ -1,5 +1,7 @@
 # Mixed JSON scalar prototype status
 
+Current status: the head-local refactor passes scalar static controls; see [verified prototype](a1_head_local_retention.md). The initial timeout below remains preserved. Coupled/transient/application qualification remains open.
+
 ### N3g11j mixed JSON prototype — first probe timed out, 21 December 2026
 
 Implemented the isolated mixed-water/head JSON profile and six-unknown scalar

@@ -228,7 +228,7 @@
   "A1 Mixed Head": {
     "type": "block",
     "typecategory": "Blocks",
-    "description": "Rigid positive head coordinate; excluded from physical water inventory",
+    "description": "Rigid positive head coordinate with local forward retention; excluded from physical inventory",
     "Storage": {
       "type": "balance",
       "massbalance": "true",
@@ -273,8 +273,146 @@
     },
     "retention_inflow": {
       "type": "expression",
-      "expression": "(aux_coordinate.v-aux_water.v/water_scale)/retention_time",
+      "expression": "(aux_coordinate.v-constitutive_water/water_scale)/retention_time",
       "unit": "1/day"
+    },
+    "porosity": {
+      "type": "value",
+      "default": "0.43",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<porosity<1"
+    },
+    "alpha": {
+      "type": "value",
+      "default": "2.3544",
+      "unit": "1/m",
+      "ask_user": "true",
+      "criteria": "alpha>0"
+    },
+    "n": {
+      "type": "value",
+      "default": "2.7",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "n>1"
+    },
+    "m": {
+      "type": "value",
+      "default": "0.63",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<m<1"
+    },
+    "L": {
+      "type": "value",
+      "default": "0.5",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "L>-0.000000000001"
+    },
+    "residual_saturation": {
+      "type": "value",
+      "default": "0.25",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<residual_saturation<maximum_saturation"
+    },
+    "maximum_saturation": {
+      "type": "value",
+      "default": "0.92",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "residual_saturation<maximum_saturation<1.0000000000001"
+    },
+    "specific_storage": {
+      "type": "value",
+      "default": "0.001",
+      "unit": "1/m",
+      "ask_user": "true",
+      "criteria": "specific_storage>0"
+    },
+    "K_sat_original": {
+      "type": "value",
+      "default": "0.24",
+      "unit": "m/day",
+      "ask_user": "true",
+      "criteria": "K_sat_original>0"
+    },
+    "layer_multiplier": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "layer_multiplier>0"
+    },
+    "aniso_ratio": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "aniso_ratio>0"
+    },
+    "area": {
+      "type": "value",
+      "default": "1",
+      "unit": "m^2",
+      "ask_user": "true",
+      "criteria": "area>0"
+    },
+    "depth": {
+      "type": "value",
+      "default": "1",
+      "unit": "m",
+      "ask_user": "true",
+      "criteria": "depth>0"
+    },
+    "bulk_volume": {
+      "type": "expression",
+      "expression": "area*depth",
+      "unit": "m^3",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "theta_res": {
+      "type": "expression",
+      "expression": "porosity*residual_saturation",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "theta_sat": {
+      "type": "expression",
+      "expression": "porosity*maximum_saturation",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "Se": {
+      "type": "expression",
+      "expression": "_max(_min((1+(alpha*_pos(-pressure_head))^n)^(-m);1);0.000000000001)",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "theta": {
+      "type": "expression",
+      "expression": "theta_res+(theta_sat-theta_res)*Se",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "excess_pressure": {
+      "type": "expression",
+      "expression": "_max(pressure_head;0)",
+      "unit": "m",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "constitutive_water": {
+      "type": "expression",
+      "expression": "bulk_volume*(theta+specific_storage*excess_pressure)",
+      "unit": "m^3"
     }
   },
   "A1 Mixed Probe": {

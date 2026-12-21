@@ -22,7 +22,11 @@ def reuse_proof():
     expected={'description','pressure_head','Se','suction_pressure','excess_pressure'}
     if changed!=expected or set(new)-set(old)!={'constitutive_water','constitutive_coordinate'}:
         raise ValueError('Mixed prototype changed an undeclared original soil field.')
-    return dict(passed=True,changed_existing_fields=sorted(changed),added_fields=sorted(set(new)-set(old)),
+    local=json.loads(TEMPLATE.read_text())['A1 Mixed Head']
+    fields=('porosity','alpha','n','m','L','residual_saturation','maximum_saturation','specific_storage','K_sat_original','layer_multiplier','aniso_ratio','area','depth','bulk_volume','theta_res','theta_sat','Se','theta','excess_pressure','constitutive_water')
+    if any(local[k]!=new[k] for k in fields) or local['retention_inflow']['expression']!='(aux_coordinate.v-constitutive_water/water_scale)/retention_time':
+        raise ValueError('Head-local forward law must exactly match soil definitions.')
+    return dict(passed=True,head_local_retention=True,matching_forward_fields=list(fields),changed_existing_fields=sorted(changed),added_fields=sorted(set(new)-set(old)),
                 physical_water_and_Storage_identical=True,parameters_unchanged=True,
                 forward_head_law_replaces_inverse_water_evaluation=True)
 
@@ -37,8 +41,9 @@ def render_scalar(folder,source,material,heads,volumes,dt):
     for i,(h,v) in enumerate(zip(heads,volumes)):
         r=reference(h,p);water.append(v*r['water_content']);values=dict(p,area=v,depth=1,centroid_elevation=0,initial_water_content=r['water_content'],water_scale=MU)
         lines.append(f'create block;type=A1 Mixed Water,name=Water{i},'+','.join(f'{k}={value:.17g}' for k,value in values.items()))
-    for i,h in enumerate(heads):
-        lines.append(f'create block;type=A1 Mixed Head,name=Head{i},initial_coordinate={HEAD_ORIGIN+h/HEAD_SCALE:.17g},head_origin={HEAD_ORIGIN:.17g},head_scale={HEAD_SCALE:.17g},water_scale={MU:.17g},retention_time={RETENTION_TIME:.17g}')
+    for i,(h,v) in enumerate(zip(heads,volumes)):
+        values=dict(p,area=v,depth=1,initial_coordinate=HEAD_ORIGIN+h/HEAD_SCALE,head_origin=HEAD_ORIGIN,head_scale=HEAD_SCALE,water_scale=MU,retention_time=RETENTION_TIME)
+        lines.append(f'create block;type=A1 Mixed Head,name=Head{i},'+','.join(f'{k}={value:.17g}' for k,value in values.items()))
     for i in range(3):lines.append(f'create link;type=A1 Mixed Probe,name=Probe{i},from=Water{i},to=Head{i}')
     settings=dict(simulation_start_time=0,simulation_end_time=dt,initial_time_step=dt,nr_tolerance=1e-12,nr_block_tolerance=1e-12,n_threads=1,make_timeseries_uniform='No',record_results='No',write_solution_details='No',water_jacobian_assembly='Full',update_jacobian_every_iteration='Yes',water_jacobian_relative_step=1e-8,water_nr_state_tolerance=1e-15,maximum_time_allowed=120)
     lines.extend(f'setvalue;object=system,quantity={k},value={value}' for k,value in settings.items());file=folder/'mixed.ohq';file.write_text('\n'.join(lines)+'\n')
