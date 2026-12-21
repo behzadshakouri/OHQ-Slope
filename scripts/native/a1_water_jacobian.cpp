@@ -26,10 +26,11 @@ struct WaterJacobianTestAccess {
   if(restore>1e-14)throw std::runtime_error("residual not restored");
   std::ifstream in(expected);int size;in>>size;
   if(!in || size!=n)throw std::runtime_error("independent matrix size mismatch");
+  int rigid_count=0;for(int i=0;i<n;++i)if(s.blocks[i].isrigid("Storage"))rigid_count++;
   double error=0,scale=0;
   for(int i=0;i<n;++i)for(int j=0;j<n;++j){
    double v;in>>v;if(!in)throw std::runtime_error("truncated independent matrix");
-   if(i==j)v+=1/s.dt();
+   if(i==j && !s.blocks[i].isrigid("Storage"))v+=1/s.dt();
    if(!std::isfinite(full(i,j)))throw std::runtime_error("nonfinite native matrix");
    error=std::max(error,std::abs(full(i,j)-v));scale=std::max(scale,std::abs(v));
   }
@@ -50,7 +51,7 @@ struct WaterJacobianTestAccess {
   std::ofstream ep(std::string(output)+".endpoint");ep<<std::setprecision(17)<<n<<" "<<s.dt()<<"\n";
   for(int i=0;i<n;++i){for(int j=0;j<n;++j)ep<<endpoint(i,j)<<" ";ep<<"\n";}
   s.GetResiduals("Storage",X,false);
-  std::cout<<std::setprecision(17)<<"RESULT {\"unknowns\":"<<n<<",\"dt_day\":"<<s.dt()<<",\"relative_step\":"<<step
+  std::cout<<std::setprecision(17)<<"RESULT {\"unknowns\":"<<n<<",\"rigid_unknowns\":"<<rigid_count<<",\"dt_day\":"<<s.dt()<<",\"relative_step\":"<<step
     <<",\"full_matrix_max_error\":"<<error<<",\"expected_matrix_max_scale\":"<<scale
     <<",\"relative_matrix_error\":"<<error/scale<<",\"residual_restore_error\":"<<restore
     <<",\"initial_storage_error_m3\":"<<storageerror<<",\"initial_head_error_m\":"<<headerror<<",\"passed\":"<<((error<=2e-7*scale)?"true":"false")<<"}\n";

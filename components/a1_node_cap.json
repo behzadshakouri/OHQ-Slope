@@ -1,0 +1,24 @@
+{
+ "A1 Nodal Reaction Controller": {
+  "type":"block","typecategory":"Blocks","description":"Rigid dimensionless reaction coordinate u=1+E/qscale, excluded from physical water inventory",
+  "Storage":{"type":"balance","massbalance":"true","rigid":"true","flow":"flow","initial_value_expression":"initial_coordinate","unit":""},
+  "initial_coordinate":{"type":"value","default":"1"},
+  "flux_scale":{"type":"value","default":"0.01","unit":"m^3/day"},
+  "constraint_time":{"type":"value","default":"0.01","unit":"day"},
+  "water_cap":{"type":"value","default":"0.3958","unit":"m^3"},
+  "reaction":{"type":"expression","expression":"flux_scale*(Storage-1)","unit":"m^3/day"},
+  "water_gap":{"type":"expression","expression":"water_cap-controlled_water.v","unit":"m^3"},
+  "constraint":{"type":"expression","expression":"_min(reaction;water_gap/constraint_time)","unit":"m^3/day"},
+  "head":{"type":"expression","expression":"controlled_head.v","unit":"m"}
+ },
+ "A1 Nodal Reaction Transfer": {
+  "type":"link","typecategory":"Connectors",
+  "controlled_water":{"type":"expression","expression":"Storage.s","unit":"m^3"},
+  "controlled_head":{"type":"expression","expression":"head.s","unit":"m"},
+  "flow":{"type":"expression","expression":"reaction.e","unit":"m^3/day","applylimit":"true"}
+ },
+ "A1 Nodal Reaction Closure": {
+  "type":"link","typecategory":"Connectors",
+  "flow":{"type":"expression","expression":"reaction.s+constraint.s","unit":"m^3/day","applylimit":"true"}
+ }
+}

@@ -1,37 +1,32 @@
-# Candidate nodal water-cap reaction constraint
+# Nodal water-cap reaction formulation and gates
 
-The source element model applies pressure caps at boundary nodes. A proposed
-JSON construction uses a physical Soil node, an algebraic reaction controller
-and a physical excess-water collector. Native feasibility remains unverified.
+The positive-pressure prototype is [verified separately](a1_node_cap.md). Its
+source-mesh and zero-pressure applications remain unverified.
 
-Let `X` be physical nodal water, `Xcap=V*W(hcap)`, `E` the outward reaction
-(m³/day) and `tau>0` a fixed numerical scaling time. Define
+For physical nodal water `X` and `Xcap=V*W(hcap)`, use the dimensionless rigid
+coordinate `u=1+E/qscale`, with outward flux `E=qscale*(u-1)`, and
 
-`phi = min(E, (Xcap-X)/tau)`.
+`phi=min(E,(Xcap-X)/tau)=0`.
 
-The equation `phi=0` imposes `E>=0`, `X<=Xcap`, and complementary activity.
-Monotonicity of the constitutive law makes the water cap equivalent to a head
-cap. Water coordinates avoid subtracting an ill-conditioned near-saturation
-pressure inverse inside the constraint; its reported head uncertainty remains.
+Positive fixed `qscale` and `tau` change numerical coordinates and conditioning,
+while preserving the complementarity root: `E>=0`, `X<=Xcap`, complementary
+activity. The offset keeps zero reaction at coordinate 1 for native perturbation
+scaling and avoids interpreting a negative flux guess as negative stored water.
+These scales must be frozen and assessed, rather than fitted to observations.
 
-A Soil→controller link transfers `E`. A controller→collector link transfers
-`E+phi`. The controller's rigid balance gives `(E+phi)-E=phi=0`. Accepted states
-then close physical Soil/collector mass, including a finite rain ledger.
-`E` is an algebraic flux unknown, represented by the engine's rigid balance
-variable with explicit flux units; it is excluded from physical water inventory.
-The controller reads Soil water through a unique incident-link property.
+Soil→controller transfers `E`; controller→collector transfers `E+phi`.
+The controller's rigid balance is exactly `phi=0`. Physical Soil/rain/collector
+mass then closes; the dimensionless rigid coordinate is excluded from inventory.
+Unique incident properties provide the controlled physical water and head.
+The positive benchmark checks accepted coordinates, reaction sign, physical
+ledgers and inactive/active Full matrices.
 
-A first bounded benchmark should use a positive-pressure cap and prescribed
-rain, where independent implicit steps satisfy
-`Xnew=min(Xold+dt*R,Xcap)` and
-`Enew=(Xold+dt*R-Xnew)/dt`.
-Only after passing activation, release, physical ledgers and Full derivative
-checks should the zero-pressure seepage cap and conditioning band be tested.
-
-Required native gates include reaction sign, constraint residual, absence of
-unintended availability-factor reinterpretation, exact physical mass accounting,
-old source/pin preservation and independent time/reference checks. The engine's
-negative-storage handling must be inspected and exercised because the rigid
-unknown represents flux. No controller or full-case boundary qualification is
-claimed from this design. Scaling tau must be frozen and numerically assessed,
-rather than fitted to observations.
+The next benchmark must exercise zero-pressure water caps, nonunit physical
+volumes and the fitted porosities. Near saturation, small water error can map
+to a much wider negative-pressure interval; use a predeclared constitutive
+conditioning band and retain raw pressure. Do not silently reuse the positive-
+branch point-head tolerance or clip numerical observations. Activation/release,
+rigid availability semantics and full mass accounting must remain explicit.
+Only after those gates should source node constraints, forcing, sensors and
+coupled native histories be integrated. No full-case boundary or physical
+qualification follows from the isolated positive prototype.

@@ -529,3 +529,25 @@ check native availability handling, positive cap activation/release, physical
 ledgers and Full derivatives before zero-pressure seepage/conditioning.
 Source extremum/material/spatial/sensor/actual-history/physical and FS gates
 remain; no production pin/app or manuscript promotion.
+
+### N3g7 positive nodal reaction controller — 20 December 2026
+
+Nine Full-candidate trajectories (below/activation/release×50/100/200steps)
+and2initial inactive/active matrices pass. Custom JSON rigid normalized
+u=1+E/qscale, phi=min(E,(Xcap-X)/tau) enforces cap without a penalty
+conductance. Scaling is fixed, root equations unchanged; zero E at u1 avoids
+zero-probe/negative-water-coordinate ambiguity. Rigid coordinate is not water.
+Soil/rain/collector ledgers alone are physical inventory.
+
+Water/pressure<=1.12e-16m³/4.11e-12m, reaction<=5.45e-13m³/day,
+constraint<=1.12e-14m³/day, physical global/local<=1.21e-13/1.27e-13m³.
+Cap violation<=1.12e-16m³, negative reaction/transfer error0, mincoordinate1.
+Two Full matrices have exactly1rigid row and relativeerror<=4.92e-15;
+generic harness correctly omits rigid time diagonal. Three tests pass.
+See [positive node cap](../a1_node_cap.md). No engine/pin/app changes.
+
+Next N3g8: predeclare zero-pressure cap activation/release on nonunit volumes
+and fitted materials, using the explicit water-to-head conditioning band.
+Retain raw pressure; positive-branch point-head tolerance cannot be silently
+reused near saturation. Then source nodal forcing/constraints/sensor coupling
+and histories, with all source extrema/material/spatial/physical gates open.
