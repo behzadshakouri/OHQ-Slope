@@ -508,3 +508,24 @@ Next N3g6: bounded nonlinear applied trajectories with independent conserved-
 water reference and active Full verification under the isolated candidate.
 Retain source extremum/material-area, saturation/boundary switching, actual
 history/refinement/physical and FS gates; no production pin/app promotion.
+
+### N3g6 closed nonlinear Full trajectories — 20 December 2026
+
+Six40-node real-Soil trajectories pass2fits/50-100-200steps, dynamic three-node
+K and initialh-1m/gravity. Independent nested2048/4096 RK4 conserved-water
+references plus partial-time evaluation give resolution<=1.88e-14m; reference/
+global/local mass<=3.56e-15/1.78e-15/5.23e-16m³. Constitutive/flow errors
+<=3.34e-16m/3.13e-17m³/day. Finest continuous pressure<=2.46e-5m, ratios
+1.985–1.994. h stays[-1.00944,-0.98462]m, K changes up to9.35%.
+Negative dissipation0. Effective Full/refresh and100/200/400 assemblies verified.
+Two focused reference tests pass; source/object/immutable-console/profile
+hashes retained. Synthetic19.56/36.45minute windows, no rainfall or boundary
+switch. See [nonlinear trajectories](../a1_element_nonlinear.md).
+
+Next N3g7: predeclare a bounded nodal reaction-controller benchmark for source
+pressure caps, using physical water-gap complementarity and a rigid algebraic
+flux unknown. [Candidate design](../a1_node_constraint_design.md) is unverified;
+check native availability handling, positive cap activation/release, physical
+ledgers and Full derivatives before zero-pressure seepage/conditioning.
+Source extremum/material/spatial/sensor/actual-history/physical and FS gates
+remain; no production pin/app or manuscript promotion.
