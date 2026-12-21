@@ -735,3 +735,41 @@ coordinate cap gap and equivalent positive affine head; explicit units/physical
 ledgers/limiter checks. Unverified proposal; preserve all original global gates
 and caches, no engine/pin change. Source/split/release/physical/mechanics/FS and
 N2d0.004754748m pressure-time gates remain open; supervisor active.
+
+
+### N3g10b2 centered-water controls — 21 December 2026
+
+Common mu1e-4m³ JSON coordinates eta=eta0+(X-X0)/mu and every physical balance
+flowQ/mu preserve mass; physical observations map back to m³/m³day. Soil offset1,
+Rain1+throughput/mu, Collector1 avoid artificial coordinate depletion. Positive
+head and cap-gap affine forms avoid large-inventory subtraction. Production
+Soil/templates/engine unchanged; no generic dry/unsaturated claim.
+
+Two scalar activation/release50step controls pass. Complete54unknown/12rigid
+Full matrix relative1.661e-10, condition6.578e8 below1e14, initial/restoration0.
+Full200 pilot passes original globalhead1.675e-14m/reaction2.486e-11m³day
+against unchanged1e-8 limits; physical global/local1.918e-15/5.551e-17m³,
+cap residual/violation/negative reaction0, constitutivewater<=2.221e-16m³.
+This fixes the old failed control in a new numerical representation, without
+relaxing or retroactively passing old runs.
+
+### N3g10b3 positive activation completion — 21 December 2026
+
+Six physical activation controls pass bothfits/50-100-200steps: retained
+full50/full100/centeredfull200 with exact inputs/raw/result/binary proof,
+only3new centered split runs. Full references not rerun; one split2048/4096pair.
+Full cases explicitly use different auxiliary numerical representations, each
+independently matching the same physicalBE reference; not identical model files.
+Centered global reaction max3.415446e-11m³/day; allsix maximum global
+reaction7.879599e-09<1e-8. Refinement ratios
+1.964755–2.049159; finest fine-BEhead3.902e-7/1.915e-7m(full/split).
+Source/object/profile and all61 original file hashes pass. See
+[centered controls](../a1_centered_cap.md).
+
+Next N3g10c: predeclare spatially coupled release from retained activation state,
+right-limit algebraic reaction and coordinate/limiter handling, with independent
+QP/time/physical-ledger gates. Scalar release does not qualify coupled release.
+Then actual source zero-cap/saturation and long rainfall histories. Source
+lagged-active-set, nonmonotonicity/extrema/material/spatial/physical/mechanics/FS
+and N2d0.004754748m pressure-time gates remain open. No engine/app/pin/manuscript
+promotion; supervisor active.

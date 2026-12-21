@@ -57,9 +57,10 @@ def render(folder,source,registration,variant,steps,*,balanced_constraint=False,
     return model,declared,assembled,duration,caps
 
 
-def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced_constraint=False,raw_replay=None,scaled_ledgers=False,constraint_steps=1000,jacobian_relative_step=1e-7):
+def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced_constraint=False,raw_replay=None,scaled_ledgers=False,constraint_steps=1000,jacobian_relative_step=1e-7,render_profile=None):
     import numpy as np
-    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);model,declared,assembled,duration,caps=render(folder,source,registration,variant,steps,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps,jacobian_relative_step=jacobian_relative_step)
+    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);renderer=render if render_profile is None else render_profile;model,declared,assembled,duration,caps=renderer(folder,source,registration,variant,steps,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps,jacobian_relative_step=jacobian_relative_step)
+    if render_profile is not None and raw_replay is not None:raise ValueError('Custom profile replay requires its own input proof.')
     if raw_replay is None:
         with (folder/'ohq.log').open('w') as log:p=subprocess.run([str(binary),str(model),'--resources',str(source/'resources')+'/', '--quiet'],cwd=folder,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','OHQ_RAWOBS':str(folder/'raw_observations.txt')},stdout=log,stderr=subprocess.STDOUT,timeout=125)
         if p.returncode:raise ValueError('Coupled cap solve failed; preserve logs.')

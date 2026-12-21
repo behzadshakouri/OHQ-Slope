@@ -1,5 +1,9 @@
 # Proposed centered-water JSON control — unverified
 
+Latest: [centered-water controls](a1_centered_cap.md) now pass the original
+global reaction gate in the positive benchmark. The earlier design and failed
+variants below are preserved; unsaturated/source qualification remains open.
+
 For the next positive saturated benchmark, use one common mu=1e-4m³ and
 `eta_i=1+(X_i-X0_i)/mu`. Native balance flows are `Q/mu` for every physical node,
 Rain and Collector. Physical inventory is `X0_i+mu*(eta_i-1)`; the rigid reaction

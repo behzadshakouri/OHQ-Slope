@@ -1,5 +1,9 @@
 # FD-resolved activation: local correctness and global roundoff limit
 
+Latest: [centered-water controls](a1_centered_cap.md) now pass the original
+global reaction gate in the positive benchmark. The earlier design and failed
+variants below are preserved; unsaturated/source qualification remains open.
+
 The tau100dt/FD1e-8 static matrix passes, and one finest-step native history
 completes200steps with zero timestep reductions. The original global reaction
 criterion still fails. No activation/refinement or physical gate is marked
