@@ -47,3 +47,7 @@ Evidence: Dropbox `Progress/25_A1_Element_Water_Jacobian_2026-12-20`.
 [Closed saturated pulse controls](a1_element_transient.md) now verify actual
 native time integration, water/energy and refinement. Native extremum failure
 is reproduced and remains open; unsaturated derivatives are not yet qualified.
+
+[Unsaturated derivative controls](a1_element_unsaturated.md) now verify the
+third-vertex conductivity terms. Full agrees; Endpoint fails these cases.
+Nonlinear applied trajectories remain separate from initial derivative checks.

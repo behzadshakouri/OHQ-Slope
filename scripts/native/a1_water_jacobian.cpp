@@ -13,9 +13,6 @@ struct WaterJacobianTestAccess {
   auto X=s.GetStateVariables("Storage",Expression::timing::present,false);
   const int n=X.size();
   auto baseline=s.GetResiduals("Storage",X,false);
-  double headerror=0;
-  for(int i=0;i<n;++i)headerror=std::max(headerror,std::abs(s.blocks[i].GetVal("head",Expression::timing::present)-10.));
-  if(headerror>1e-8)throw std::runtime_error("initial head mismatch");
   s.SolverSettings.water_jacobian_relative_step=step;
   s.SolverSettings.colored_water_jacobian=false;
   s.SolverSettings.full_water_jacobian=true;
@@ -39,6 +36,12 @@ struct WaterJacobianTestAccess {
   double storageerror=0;
   for(int i=0;i<n;++i){double v;in>>v;if(!in)throw std::runtime_error("missing initial storage reference");storageerror=std::max(storageerror,std::abs(X[i]-v));}
   if(storageerror>1e-12)throw std::runtime_error("initial storage mismatch");
+  std::vector<double> expected_heads(n,10.);double first_head;
+  if(in>>first_head){expected_heads[0]=first_head;for(int i=1;i<n;++i)if(!(in>>expected_heads[i]))throw std::runtime_error("truncated initial head reference");}
+  else if(!in.eof())throw std::runtime_error("invalid initial head reference");
+  double headerror=0;
+  for(int i=0;i<n;++i)headerror=std::max(headerror,std::abs(s.blocks[i].GetVal("head",Expression::timing::present)-expected_heads[i]));
+  if(headerror>1e-8)throw std::runtime_error("initial head mismatch");
   std::ofstream out(output);out<<std::setprecision(17)<<n<<" "<<s.dt()<<"\n";
   for(int i=0;i<n;++i){for(int j=0;j<n;++j)out<<full(i,j)<<" ";out<<"\n";}
   out.close();

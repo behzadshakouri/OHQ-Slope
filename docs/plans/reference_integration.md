@@ -486,3 +486,25 @@ the conductivity derivative contributed by the third vertex; saturated Endpoint
 qualification cannot be extended to this branch. Then bounded nonlinear/
 boundary-coupled histories, with source extremum/material/sensor/refinement/
 physical and FS gates still open.
+
+### N3g5 unsaturated Full/third-node derivatives — 20 December 2026
+
+Eight native coarse40-node Full controls pass (2fits×h=-1/-0.1m×2steps),
+plus1positive legacy-head fallback. Independent analytical storage/pressure/K
+derivatives include third-vertex Kmean and gravity via total head; five-point
+reference error<=1.59e-11 relative, spatial column conservation<=2.48e-16.
+Full matrix error<=1.01e-9 relative; reporting without storage-time diagonal
+gives spatial Full<=2.27e-9. Endpoint spatial errors1.08–3.84%, all8 fail
+the same Full tolerance, so unsaturated Endpoint remains disallowed.
+
+Initial head<=8.18e-14m, storage/restoration0. Explicit negative domain and
+matched independent derivative payload; optional head-vector harness preserves
+legacy10m fallback (native control passed). Three new/three prior tests and
+two exact saturated model/template/initial/reference comparisons pass.
+Candidate/source/object/profile hashes unchanged; no native history yet.
+See [unsaturated derivatives](../a1_element_unsaturated.md).
+
+Next N3g6: bounded nonlinear applied trajectories with independent conserved-
+water reference and active Full verification under the isolated candidate.
+Retain source extremum/material-area, saturation/boundary switching, actual
+history/refinement/physical and FS gates; no production pin/app promotion.
