@@ -1,0 +1,40 @@
+"""Candidate-only real-Soil element profile; production pin is never changed."""
+import copy
+import json
+from pathlib import Path
+
+from hydrology.a1_element_native import components
+from hydrology.a1_elements import operator
+from hydrology.a1_material import reference,TEMPLATE as MATERIAL
+from validation.reference_history import write_json
+
+
+def render(folder,source,geometry,variant):
+    folder=Path(folder).resolve();template=components(geometry)
+    original=json.loads(MATERIAL.read_text())['A1 Reference Soil'];material=dict(variant['regions'][0]['native_material'],layer_multiplier=1.)
+    if any(dict(r['native_material'],layer_multiplier=1.)!=material for r in variant['regions']):raise ValueError('Source nodal material constants must be common; triangle multipliers are separate.')
+    for i in range(len(geometry['nodes_m'])):
+        name=f'A1 Element Node {i}';node=copy.deepcopy(original)
+        node.update({k:v for k,v in template[name].items() if k.startswith('tri_mean_')});node['description']='Candidate source-element Soil node with physical lumped volume'
+        template[name]=node
+    for e in range(len(geometry['elements'])):template[f'A1 Element Edge {e}']['flow']=dict(type='expression',expression='algebraic_flux',unit='m^3/day',applylimit='true')
+    file=folder/'element_soil_components.json';write_json(file,template)
+    lines=[f'loadtemplate;filename={source}/resources/main_components.json',f'addtemplate;filename={file}'];storage=[]
+    for i,((x,z),volume) in enumerate(zip(geometry['nodes_m'],geometry['lumped_volume_m3'])):
+        if 10-z<=1:raise ValueError('Keep positive pressure far from constitutive switches.')
+        water=reference(10-z,material)['water_content'];storage.append(volume*water)
+        values=dict(material,area=volume,depth=1,centroid_elevation=z,initial_water_content=water)
+        lines.append(f'create block;type=A1 Element Node {i},name=Node{i},'+','.join(f'{k}={v:.17g}' for k,v in values.items()))
+    for e,element in enumerate(geometry['elements']):
+        ids=element['nodes'];mult=variant['regions'][element['material_region_id']]['native_material']['layer_multiplier']
+        for local,(i,j) in enumerate(((0,1),(1,2),(2,0))):
+            sx=element['area_m2']*element['gradient_x'][i]*element['gradient_x'][j];sz=element['area_m2']*element['gradient_z'][i]*element['gradient_z'][j]
+            lines.append(f'create link;type=A1 Element Edge {e},name=Edge{e}_{local},from=Node{ids[i]},to=Node{ids[j]},shape_x={sx:.17g},shape_z={sz:.17g},layer_multiplier={mult:.17g}')
+    settings=dict(simulation_start_time=0,simulation_end_time=1/86400,initial_time_step=1/86400,nr_tolerance=1e-12,n_threads=1,make_timeseries_uniform='No',record_results='No',write_solution_details='No',water_jacobian_assembly='Full',maximum_time_allowed=120)
+    lines.extend(f'setvalue;object=system,quantity={k},value={v}' for k,v in settings.items())
+    model=folder/'element_soil.ohq';model.write_text('\n'.join(lines)+'\n')
+    result=operator(geometry,variant);n=len(storage);c=result['capacity_m2'];s=result['stiffness_m2_day']
+    expected=[[s[i][j]/c[j] for j in range(n)] for i in range(n)]
+    (folder/'expected.txt').write_text(str(n)+'\n'+'\n'.join(' '.join(format(v,'.17g') for v in row) for row in expected)+'\n'+' '.join(format(v,'.17g') for v in storage)+'\n')
+    write_json(folder/'initial.json',dict(storage_m3=storage,capacity_m2=c,head_m=10.,head_operator_per_day=result['head_operator_per_day'],stiffness_m2_day=s))
+    return model

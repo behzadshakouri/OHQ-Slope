@@ -53,3 +53,7 @@ The source's negative coefficients, failed maximum-principle gate and material
 area errors remain. No source-history/physical-validation or production promotion.
 
 Evidence: Dropbox `Progress/24_A1_Native_Element_Probes_2026-12-20`.
+
+The [real-Soil initial derivative profile](a1_element_applied.md) now passes
+six native operator checks. Applied time integration and unsaturated third-node
+derivatives remain separate; no spatial or physical promotion follows.

@@ -444,3 +444,21 @@ Next N3g3: explicit candidate real-Soil/lumped-volume element profile with
 independent native operator/Full water-Jacobian checks, then bounded closed
 transients. Saturated derivatives alone cannot qualify nonlocal unsaturated
 K derivatives. No governing-law or production pin/app change.
+
+### N3g3 real-Soil element derivatives — 20 December 2026
+
+Six native initial Full-water controls pass: coarsefull/split40nodes and
+finefull264nodes at relative steps1e-6/1e-7. Original Soil storage/head/K,
+source lumped volumes, node layer multiplier1 and triangle multiplieronce
+retain native three-node mean. Expected J=I/dt+S/Ccolumns agrees to3.48e-10
+relative (criterion2e-7). Initial head<=8.18e-14m, storage/restoration0;
+native spectra pass. Two focused profile/law/volume/multiplier tests pass.
+Clean isolated candidate source/object/harness/binary and explicit profile
+hashes verified. See [applied element profile](../a1_element_applied.md).
+
+No time integration, maximum-principle repair or physical validation. Saturated
+K derivatives vanish; endpoint parity here cannot establish unsaturated
+third-node correctness. Next bounded closed applied transients against
+independent BE/continuous operators, followed by unsaturated Full derivatives.
+Retain material/extremum/boundary/sensor/refinement/physical gates; no pin/app
+promotion or silent governing-law change.
