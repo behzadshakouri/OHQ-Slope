@@ -31,6 +31,15 @@ class AppliedElementTests(unittest.TestCase):
             self.assertEqual(initial['capacity_m2'],[.001/6]*3)
             self.assertAlmostEqual(initial['stiffness_m2_day'][0][0],.12)
 
+    def test_custom_heads_and_pinned_branch_preserve_physical_initial_state(self):
+        g,v=fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp);model=render(folder,ROOT/'OpenHydroQual',g,v,heads=[10.,10.001,10.],candidate=False)
+            self.assertNotIn('water_jacobian_assembly',model.read_text())
+            self.assertEqual(json.loads((folder/'initial.json').read_text())['head_m'],[10.,10.001,10.])
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(ValueError,'positive pressure'):render(Path(temp),ROOT/'OpenHydroQual',g,v,heads=[1.,1.,1.])
+
     def test_inconsistent_nodal_material_is_rejected(self):
         g,v=fixture();v['regions'][1]['native_material']['porosity']=.5
         with tempfile.TemporaryDirectory() as temp:

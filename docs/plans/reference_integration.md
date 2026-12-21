@@ -462,3 +462,27 @@ third-node correctness. Next bounded closed applied transients against
 independent BE/continuous operators, followed by unsaturated Full derivatives.
 Retain material/extremum/boundary/sensor/refinement/physical gates; no pin/app
 promotion or silent governing-law change.
+
+### N3g4 closed applied element pulses — 20 December 2026
+
+Six pinned-Endpoint saturated pulses pass real Soil/lumped-volume dynamics
+on40nodes/both fits/50-100-200steps, using prior saturated derivative/operator
+qualification only. Independent continuous C-weighted exponential and separate
+BE solves on actual native intervals give native/BE<=1.59e-12m, global/local
+mass<=3.56e-15/1.94e-15m³, flow<=3.47e-18m³/day. Constant K/energy increase0.
+Ratios1.967–1.991; finest continuous head<=3.66e-8m; requested steps pass.
+Synthetic durations0.0381/0.0872seconds are not rainfall histories.
+
+Native maximum-principle fails: finest undershoot2.430e-6/4.318e-6m, retained
+without clipping and larger than time error. No sign/material/physical gate
+closed by energy or implementation success. Three profile tests/two exact
+legacy model-template-initial comparisons pass. First completed native output
+exposed two postprocessing defects; preserved source/raw, fixed limit-key/JSON
+types, exact-input re-audit of first and5new solves avoid repetition (6actual).
+See [closed pulses](../a1_element_transient.md). No pin/app/forward promotion.
+
+Next N3g5: independent unsaturated element Full-water derivative checks, including
+the conductivity derivative contributed by the third vertex; saturated Endpoint
+qualification cannot be extended to this branch. Then bounded nonlinear/
+boundary-coupled histories, with source extremum/material/sensor/refinement/
+physical and FS gates still open.

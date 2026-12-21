@@ -43,3 +43,7 @@ closed applied transients with independent continuous/discrete references, then
 nonlocal unsaturated derivatives. No production app/pin or manuscript promotion.
 
 Evidence: Dropbox `Progress/25_A1_Element_Water_Jacobian_2026-12-20`.
+
+[Closed saturated pulse controls](a1_element_transient.md) now verify actual
+native time integration, water/energy and refinement. Native extremum failure
+is reproduced and remains open; unsaturated derivatives are not yet qualified.
