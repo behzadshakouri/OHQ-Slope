@@ -607,3 +607,47 @@ than silently changing the source algorithm. Spatial nonmonotonicity/extrema,
 material-area, actual histories/refinement/observations/mechanics/calibration/FS
 and N2d coupled pressure time error 0.004754748 m remain open. No app/manuscript
 or production pin promotion.
+
+
+### N3g10a source-forced pre-activation histories — 20 December 2026
+
+Six native Full-candidate 40-node histories pass actual fitted source initial
+states, registered nodal rain and all12 cap controllers at50/100/200steps.
+This is the bounded pre-activation stage; exact positive cap margins and zero
+reaction are required. No switching qualification is claimed. Durations from
+0.03/max initial pressure rate are approximately6/5seconds, not26hours.
+Independent nested2048/4096 conserved-water RK4 references include prescribed
+rain; mapped raw sensor histories use the source terrain-coordinate weights.
+
+Six native histories pass. Numerical maxima from the saved results are:
+
+- Nested-reference pressure difference 2.4633628e-12 m;
+  reference forced-water ledger error 9.427539e-14 m³.
+- Native physical global/local water ledger errors
+  1.1723955e-13 / 1.1831779e-13 m³.
+- Constitutive pressure/element flow errors
+  8.8817842e-16 m / 1.9515639e-18 m³/day.
+- Prescribed rain link/reaction-constraint/controller-head errors
+  0 m³/day /
+  0 m³/day /
+  0 m.
+- Finest continuous nodal pressure error 5.6652703e-09 m; time-refinement
+  ratios 2.000044–2.000092.
+- Mapped continuous sensor pressure error across all saved cases
+  2.5696778e-10 kPa.
+- Minimum cap head margin 1.8272948 m;
+  minimum normalized coordinate 1.
+
+Actual requested step counts and Full/refresh activity pass, with assembly
+counts [100, 200, 400].
+
+Two focused tests pass; all61 original files and source/profile/object/immutable
+console hashes verified; production dependency pins unchanged. No broad native
+reruns. See [source-forced inactive histories](../a1_source_forced.md).
+
+Next N3g10b: predeclare coupled cap switching against an independent
+complementarity reference, then source-forced histories through activation.
+Source lagged-active-set vs exact-controller semantics, spatial extrema/
+nonmonotonicity/material-area/refinement/observations/mechanics/calibration/FS
+and prior N2d coupled pressure time error0.004754748m remain open. No production
+pin/app or manuscript promotion.
