@@ -651,3 +651,32 @@ Source lagged-active-set vs exact-controller semantics, spatial extrema/
 nonmonotonicity/material-area/refinement/observations/mechanics/calibration/FS
 and prior N2d coupled pressure time error0.004754748m remain open. No production
 pin/app or manuscript promotion.
+
+
+### N3g10b1 active DAE diagnosis and one pilot — 20 December 2026
+
+**Activation/refinement remains open.** First fixed-tau full50 failed at activation;
+remaining five cases were not launched. Static Full/analytical54unknown/12rigid
+matrix agrees1.73e-11relative but condition2.737e16 exceeds unchanged1e14 gate.
+Tau=dt reduces condition but central probes cross the min branch, failing the
+derivative comparison46.8%; rejected without a history. Predicted tau1000dt at
+finest200steps passes relative4.48e-12 and condition6.519e13. No solver threshold,
+root equations, production JSON defaults or engine pin changes.
+
+One explicitly scoped balanced full50 pilot passes all original single-case
+gates: head/reaction QP errors5.668e-13m/4.649e-9m³day, global/local water
+2.843e-14/2.358e-14m³, constraint3.342e-13m³day, cap violation0. ConstantK and
+controller-head errors0; actual50steps/Full/refresh with zero reductions.
+Synthetic H10/cap10.001, minimum pressure4.3m; not source cap physics.
+Nested2048/4096 QP head difference2.004e-8m, fine-BE error1.616e-6m. Two QP
+and one renderer tests pass. Failed fixture and completed-run JSON boolean
+failure preserved; exact-input re-audit avoids a native rerun. Total native
+histories2 (one failed, one successful), static matrix probes3. All61 originals
+and archived/current source/profile/object hashes verified. See
+[coupled-cap pilot](../a1_coupled_cap.md).
+
+Next: save finite continuation for **only full100/200 and split50/100/200**,
+reusing the successful full50 and cached full references. Do not rerun full50.
+Then coupled release and source-compatible zero-cap/saturation histories.
+All source spatial/extrema/material, physical/mechanics/calibration/FS and
+N2d pressure-time0.004754748m gates remain open; supervisor active.
