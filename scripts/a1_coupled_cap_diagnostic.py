@@ -15,12 +15,12 @@ from scripts.a1_water_jacobian import build_harness,read_matrix
 from validation.reference_history import sha256,write_json
 
 
-def study(source,build,registration,output,balanced_finest=False):
+def study(source,build,registration,output,balanced_finest=False,constraint_steps=1000):
     import numpy as np
     source,build,registration,output=[Path(p).resolve() for p in (source,build,registration,output)];case=json.loads(registration.read_text());variant=case['variants']['full'];nodal=register(case,8,4,'full');assembled,duration,caps=control(nodal,variant);c=assembled['capacity_m2'];q=nodal['rain_total_m3_day'];active=max(caps,key=lambda i:q[i]/c[i]);dt=duration/50;output.mkdir(parents=True,exist_ok=False)
     files=[ROOT/f for f in ('hydrology/a1_coupled_cap.py','hydrology/a1_cap_reference.py','hydrology/a1_node_cap.py','components/a1_node_cap.json','scripts/native/a1_water_jacobian.cpp')]+[Path(__file__)]
     fingerprints={str(f):sha256(f) for f in files};harness,provenance=build_harness(source,build,output);provenance.update(profile_sha256=fingerprints,registration_sha256=sha256(registration));write_json(output/'provenance.json',provenance);records=[]
-    controls=[('balanced_finest',1000*duration/200,200)] if balanced_finest else [('fixed',TAU,50),('dt_scaled',dt,50)]
+    controls=[('balanced_finest',constraint_steps*duration/200,200)] if balanced_finest else [('fixed',TAU,50),('dt_scaled',dt,50)]
     for label,tau,steps in controls:
         folder=output/label;folder.mkdir();model,declared,_,_,_=render(folder,source,nodal,variant,steps);lines=model.read_text().splitlines();material=nodal_material(variant);watercap=nodal['geometry']['lumped_volume_m3'][active]*reference(BASE-nodal['geometry']['nodes_m'][active][1],material)['water_content']
         for j,line in enumerate(lines):
@@ -47,7 +47,7 @@ def study(source,build,registration,output,balanced_finest=False):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('source','build','registration','output'):p.add_argument('--'+key,type=Path,required=True)
-    p.add_argument('--balanced-finest',action='store_true');a=p.parse_args();r=study(a.source,a.build,a.registration,a.output,a.balanced_finest);print('Static cap diagnosis passed:',r['passed'])
+    p.add_argument('--balanced-finest',action='store_true');p.add_argument('--constraint-steps',type=int,choices=(100,1000),default=1000);a=p.parse_args();r=study(a.source,a.build,a.registration,a.output,a.balanced_finest,a.constraint_steps);print('Static cap diagnosis passed:',r['passed'])
     if not r['passed']:raise SystemExit('Static derivative gate failed; preserve artifacts.')
 
 

@@ -1,5 +1,9 @@
 # Coupled cap activation: diagnosis and verified pilot
 
+Latest: [refinement review](a1_cap_refinement.md) records full100 passing and
+the unresolved finest-step reaction/derivative gate. The earlier pilot record
+below is preserved.
+
 One 40-node Full-candidate activation pilot now passes all original single-case
 gates. The six-case activation/refinement task remains open: full100/200 and
 split50/100/200 are not yet run with the balanced controller. No release,

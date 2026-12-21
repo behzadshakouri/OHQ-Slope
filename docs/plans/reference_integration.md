@@ -680,3 +680,31 @@ reusing the successful full50 and cached full references. Do not rerun full50.
 Then coupled release and source-compatible zero-cap/saturation histories.
 All source spatial/extrema/material, physical/mechanics/calibration/FS and
 N2d pressure-time0.004754748m gates remain open; supervisor active.
+
+
+### N3g10b1 refinement continuation — 20 December 2026
+
+**Finest activation gate remains open.** Full100 passes (reaction7.880e-9m³/day);
+full50 retained by exact inputs/raw/result/binary/archived-profile identity.
+Full2048/4096 references reused after hash/current-model KKT/bound/dual/
+complementarity checks; stationarity<=2.80e-12m³/day, other violations0.
+One cache rejection test and one renderer regression pass; default inputs exact.
+
+Full200 with10m³ baths fails first by Newton stagnation at Rain residual~4.93e-7
+m³/day, then rank rejection after timestep cuts. One scoped smaller-ledger pilot
+(custom JSON stock2*abs-rain-integral=4.3846e-6m³) completes200steps and all gates
+except reaction:6.819e-8m³/day fails unchanged1e-8; head9.016e-13m,
+physical global/local1.918e-15/9.132e-16m³, constraint5.993e-11m³/day.
+Tau/dt1000 amplifies cap residual into rate error. Do not call it qualified.
+
+Tau100dt static witness reduces condition but default FD1e-7 crosses min branch,
+relative error0.003085 fails. An accidentally launched follow-on was stopped
+immediately, preserved/unqualified; driver now enforces preflight in-process.
+All61 originals and archived/current source/profile/object hashes verified.
+See [refinement review](../a1_cap_refinement.md).
+
+Next: one predeclared tau100dt/FD1e-8 static derivative/condition test, then at
+most one200step scaled-ledger pilot only if static gates pass. No relaxed
+reaction/solver thresholds; retain full50/full100 and references without reruns.
+Split50/100/200 were not launched. Release/source-zero-cap/physical/mechanics/FS
+and N2d pressure-time0.004754748m gates remain open; supervisor active.
