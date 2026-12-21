@@ -1,0 +1,306 @@
+{
+  "A1 Mixed Water": {
+    "type": "block",
+    "typecategory": "Blocks",
+    "description": "Research mixed profile: conserved water coupled to a rigid direct pressure coordinate",
+    "Storage": {
+      "type": "balance",
+      "massbalance": "true",
+      "flow": "flow",
+      "initial_value_expression": "bulk_volume*initial_water_content/water_scale",
+      "unit": "",
+      "includeinoutput": "true"
+    },
+    "area": {
+      "type": "value",
+      "default": "1",
+      "unit": "m^2",
+      "ask_user": "true",
+      "criteria": "area>0"
+    },
+    "depth": {
+      "type": "value",
+      "default": "1",
+      "unit": "m",
+      "ask_user": "true",
+      "criteria": "depth>0"
+    },
+    "porosity": {
+      "type": "value",
+      "default": "0.43",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<porosity<1"
+    },
+    "residual_saturation": {
+      "type": "value",
+      "default": "0.25",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<residual_saturation<maximum_saturation"
+    },
+    "maximum_saturation": {
+      "type": "value",
+      "default": "0.92",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "residual_saturation<maximum_saturation<1.0000000000001"
+    },
+    "alpha": {
+      "type": "value",
+      "default": "2.3544",
+      "unit": "1/m",
+      "ask_user": "true",
+      "criteria": "alpha>0"
+    },
+    "n": {
+      "type": "value",
+      "default": "2.7",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "n>1"
+    },
+    "m": {
+      "type": "value",
+      "default": "0.63",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<m<1"
+    },
+    "L": {
+      "type": "value",
+      "default": "0.5",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "L>-0.000000000001"
+    },
+    "specific_storage": {
+      "type": "value",
+      "default": "0.001",
+      "unit": "1/m",
+      "ask_user": "true",
+      "criteria": "specific_storage>0"
+    },
+    "K_sat_original": {
+      "type": "value",
+      "default": "0.24",
+      "unit": "m/day",
+      "ask_user": "true",
+      "criteria": "K_sat_original>0"
+    },
+    "layer_multiplier": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "layer_multiplier>0"
+    },
+    "aniso_ratio": {
+      "type": "value",
+      "default": "1",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "aniso_ratio>0"
+    },
+    "centroid_elevation": {
+      "type": "value",
+      "default": "0",
+      "unit": "m",
+      "ask_user": "true"
+    },
+    "initial_water_content": {
+      "type": "value",
+      "default": "0.2",
+      "unit": "",
+      "ask_user": "true",
+      "criteria": "0<initial_water_content<1"
+    },
+    "bulk_volume": {
+      "type": "expression",
+      "expression": "area*depth",
+      "unit": "m^3",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "water_content": {
+      "type": "expression",
+      "expression": "physical_water/bulk_volume",
+      "unit": ""
+    },
+    "theta_res": {
+      "type": "expression",
+      "expression": "porosity*residual_saturation",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "theta_sat": {
+      "type": "expression",
+      "expression": "porosity*maximum_saturation",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "Se": {
+      "type": "expression",
+      "expression": "_max(_min((1+(alpha*_pos(-pressure_head))^n)^(-m);1);0.000000000001)",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "theta": {
+      "type": "expression",
+      "expression": "theta_res+(theta_sat-theta_res)*Se",
+      "unit": "",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "suction_pressure": {
+      "type": "expression",
+      "expression": "_min(pressure_head;0)",
+      "unit": "m",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "excess_pressure": {
+      "type": "expression",
+      "expression": "_max(pressure_head;0)",
+      "unit": "m",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "pressure_head": {
+      "type": "expression",
+      "expression": "aux_head.v",
+      "unit": "m",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "head": {
+      "type": "expression",
+      "expression": "centroid_elevation+pressure_head",
+      "unit": "m",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "K_sat": {
+      "type": "expression",
+      "expression": "K_sat_original*layer_multiplier",
+      "unit": "m/day",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "conductivity_y": {
+      "type": "expression",
+      "expression": "K_sat*Se^L*(1-(1-Se^(1/m))^m)^2",
+      "unit": "m/day",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "conductivity_x": {
+      "type": "expression",
+      "expression": "aniso_ratio*conductivity_y",
+      "unit": "m/day",
+      "includeinoutput": "true",
+      "ask_user": "false"
+    },
+    "water_scale": {
+      "type": "value",
+      "default": "0.0001",
+      "unit": "m^3"
+    },
+    "physical_water": {
+      "type": "expression",
+      "expression": "water_scale*Storage",
+      "unit": "m^3"
+    },
+    "constitutive_water": {
+      "type": "expression",
+      "expression": "bulk_volume*(theta+specific_storage*excess_pressure)",
+      "unit": "m^3"
+    },
+    "constitutive_coordinate": {
+      "type": "expression",
+      "expression": "constitutive_water/water_scale",
+      "unit": ""
+    }
+  },
+  "A1 Mixed Head": {
+    "type": "block",
+    "typecategory": "Blocks",
+    "description": "Rigid positive head coordinate; excluded from physical water inventory",
+    "Storage": {
+      "type": "balance",
+      "massbalance": "true",
+      "rigid": "true",
+      "flow": "flow",
+      "inflow": "retention_inflow",
+      "initial_value_expression": "initial_coordinate",
+      "unit": ""
+    },
+    "initial_coordinate": {
+      "type": "value",
+      "default": "10"
+    },
+    "head_origin": {
+      "type": "value",
+      "default": "10"
+    },
+    "head_scale": {
+      "type": "value",
+      "default": "1",
+      "unit": "m"
+    },
+    "water_scale": {
+      "type": "value",
+      "default": "0.0001",
+      "unit": "m^3"
+    },
+    "retention_time": {
+      "type": "value",
+      "default": "1",
+      "unit": "day"
+    },
+    "pressure_head": {
+      "type": "expression",
+      "expression": "head_scale*(Storage-head_origin)",
+      "unit": "m"
+    },
+    "head": {
+      "type": "expression",
+      "expression": "pressure_head",
+      "unit": "m"
+    },
+    "retention_inflow": {
+      "type": "expression",
+      "expression": "(aux_coordinate.v-aux_water.v/water_scale)/retention_time",
+      "unit": "1/day"
+    }
+  },
+  "A1 Mixed Probe": {
+    "type": "link",
+    "typecategory": "Connectors",
+    "description": "Zero physical flow; unique probes coupling conserved water and direct head",
+    "flow": {
+      "type": "expression",
+      "expression": "0",
+      "unit": "1/day",
+      "applylimit": "false"
+    },
+    "aux_head": {
+      "type": "expression",
+      "expression": "pressure_head.e",
+      "unit": "m"
+    },
+    "aux_coordinate": {
+      "type": "expression",
+      "expression": "Storage.s",
+      "unit": ""
+    },
+    "aux_water": {
+      "type": "expression",
+      "expression": "constitutive_water.s",
+      "unit": "m^3"
+    }
+  }
+}
