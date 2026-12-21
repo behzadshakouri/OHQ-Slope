@@ -773,3 +773,31 @@ Then actual source zero-cap/saturation and long rainfall histories. Source
 lagged-active-set, nonmonotonicity/extrema/material/spatial/physical/mechanics/FS
 and N2d0.004754748m pressure-time gates remain open. No engine/app/pin/manuscript
 promotion; supervisor active.
+
+
+### N3g10c spatially coupled release — 21 December 2026
+
+Six centered positive release restarts pass2fits/50-100-200steps. Retained200step
+activation discrete-reference states seed shared native/QP initial conditions;
+Soil continuity checked, no activation reruns. Source nodal weights are sign-
+reversed as synthetic withdrawal; auxiliary ledgers reset explicitly. At prior
+caps qnew-SH<0 implies right-limit E0. Numerical reaction scale0.1 keeps predicted
+tied Newton coordinate>0.827; zero sets unchanged and accepted flows checked.
+Two initial54unknown/12rigid central generalized tie matrices pass before histories.
+Maximum matrix relative2.251893e-10, condition1294878<1e14;
+seed head/water differences5.329071e-15m/1.110223e-16m³. Global QP head
+1.125588e-14m, reaction0; physical global/local mass
+3.412047e-15/5.552356e-17m³;
+flowerror2.220446e-16m³/day. Cap/constraint/negative reaction0,
+Full/refresh/FD and exact steps pass. Ratios2.021361–2.050341;
+finest fine-BE head1.008e-6/5.389e-7m(full/split). Three legacy input proofs,
+one renderer regression and61 original/source/object/seed hashes pass. See
+[coupled release](../a1_centered_release.md).
+
+Next N3g11: predeclare generic nonlinear storage/retention JSON coordinates with
+physically faithful emptying/limiter offsets for actual source initial suction.
+Component/zero-cap crossing and negative-domain element derivatives precede
+source saturation histories; retain near-saturation water/head bands. Positive
+affine law is not an unsaturated model. Source boundary-algorithm/spatial/extrema/
+material/physical/mechanics/FS and N2d0.004754748m pressure-time gates remain;
+no engine/app/pin/manuscript promotion; supervisor active.

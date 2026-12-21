@@ -1,5 +1,8 @@
 # Centered-water positive-cap controls
 
+Latest: [spatial release controls](a1_centered_release.md) now pass both fits
+and all three time resolutions. Source unsaturated/zero-cap qualification remains open.
+
 Custom JSON centered-water coordinates resolve the failing finest-step reaction
 control while retaining the original global1e-8m³/day tolerance. Two scalar
 controls, one complete native DAE matrix and the full200 pilot pass. Three new

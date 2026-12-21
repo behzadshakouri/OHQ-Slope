@@ -28,7 +28,7 @@ def centered_block(block,soil=False):
     return block
 
 
-def transform(folder,model,declared,soils,caps,duration,rain_rate):
+def transform(folder,model,declared,soils,caps,duration,rain_rate,*,reaction_scale=SCALE):
     """Rewrite only this isolated generated profile; never production templates."""
     folder=Path(folder);templates=json.loads(CAP.read_text());exchange=json.loads(EXCHANGE.read_text());new={}
     controller=copy.deepcopy(templates['A1 Nodal Reaction Controller']);controller.update(water_scale=value(MU,'m^3'),cap_coordinate=value(1),water_gap=expression('water_scale*(cap_coordinate-controlled_coordinate.v)','m^3'))
@@ -57,7 +57,9 @@ def transform(folder,model,declared,soils,caps,duration,rain_rate):
                     item=soils[name];fields.update(water_scale=format(MU,'.17g'),coordinate_initial='1',initial_physical_water=format(item['water'],'.17g'),initial_pressure_head=format(item['pressure'],'.17g'));coordinates[name]=1.
                 elif name in ('Rain','Collector'):
                     stock=declared[name+'_water'] if name+'_water' in declared else declared[name.lower()+'_water'];offset=1+abs(rain_rate)*duration/MU if name=='Rain' else 1.;fields.update(water_scale=format(MU,'.17g'),coordinate_initial=format(offset,'.17g'),initial_physical_water=format(stock,'.17g'));coordinates[name]=offset
-                elif name in caps:fields.update(water_scale=format(MU,'.17g'),cap_coordinate=format(caps[name],'.17g'))
+                elif name in caps:
+                    fields.update(water_scale=format(MU,'.17g'),cap_coordinate=format(caps[name],'.17g'))
+                    if reaction_scale!=SCALE:fields['flux_scale']=format(reaction_scale,'.17g')
             elif command=='create observation':
                 obj=fields['object'];quantity=fields['expression']
                 if obj in soils or obj in ('Rain','Collector'):
