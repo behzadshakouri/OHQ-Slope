@@ -1792,3 +1792,35 @@ duration/boundary/spatial/N2d/second-fit/observations/mechanics/FS remain open;
 supervisor active.
 
 See [critical native probe](../a1_critical_native_probe.md).
+
+
+### N3g11i pressure-coordinate design — assessed, 21 December 2026
+
+Selected a JSON-only mixed pressure/water prototype using existing OHQ APIs.
+Retain each conserved soil water and add a positive rigid head coordinate linked
+by a zero-flow probe and a forward-retention algebraic constraint. Fluxes use
+head directly; water retains its original backward Euler conservation equation.
+The40-node application would have94 unknowns. No engine extension is needed for
+this prototype; it is a source-reviewed design, not a working/qualified model.
+
+Eleven exact source spans verify rigid/inflow rows, shared Storage solving,
+endpoint and matching-link probes, ordinary temporal storage and global Full
+assembly. Replacing ordinary Storage by head would change the equation; an
+analytic water Jacobian alone retains the inverse-roundoff issue. The design
+includes explicit row units (tau_h=1day, purely algebraic), conservation inventory,
+Schur equivalence without dividing by capacity, forward Se/K requirements,
+initialization/zero-branch risks and bounded acceptance controls. No source,
+template, threshold, manuscript or production pin changed; all61 originals,
+source/object/binary/cache hashes pass. No native/reference solve ran.
+
+Next N3g11j: save a separate scope and implement only the JSON prototype and one
+static six-unknown control: three isolated water/head pairs (negative, critical
+negative and positive). Check actual native residual/matrix samples, forward
+material/retention consistency, probe ownership, zero physical flow, positive
+coordinates and restoration. Do not launch coupled/full94/history controls until
+this passes; later two-cell BE and reference-seeded critical-step controls need
+their own scopes. Failed native400/800, source-initial/full-duration/spatial/N2d/
+second-fit/observations/mechanics/FS gates remain open. No push/messages;
+supervisor active.
+
+Detailed [mixed pressure–water design](../design/mixed_pressure_water.md).
