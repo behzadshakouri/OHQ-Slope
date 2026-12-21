@@ -1,0 +1,15 @@
+{
+  "base_commit": "d6dc823bdcbf4c5761b4541ac2992b3c8a522e1e",
+  "candidate_commit": "15f2cd320ab5287f5b67e75a40d2fb90b02992a4",
+  "branch": "slope/water-state-tolerance",
+  "patch_sha256": "f034f638e8cbb2a278131ee622e1975e69055b98ae24dcada392e23111a3f4cd",
+  "required_sequence": [
+    "0001-complete-water-jacobian.patch",
+    "0002-colored-water-jacobian.patch",
+    "0003-preserve-verification-on-settings-reload.patch",
+    "0004-water-state-update-tolerance.patch"
+  ],
+  "jsoncpp_commit": "ca98c98457b1163cca1f7d8db62827c115fec6d1",
+  "default_water_nr_state_tolerance": 1e-10,
+  "status": "Local isolated research candidate; qualification recorded separately; original and production pins unchanged; no push"
+}

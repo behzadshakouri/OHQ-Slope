@@ -1,0 +1,134 @@
+From 15f2cd320ab5287f5b67e75a40d2fb90b02992a4 Mon Sep 17 00:00:00 2001
+From: Behzad Shakouri <behzad.shakouri92@gmail.com>
+Date: Mon, 21 Dec 2026 05:35:25 -0500
+Subject: [PATCH] Expose water-only relative Newton state update stopping
+ tolerance
+
+---
+ aquifolium/include/System.h |  7 ++++++-
+ aquifolium/src/System.cpp   | 23 +++++++++++++++++++----
+ resources/settings.json     |  9 +++++++++
+ 3 files changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/aquifolium/include/System.h b/aquifolium/include/System.h
+index edd3366..e8490bf 100644
+--- a/aquifolium/include/System.h
++++ b/aquifolium/include/System.h
+@@ -66,6 +66,10 @@ struct solversettings
+ {
+     double C_N_weight; //Crank-Nicholson Weight
+     double NRtolerance = 1e-6; //Newton Raphson Tolerance
++    /// Relative small-update exit threshold for water only. The historical
++    /// 1e-10 default is preserved; transport keeps its historical fixed bound.
++    /// This is a numerical exit criterion, not a physical residual tolerance.
++    double water_nr_state_tolerance = 1e-10;
+     /// Per-block mass-balance tolerance for the Newton loop. The global test
+     /// (|F|/|F_0| < NRtolerance, or |dx| < 1e-10 |X| over the whole state) is
+     /// dominated by the largest blocks: a model with huge-storage blocks (e.g.
+@@ -74,7 +78,8 @@ struct solversettings
+     /// once, in addition, every block i satisfies
+     ///     |F_i| <= nr_block_tolerance * (Q_i + 1e-3 max_j Q_j) + 1e-12,
+     /// Q_i = |storage change|/dt + |own inflow| + sum |link flows| of block i
+-    /// (the block's own throughput), or has stopped moving, |dx_i| <= 1e-10 |X_i|.
++    /// (the block's own throughput), or has stopped moving, |dx_i| <= water_nr_state_tolerance |X_i|
++    /// for water (the transport threshold remains 1e-10).
+     /// The 1e-3 max_j Q_j floor keeps nearly dry blocks, whose own throughput
+     /// vanishes, from being held to a balance that is meaningless in absolute
+     /// terms.
+diff --git a/aquifolium/src/System.cpp b/aquifolium/src/System.cpp
+index ab48211..4b3931f 100644
+--- a/aquifolium/src/System.cpp
++++ b/aquifolium/src/System.cpp
+@@ -1127,6 +1127,7 @@ bool System::Solve(bool applyparameters, bool uniformizeoutput)
+         st.push_back({"minimum_timestep",      aquiutils::numbertostring(SolverSettings.minimum_timestep)});
+         st.push_back({"nr_tolerance",          aquiutils::numbertostring(SolverSettings.NRtolerance)});
+         st.push_back({"nr_block_tolerance",    aquiutils::numbertostring(SolverSettings.nr_block_tolerance)});
++        st.push_back({"water_nr_state_tolerance", aquiutils::numbertostring(SolverSettings.water_nr_state_tolerance)});
+         st.push_back({"jacobian_method",       SolverSettings.use_sparse_solver ? "Sparse"
+                                           : (SolverSettings.direct_jacobian ? "Direct" : "Inverse Jacobian")});
+         st.push_back({"jacobian_assembly",     SolverSettings.dependency_jacobian ? "Dependency" : "Full"});
+@@ -1973,9 +1974,9 @@ bool System::SetProp(const string &s, const double &val)
+ bool System::SetSystemSettingsObjectProperties(const string &s, const string &val, bool check_criteria)
+ {
+     bool out = SetProperty(s,val);
+-    // A Settings template entry must not turn a rejected new water-Jacobian
++    // A Settings template entry must not turn a rejected numerical-control
+     // value into success or retain invalid text for a later settings reload.
+-    if (!out && (s == "water_jacobian_assembly" || s == "water_jacobian_relative_step" || s == "water_jacobian_pattern"))
++    if (!out && (s == "water_jacobian_assembly" || s == "water_jacobian_relative_step" || s == "water_jacobian_pattern" || s == "water_nr_state_tolerance"))
+     {
+         errorhandler.Append("", "System", "SetSystemSettingsObjectProperties",
+                             "Invalid value '" + val + "' for property '" + s + "'", 631);
+@@ -2131,6 +2132,18 @@ bool System::SetProperty(const string &s, const string &val)
+              || aquiutils::trim(val)=="1" || aquiutils::trim(aquiutils::tolower(val))=="true");
+         return true;
+     }
++    if (s=="water_nr_state_tolerance")
++    {
++        // Keep the last accepted value when input is malformed or out of range.
++        try {
++            size_t used = 0;
++            double tolerance = std::stod(val, &used);
++            if (used != val.size() || !std::isfinite(tolerance)
++                || tolerance < 1e-16 || tolerance > 1e-2) return false;
++            SolverSettings.water_nr_state_tolerance = tolerance;
++            return true;
++        } catch (...) { return false; }
++    }
+     if (s=="nr_block_tolerance")
+     {
+         SolverSettings.nr_block_tolerance = aquiutils::atof(val);
+@@ -2762,6 +2775,7 @@ bool System::OneStepSolve(unsigned int statevarno, bool transport)
+         // blocks; this one requires every block to balance against its own
+         // throughput, or to have stopped moving. dx is empty before the first
+         // iteration: no block counts as stopped then.
++        const double state_update_tolerance = transport ? 1e-10 : SolverSettings.water_nr_state_tolerance;
+         CVector_arma dx_last;
+         auto blocks_balanced = [&]() -> bool
+         {
+@@ -2777,12 +2791,12 @@ bool System::OneStepSolve(unsigned int statevarno, bool transport)
+             for (int i = 0; i < F.getsize(); i++)
+             {
+                 if (fabs(F[i]) <= SolverSettings.nr_block_tolerance*(Q[i] + 1e-3*Q_max[i % ng]) + 1e-12) continue;
+-                if (dx_last.getsize() == F.getsize() && fabs(dx_last[i]) <= 1e-10*fabs(X[i])) continue;
++                if (dx_last.getsize() == F.getsize() && fabs(dx_last[i]) <= state_update_tolerance*fabs(X[i])) continue;
+                 return false;
+             }
+             return true;
+         };
+-        while (err>1e-12 && ((err/(err_ini+1e-8*X_norm)>SolverSettings.NRtolerance && dx_norm/X_norm>1e-10) || !blocks_balanced()))
++        while (err>1e-12 && ((err/(err_ini+1e-8*X_norm)>SolverSettings.NRtolerance && dx_norm/X_norm>state_update_tolerance) || !blocks_balanced()))
+         {
+             SolverTempVars.numiterations[statevarno]++;
+ 
+@@ -6611,6 +6625,7 @@ QJsonObject System::toJsonObjectFull() const
+     settings["n_threads"] = SolverSettings.n_threads;
+     settings["NRtolerance"] = SolverSettings.NRtolerance;
+     settings["nr_block_tolerance"] = SolverSettings.nr_block_tolerance;
++    settings["water_nr_state_tolerance"] = SolverSettings.water_nr_state_tolerance;
+     settings["C_N_weight"] = SolverSettings.C_N_weight;
+     settings["direct_jacobian"] = SolverSettings.direct_jacobian;
+     settings["scalediagonal"] = SolverSettings.scalediagonal;
+diff --git a/resources/settings.json b/resources/settings.json
+index d634d29..a4b4226 100644
+--- a/resources/settings.json
++++ b/resources/settings.json
+@@ -37,6 +37,15 @@
+    "delegate": "ValueBox",
+    "code": "nr_tolerance"
+   },
++  "water_nr_state_tolerance": {
++   "type": "value",
++   "default": "1e-10",
++   "description": "Water Newton relative state-update exit tolerance",
++   "helptext": "Relative small-update exit threshold for the water Newton solve, applied to the global update and per-block stopped-moving fallback. The historical default is 1e-10. Tighten explicitly when small water updates can still change pressure or boundary reactions appreciably. This does not replace physical residual or conservation checks. Finite values from 1e-16 to 1e-2 are accepted. Transport retains its historical 1e-10 threshold.",
++   "ask_user": "true",
++   "delegate": "ValueBox",
++   "code": "water_nr_state_tolerance"
++  },
+   "nr_block_tolerance": {
+    "type": "value",
+    "default": "0.001",
+-- 
+2.34.1
+
