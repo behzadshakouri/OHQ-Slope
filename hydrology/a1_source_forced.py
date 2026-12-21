@@ -74,8 +74,8 @@ def render(folder,source,registration,variant,steps):
     return model,initial,duration,declared
 
 
-def trial(folder,source,binary,registration,variant,steps,coarse,fine):
-    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);model,initial,duration,declared=render(folder,source,registration,variant,steps)
+def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,renderer=None,reaction_scale=SCALE):
+    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);model,initial,duration,declared=(render if renderer is None else renderer)(folder,source,registration,variant,steps)
     with (folder/'ohq.log').open('w') as log:p=subprocess.run([str(binary),str(model),'--resources',str(source/'resources')+'/', '--quiet'],cwd=folder,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','OHQ_RAWOBS':str(folder/'raw_observations.txt')},stdout=log,stderr=subprocess.STDOUT,timeout=125)
     if p.returncode:raise ValueError('Source-forced native solve failed; preserve logs.')
     details=(folder/'solution_details.txt').read_text();full=bool(re.search(r'water_jacobian_assembly\s*:\s*Full\b',details));refresh=bool(re.search(r'update_jacobian_every_iteration\s*:\s*Yes\b',details));assemblies=re.search(r'Jacobian assemblies\s*:\s*(\d+)',details)
@@ -99,7 +99,7 @@ def trial(folder,source,binary,registration,variant,steps,coarse,fine):
             if load:
                 flow=raw[f'rain_{i}'][j][1];net[i]+=flow;inflow+=flow;errors['rain_link_m3_day']=max(errors['rain_link_m3_day'],abs(flow-load))
         for key,cap in caps.items():
-            i=int(key);e=raw[f'reaction_{i}'][j][1];f=raw[f'reaction_flow_{i}'][j][1];c=raw[f'closure_flow_{i}'][j][1];net[i]-=f;outflow+=c;minimum_margin=min(minimum_margin,cap['head_cap_m']-h[i]);minimum_coordinate=min(minimum_coordinate,raw[f'coordinate_{i}'][j][1]);errors['reaction_and_constraint_m3_day']=max(errors['reaction_and_constraint_m3_day'],abs(e),abs(f),abs(c),abs(raw[f'constraint_{i}'][j][1]),abs(e-SCALE*(raw[f'coordinate_{i}'][j][1]-1)));errors['controller_head_m']=max(errors['controller_head_m'],abs(raw[f'controlled_head_{i}'][j][1]-heads[i]))
+            i=int(key);e=raw[f'reaction_{i}'][j][1];f=raw[f'reaction_flow_{i}'][j][1];c=raw[f'closure_flow_{i}'][j][1];net[i]-=f;outflow+=c;minimum_margin=min(minimum_margin,cap['head_cap_m']-h[i]);minimum_coordinate=min(minimum_coordinate,raw[f'coordinate_{i}'][j][1]);errors['reaction_and_constraint_m3_day']=max(errors['reaction_and_constraint_m3_day'],abs(e),abs(f),abs(c),abs(raw[f'constraint_{i}'][j][1]),abs(e-reaction_scale*(raw[f'coordinate_{i}'][j][1]-1)));errors['controller_head_m']=max(errors['controller_head_m'],abs(raw[f'controlled_head_{i}'][j][1]-heads[i]))
         if j:
             dt=t-times[j-1];rain+=dt*inflow;collector+=dt*outflow
             for i in range(n):ledger[i]+=dt*net[i]
