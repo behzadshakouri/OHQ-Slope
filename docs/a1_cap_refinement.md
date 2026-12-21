@@ -1,5 +1,9 @@
 # Coupled-cap refinement: retained controls and unresolved finest-step gate
 
+Latest: [FD-resolved roundoff assessment](a1_cap_roundoff.md) shows that the
+rate discrepancy persists with zero cap residual; accumulated state-update
+roundoff, rather than residual scaling alone, explains the worst point.
+
 The full100 history passes all original gates and the prior full50 was retained
 without a native rerun. The activation/refinement task remains open. Full200
 with the original10m³ auxiliary inventories fails to converge; a smaller-ledger

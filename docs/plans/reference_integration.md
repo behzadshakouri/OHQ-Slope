@@ -708,3 +708,30 @@ most one200step scaled-ledger pilot only if static gates pass. No relaxed
 reaction/solver thresholds; retain full50/full100 and references without reruns.
 Split50/100/200 were not launched. Release/source-zero-cap/physical/mechanics/FS
 and N2d pressure-time0.004754748m gates remain open; supervisor active.
+
+
+### N3g10b1 FD-resolved pilot and roundoff attribution — 20 December 2026
+
+Static tau100dt/FD1e-8 passes54unknown/12rigid Full matrix: relative4.658e-11,
+condition6.578e12 below1e14; rigid-row scaled error<=1.46e-16. Gated driver then
+runs exactly one full200 small-ledger history. Actual FD/Full/refresh verified,
+200steps/zero cuts, cap residual/violation/negative reaction0. Head9.016e-13m,
+physical global/local1.918e-15/9.132e-16m³; **original global reaction gate fails**
+with unchanged6.819e-8m³/day. No new native variant after that failure.
+
+Two separately scoped offline reviews: local state-conditioned QP head/reaction
+8.705e-14m/2.230e-12m³/day and cumulative reaction mass1.066e-16m³ pass;
+encoded globally propagated QP still fails reaction7.286e-8m³/day. At node34's
+first activation,1.065e-16m³ water-error change/dt predicts the observed rate
+error. This attributes it to accumulated state-update roundoff, not just the
+previous residual/FD hypothesis. Original point gate is retained, not replaced.
+One renderer regression passes; all61 originals/source/object/profile hashes
+verified. See [roundoff assessment](../a1_cap_roundoff.md).
+
+Next: predeclare two scalar +one54unknown matrix +at most one full200 control of
+[proposed common centered-water JSON coordinates](../a1_centered_water_design.md).
+Uniform mu1e-4m³, physical X=X0+mu*(eta-1), every physical connector Q/mu,
+coordinate cap gap and equivalent positive affine head; explicit units/physical
+ledgers/limiter checks. Unverified proposal; preserve all original global gates
+and caches, no engine/pin change. Source/split/release/physical/mechanics/FS and
+N2d0.004754748m pressure-time gates remain open; supervisor active.

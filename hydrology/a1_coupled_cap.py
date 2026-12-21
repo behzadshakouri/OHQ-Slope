@@ -28,8 +28,8 @@ def control(registration,variant):
     return assembled,.003/rate,{int(i):GAP for i in registration['pressure_caps']}
 
 
-def render(folder,source,registration,variant,steps,*,balanced_constraint=False,scaled_ledgers=False,constraint_steps=1000):
-    if steps not in (50,100,200) or constraint_steps not in (100,1000):raise ValueError('Frozen steps and reviewed100/1000 constraint scales required.')
+def render(folder,source,registration,variant,steps,*,balanced_constraint=False,scaled_ledgers=False,constraint_steps=1000,jacobian_relative_step=1e-7):
+    if steps not in (50,100,200) or constraint_steps not in (100,1000) or jacobian_relative_step not in (1e-7,1e-8):raise ValueError('Frozen steps and reviewed100/1000 constraint scales required.')
     folder=Path(folder);g=registration['geometry'];n=len(g['nodes_m']);assembled,duration,caps=control(registration,variant);material=nodal_material(variant);tau=constraint_steps*duration/steps if balanced_constraint else TAU;baseK=material['K_sat_original'];extra=[];obs=[];declared={}
     def observe(name,obj,q,value):obs.append(f'create observation;type=Observation,name={name},object={obj},expression={q},observed_data=,error_structure=normal,error_standard_deviation=1');declared[name]=value
     for i,(_,z) in enumerate(g['nodes_m']):
@@ -51,14 +51,15 @@ def render(folder,source,registration,variant,steps,*,balanced_constraint=False,
         for name,q,value in [('coordinate','Storage',1.),('reaction','reaction',0.),('constraint','constraint',0.),('controlled_head','head',BASE)]:observe(f'{name}_{i}',f'Cap{i}',q,value)
         observe(f'reaction_flow_{i}',f'Reaction{i}','flow',0.);observe(f'closure_flow_{i}',f'Closure{i}','flow',0.)
     settings=dict(simulation_end_time=duration,initial_time_step=duration/steps,max_timestep_increase_factor=1,minimum_timestep=1e-12,nr_block_tolerance=1e-12,update_jacobian_every_iteration='Yes',alloutputfile='',observed_outputfile='observations.csv',write_solution_details='Yes',water_jacobian_assembly='Full')
+    if jacobian_relative_step!=1e-7:settings['water_jacobian_relative_step']=jacobian_relative_step
     model=render_elements(folder,source,g,variant,heads=[BASE]*n,settings_override=settings);lines=model.read_text().splitlines();first=next(i for i,line in enumerate(lines) if line.startswith('create block;'));lines[first:first]=[f'addtemplate;filename={EXCHANGE}',f'addtemplate;filename={TEMPLATE}']+([f'addtemplate;filename={folder}/cap_ledger_components.json'] if scaled_ledgers else []);first=next(i for i,line in enumerate(lines) if line.startswith('setvalue;'));lines[first:first]=extra+obs;model.write_text('\n'.join(lines)+'\n');(folder/'expected.txt').rename(folder/'uncoupled_spatial_expected.txt')
     write_json(folder/'synthetic_cap_scope.json',dict(initial_total_head_m=BASE,total_head_caps_m={str(i):BASE+v for i,v in caps.items()},source_cap_values_replaced=True,balanced_constraint=balanced_constraint,constraint_time_day=tau,**(dict(scaled_ledgers=True,initial_ledger_storage_m3=ledger_stock) if scaled_ledgers else {}),scope='Synthetic positive saturated coupling control, not source boundary history'))
     return model,declared,assembled,duration,caps
 
 
-def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced_constraint=False,raw_replay=None,scaled_ledgers=False,constraint_steps=1000):
+def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced_constraint=False,raw_replay=None,scaled_ledgers=False,constraint_steps=1000,jacobian_relative_step=1e-7):
     import numpy as np
-    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);model,declared,assembled,duration,caps=render(folder,source,registration,variant,steps,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps)
+    folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False);model,declared,assembled,duration,caps=render(folder,source,registration,variant,steps,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps,jacobian_relative_step=jacobian_relative_step)
     if raw_replay is None:
         with (folder/'ohq.log').open('w') as log:p=subprocess.run([str(binary),str(model),'--resources',str(source/'resources')+'/', '--quiet'],cwd=folder,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','OHQ_RAWOBS':str(folder/'raw_observations.txt')},stdout=log,stderr=subprocess.STDOUT,timeout=125)
         if p.returncode:raise ValueError('Coupled cap solve failed; preserve logs.')
@@ -69,7 +70,8 @@ def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced
         for f in ('raw_observations.txt','solution_details.txt'):shutil.copy2(original/f,folder/f)
         execution=dict(mode='re-audit preserved native output',source=str(original),raw_sha256=sha256(original/'raw_observations.txt'))
     details=(folder/'solution_details.txt').read_text();full=bool(re.search(r'water_jacobian_assembly\s*:\s*Full\b',details));refresh=bool(re.search(r'update_jacobian_every_iteration\s*:\s*Yes\b',details));assemblies=re.search(r'Jacobian assemblies\s*:\s*(\d+)',details)
-    if not full or not refresh or not assemblies or int(assemblies[1])<=0:raise ValueError('Full/refresh execution not verified.')
+    effective_step=re.search(r'water_jacobian_relative_step\s*:\s*(\S+)',details)
+    if not full or not refresh or not assemblies or int(assemblies[1])<=0 or not effective_step or not math.isclose(float(effective_step[1]),jacobian_relative_step,rel_tol=1e-12):raise ValueError('Full/refresh/FD resolution execution not verified.')
     raw=parse_raw(folder/'raw_observations.txt');times=[t/24 for t,v in raw['water_0']]
     if len(times)!=steps+1 or abs(times[-1]-duration)>1e-10 or any(b<=a for a,b in zip(times,times[1:])) or any([t/24 for t,v in a]!=times for a in raw.values()) or any(not math.isfinite(v) for a in raw.values() for t,v in a):raise ValueError('Incomplete/nonfinite coupled history.')
     placeholder=all(a[0][1]==0 for a in raw.values())
@@ -99,4 +101,4 @@ def trial(folder,source,binary,registration,variant,steps,coarse,fine,*,balanced
     minimum_ledger=min(value for name in ('Rain_water','Collector_water') for t,value in raw[name]);criteria['positive_ledger']=minimum_ledger>0
     criteria={k:bool(value) for k,value in criteria.items()}
     write_json(folder/'comparison_histories.json',history);write_json(folder/'state_final.json',dict(head_m=head.tolist(),storage_m3=water.tolist(),reaction_m3_day=reaction.tolist(),discrete_reference_head_m=(BASE+v).tolist(),scope='Retained synthetic saturated activation state; not a source final history'))
-    return dict(passed=all(criteria.values()),execution=execution,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps,initial_ledger_storage_m3=bath_initial,minimum_ledger_storage_m3=minimum_ledger,criteria=criteria,errors=errors,limits=limits,steps=steps,actual_steps=len(times)-1,duration_days=duration,maximum_reaction_m3_day=maximum_reaction,first_active_day=first_active,minimum_coordinate=minimum_coordinate,minimum_pressure_m=minimum_pressure,Full_active=full,refresh_active=refresh,Jacobian_assemblies=int(assemblies[1]),initial_placeholder_reconstructed=placeholder,model_sha256=sha256(model),component_sha256=sha256(folder/'element_soil_components.json'),binary_sha256=sha256(binary),adapter_sha256=sha256(__file__),scope='Synthetic positive saturated cap activation only; not source zero seepage/physical validation')
+    return dict(passed=all(criteria.values()),execution=execution,balanced_constraint=balanced_constraint,scaled_ledgers=scaled_ledgers,constraint_steps=constraint_steps,jacobian_relative_step=jacobian_relative_step,initial_ledger_storage_m3=bath_initial,minimum_ledger_storage_m3=minimum_ledger,criteria=criteria,errors=errors,limits=limits,steps=steps,actual_steps=len(times)-1,duration_days=duration,maximum_reaction_m3_day=maximum_reaction,first_active_day=first_active,minimum_coordinate=minimum_coordinate,minimum_pressure_m=minimum_pressure,Full_active=full,refresh_active=refresh,Jacobian_assemblies=int(assemblies[1]),initial_placeholder_reconstructed=placeholder,model_sha256=sha256(model),component_sha256=sha256(folder/'element_soil_components.json'),binary_sha256=sha256(binary),adapter_sha256=sha256(__file__),scope='Synthetic positive saturated cap activation only; not source zero seepage/physical validation')
