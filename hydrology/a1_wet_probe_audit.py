@@ -9,12 +9,12 @@ from scripts.a1_wet_native_probe import throughput
 from validation.reference_history import write_json
 
 
-def audit(folder,output,model,variant,planned,pressure,dt,point_head_limit=None):
+def audit(folder,output,model,variant,planned,pressure,dt,point_head_limit=None,relative_step=1e-6):
     import numpy as np
     folder,output=Path(folder),Path(output);output.mkdir(exist_ok=False)
     data=np.loadtxt(folder/'state.txt',skiprows=1);matrix,native_dt=read_matrix(folder/'matrix.txt')
     if data.shape!=(54,8) or not np.all(np.isfinite(data)) or native_dt!=dt:raise ValueError('Native state/dt shape mismatch.')
-    eta,past,baseline,native_q,limited,rigid,head,radius=data.T;expected_q=throughput(model,variant,eta);expected_radius=1e-6*np.maximum(1e-12,np.maximum(np.maximum(abs(eta),abs(past)),abs(dt)*expected_q));ref,parts=model.parts(eta);ref[:42]+=(eta[:42]-past[:42])/dt
+    eta,past,baseline,native_q,limited,rigid,head,radius=data.T;expected_q=throughput(model,variant,eta);expected_radius=relative_step*np.maximum(1e-12,np.maximum(np.maximum(abs(eta),abs(past)),abs(dt)*expected_q));ref,parts=model.parts(eta);ref[:42]+=(eta[:42]-past[:42])/dt
     bands=model.bands(eta,pressure);z=np.array([z for x,z in model.nodal['geometry']['nodes_m']]);native_pressure=head[:40]-z
     for i,row in enumerate(bands):row.update(native_pressure_m=float(native_pressure[i]),native_point_error_m=float(abs(native_pressure[i]-pressure[i])),native_in_band=bool(row['lower_head_m']<=native_pressure[i]<=row['upper_head_m']))
     residual_error=float(max(abs(ref-baseline)))*MU;expected=np.zeros((54,54));lines=(folder/'samples.txt').read_text().splitlines()
@@ -35,5 +35,5 @@ def audit(folder,output,model,variant,planned,pressure,dt,point_head_limit=None)
     if point_head_limit is not None:errors['initial_head_m']=point_error;limits['initial_head_m']=point_head_limit;criteria['initial_head_m']=point_error<=point_head_limit
     criteria.update(native_head_bands=all(row['native_in_band'] for row in bands),rigid_and_nonlimited=bool(np.count_nonzero(rigid)==12 and np.all(rigid[:42]==0) and np.all(rigid[42:]==1) and np.all(limited==0)),restore=restore['restore_residual']<=1e-14 and restore['restore_state']<=1e-14)
     write_json(output/'initial_state_review.json',dict(head_bands=bands,native_pressure_m=native_pressure.tolist(),independent_throughput_normalized_day=expected_q.tolist(),native_throughput_normalized_day=native_q.tolist(),expected_radius=expected_radius.tolist(),native_radius=radius.tolist(),baseline_reference_residual=ref.tolist(),baseline_parts=parts))
-    result=dict(passed=all(criteria.values()),criteria=criteria,errors=errors,limits=limits,restore=restore,raw_point_head_error_m=point_error,max_head_band_width_m=max(row['band_width_m'] for row in bands),baseline_node0_reaction_m3_day=parts['reaction_m3_day'][0],baseline_node0_gap_m3=parts['water_gap_m3'][0],native_node0_constraint_m3_day=float(baseline[model.n+2+model.caps.index(0)])*MU,baseline_node0_constraint_m3_day=parts['constraint_m3_day'][0],node0_matrix_column_max=float(max(abs(spatial[:,0]))),static_dt_day=dt,scope='Static native finite-radius residual/matrix audit, not a classical zero-head derivative or history')
+    result=dict(passed=all(criteria.values()),criteria=criteria,errors=errors,limits=limits,restore=restore,raw_point_head_error_m=point_error,max_head_band_width_m=max(row['band_width_m'] for row in bands),baseline_node0_reaction_m3_day=parts['reaction_m3_day'][0],baseline_node0_gap_m3=parts['water_gap_m3'][0],native_node0_constraint_m3_day=float(baseline[model.n+2+model.caps.index(0)])*MU,baseline_node0_constraint_m3_day=parts['constraint_m3_day'][0],node0_matrix_column_max=float(max(abs(spatial[:,0]))),static_dt_day=dt,relative_step=relative_step,scope='Static native finite-radius residual/matrix audit, not a classical zero-head derivative or history')
     write_json(output/'summary.json',result);return result
