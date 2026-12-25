@@ -2302,3 +2302,40 @@ supervisor-log entries incorrectly repeated -- corrected in the Project
 tracking files this tick); original measured-record registration remains
 genuinely blocked on missing raw logger files (reconfirmed against the
 20 November audit, not just inferred). Supervisor active.
+
+### N3g12h N3g12g's core mechanism withdrawn — found to break mass conservation, 25 December 2026
+
+Closer research (reading `components/a1_mixed_pressure_water.json` and
+`components/a1_element_probe.json` directly, not reasoning from the
+design doc's prose) found N3g12g's candidate fix does not work as
+stated: `A1 Element Edge`'s `flow` field (wired to `algebraic_flux` by
+the full94 water renderer) moves **real mass** between exactly the two
+blocks the Edge's own `from`/`to` point at -- no mechanism exists in
+this component system for a link to read one pair of blocks while
+crediting a different pair's balance. Reattaching the Edge to the
+auxiliary nodes, as N3g12g proposed, would redirect real lateral flow
+onto the auxiliary node's `Storage`, which is `rigid=true` and
+documented as excluded from physical inventory -- almost certainly
+wrong, and in tension with N3g12c's own earlier, already-settled
+decision to keep the Edge's attachment on the soil nodes unchanged.
+Also found that the Edge needs `head` from both endpoints as well as
+`conductivity_y` (via its own `algebraic_flux` expression), and on the
+soil node both currently derive from the same probe -- so even the
+"keep Edge on the soil node, decouple each field separately" alternative
+is more involved than N3g12g scoped, and remains unverified against the
+actual hang trigger. Full correction appended to [edge-conductivity
+redesign proposal](../a1_mixed_water_edge_redesign_proposal.md), in
+place rather than rewritten, so the withdrawn reasoning stays visible.
+
+This is research only -- no code, design doc, or equation changed. The
+proposal's original recommendation (explicit review required; if
+accepted, start from a new bounded gate-1 static control) stands; the
+specific mechanism it named no longer does.
+
+Next: full94 remains paused, now with no live candidate fix -- either a
+new, not-yet-designed decoupled-probe variant (untested against the
+hang) or the Kirchhoff-transform fallback would need to be designed and
+run through a bounded gate-1 experiment before any real attempt; neither
+is authorized or scoped yet. Other open tasks unchanged: original
+measured-record registration remains genuinely blocked on missing raw
+logger files. Supervisor active.
