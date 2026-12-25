@@ -2109,3 +2109,33 @@ spatial/N2d/second-fit/observations/mechanics/FS gates remain open;
 supervisor active.
 
 See [full94 renderer and structural check](../a1_mixed_full94_renderer.md).
+
+
+### N3g12b full94 analytic block-Jacobian — passed, 24 December 2026
+
+Second sub-step of gate 3, still entirely offline. At a uniform strictly-
+unsaturated reference pressure (-0.1 m, the state already qualified for the
+54-unknown profile in N3g11b), using the already-qualified
+`hydrology.a1_precise_cap_reference.PreciseLaw.pressure_jacobian` for
+J_h=dF/dpressure_head and capacity C: the retention row G=[W(h)/mu-eta]/tau_h
+is exactly zero at the reference state, and eliminating the 40 soil-eta
+unknowns via the 40 head/constraint rows reduces the 80x80 soil+head block
+to the design doc's claimed reduced pressure-primary BE Jacobian
+(ell/mu)[C/dt+J_h] to relative error9.03e-17 (machine precision) -- the
+soil-eta row has no spatial eta-eta coupling in the mixed formulation
+(unlike the old eta-only system, where it is embedded via the eta->head
+chain rule). The 12 reaction/2 ledger rows are unaffected.
+
+This verifies mathematical structure only; still no native execution,
+Full-Jacobian dump, native-sample-equivalence or physical-inventory claim.
+All prior evidence/pins and the production app/engine unchanged; no push.
+
+Next: run the native generic Full-Jacobian probe (scripts/native/a1_water_
+jacobian.cpp, dimension-generic, already used for the ordinary and generic-
+scaled 54-unknown profiles) against the full94 model from phase68, using
+this 94x94 analytic matrix (extended with the unchanged cap/ledger rows) as
+its expected.txt reference. Only after that does gate 3 qualify. Source-
+initial/full-duration/spatial/N2d/second-fit/observations/mechanics/FS
+gates remain open; supervisor active.
+
+See [full94 analytic block-Jacobian](../a1_mixed_full94_jacobian.md).
