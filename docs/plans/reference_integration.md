@@ -2268,3 +2268,37 @@ tried 280-cell vertical resolution) with its own predeclared acceptance
 criterion -- not a repeat of an already-failed refinement level. Otherwise
 this track stays paused on gate 3's design question. Supervisor active;
 no-op on new numerical advancement this tick.
+
+
+### N3g12g candidate edge-conductivity redesign proposed, pending review — 24 December 2026
+
+In response to a question raised outside this tracking system about
+possible solutions to N3g12e's hang, researched (file review + web search,
+no native runs) and wrote up a concrete candidate redesign: move the
+constitutive conductivity evaluation from the soil node onto the
+auxiliary rigid-head node (which already holds its own head locally, no
+probe needed), and attach `A1 Element Edge`'s endpoints to the auxiliary
+nodes instead of the soil nodes. This reduces the Edge's read from two
+hops (Edge -> Soil.conductivity_y -> probe -> Auxiliary.pressure_head) to
+one (Edge -> Auxiliary.conductivity_y, a direct local expression), using
+only the already-qualified `.s`/`.e`/`.v` grammar -- no new engine
+feature. Confirmed the previously-considered alternative (lagging
+conductivity via a past-value getter) is unavailable in the existing
+expression grammar, per the design doc's own Source/API findings table;
+recorded the Kirchhoff transform as a heavier textbook fallback if this
+does not pan out. Full writeup, caveats and sources in
+[edge-conductivity redesign proposal](../a1_mixed_water_edge_redesign_proposal.md).
+
+This is a proposal only -- not implemented, not authorized, no change to
+the design doc, engine or any equation. It needs explicit review before
+any attempt, and if accepted should start from its own bounded gate-1
+static-probe control, not a resumption of the paused phase71/72 attempt.
+
+Next: full94's FEM-mesh native control remains paused pending that
+review. Other open tasks are unaffected: hydraulic-table fit was found
+to already be a completed, documented diagnostic (20 November;
+`validation.hydraulic_fit`, not an open/blocked task as several recent
+supervisor-log entries incorrectly repeated -- corrected in the Project
+tracking files this tick); original measured-record registration remains
+genuinely blocked on missing raw logger files (reconfirmed against the
+20 November audit, not just inferred). Supervisor active.
