@@ -2180,3 +2180,31 @@ valid and reusable as-is. Source-initial/full-duration/spatial/N2d/second-
 fit/observations/mechanics/FS gates remain open; supervisor active.
 
 See [full94 native Jacobian attempt](../a1_mixed_full94_native_attempt.md).
+
+
+### N3g12d full94 A1-Mixed-Water native attempt — blocked (hang), not a numeric failure, 24 December 2026
+
+Fourth sub-step of gate 3. Rewrote the node layer using the real A1 Mixed
+Water type (merged with tri_mean_* hooks exactly as a1_scaled_element.render
+already does for A1 Scaled Reference Soil), reusing the existing per-edge
+A1 Element Edge {e} templates and rain/cap/ledger wiring unchanged (confirmed
+generic over block name). The freshly compiled native probe -- the same
+binary that, minutes earlier, ran phase70's wrong-node-type 94-unknown model
+to completion -- hangs indefinitely on this model. Reproduced across 4 runs;
+ps shows 0% CPU, kernel state S (sleeping, not spinning); ruled out Qt/D-Bus/
+X11 (hangs identically with a fully sanitized env -i run) and ruled out sheer
+problem size (same binary/build/unknown-count ran phase70's model fast
+moments earlier). The one structural difference is the soil node type
+itself (A1 Mixed Water's own fields, most likely pressure_head=aux_head.v,
+versus A1 Scaled Reference Soil). No gdb backtrace taken (ptrace_scope denies
+attach; left as-is, not weakened). This is a genuine blocker, not a failed
+numeric comparison; no push, no manuscript/production-pin change.
+
+Next: before any further full-scale attempt, build a minimal (2-4 node, 1-2
+triangle) A1-Mixed-Water-based FEM mesh test to isolate whether the hang is
+inherent to the type (reproduces tiny) or scale-dependent (does not
+reproduce tiny). Do not retry the full 94-unknown run blind until that
+smaller test settles which. Source-initial/full-duration/spatial/N2d/
+second-fit/observations/mechanics/FS gates remain open; supervisor active.
+
+See [full94 A1-Mixed-Water native attempt](../a1_mixed_full94_water_hang.md).

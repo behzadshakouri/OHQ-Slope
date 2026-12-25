@@ -1,5 +1,9 @@
 """Native generic Full-Jacobian probe against the generic (uniform-pressure) full94
-mixed-coordinate model. Builds and compiles scripts/native/a1_water_jacobian.cpp
+mixed-coordinate model, built on the real 'A1 Mixed Water' node type
+(hydrology.a1_mixed_full94_water), not the original 'A1 Element Node'/'A1 Scaled
+Reference Soil' type a first attempt wrongly used (diagnosed in
+docs/a1_mixed_full94_native_attempt.md). Builds and compiles
+scripts/native/a1_water_jacobian.cpp
 (unchanged, dimension-generic) against the currently-pinned isolated source commit
 (not the stale d6dc823 pin hardcoded in scripts/a1_water_jacobian.py's own
 build_harness, which predates the water-state-update-tolerance patch), using the
@@ -14,7 +18,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from hydrology.a1_mixed_full94_element import render
+from hydrology.a1_mixed_full94_water import render
 from hydrology.a1_mixed_pressure_water import HEAD_ORIGIN,HEAD_SCALE,RETENTION_TIME
 from hydrology.a1_nodal_registration import register
 from hydrology.a1_precise_cap_reference import PreciseLaw
@@ -61,20 +65,21 @@ def study(source,build,registration,output,pressure=-.1,dt=.1,relative_step=1e-8
     if not -5<pressure<-.05:raise ValueError('Reference pressure must stay strictly unsaturated.')
     output.mkdir(exist_ok=False)
     binary,provenance=build_current(source,build,output)
-    model,payload,storage=render(output,source,nodal,variant,pressure,dt=dt,relative_step=relative_step)
+    model,storage,caps=render(output,source,nodal,variant,pressure,dt=dt,relative_step=relative_step)
+    storage_eta=[v/MU for v in storage];total_head_m=[pressure+z for _,z in g['nodes_m']]
     law=PreciseLaw(g,p);Jh,C=law.pressure_jacobian([pressure]*n)
-    caps=list(map(int,nodal['pressure_caps']));size=n+2+len(caps)+n
+    size=n+2+len(caps)+n
     expected=np.zeros((size,size))
     for local,i in enumerate(caps):
         k=n+2+local;expected[i,k]=REACTION_SCALE/MU;expected[k,k]=REACTION_SCALE/MU;expected[n+1,k]=-2*REACTION_SCALE/MU
     head_block=n+2+len(caps)
     expected[:n,head_block:head_block+n]=Jh/MU
     for i in range(n):expected[head_block+i,i]=-1/RETENTION_TIME;expected[head_block+i,head_block+i]=C[i]/(MU*RETENTION_TIME)
-    tail=storage+[10/MU,10/MU]+[1.]*len(caps)+[HEAD_ORIGIN+pressure/HEAD_SCALE]*n
-    heads=payload['head_m']+[0.,0.]+[payload['head_m'][i] for i in caps]+[pressure]*n
+    tail=storage_eta+[10/MU,10/MU]+[1.]*len(caps)+[HEAD_ORIGIN+pressure/HEAD_SCALE]*n
+    heads=total_head_m+[0.,0.]+[total_head_m[i] for i in caps]+[pressure]*n
     if len(tail)!=size or len(heads)!=size:raise ValueError('Reference length mismatch.')
     file=output/'expected.txt';file.write_text(str(size)+'\n'+'\n'.join(' '.join(format(v,'.17g') for v in row) for row in expected)+'\n'+' '.join(format(v,'.17g') for v in tail)+'\n'+' '.join(format(v,'.17g') for v in heads)+'\n')
-    tracked_files=[ROOT/f for f in ('hydrology/a1_mixed_full94_element.py','hydrology/a1_mixed_pressure_water.py','hydrology/a1_scaled_element.py','hydrology/a1_precise_cap_reference.py','scripts/a1_mixed_full94_native_jacobian.py')]
+    tracked_files=[ROOT/f for f in ('hydrology/a1_mixed_full94_water.py','hydrology/a1_mixed_pressure_water.py','hydrology/a1_element_native.py','hydrology/a1_scaled_water.py','hydrology/a1_precise_cap_reference.py','scripts/a1_mixed_full94_native_jacobian.py')]
     provenance.update(profile_sha256={str(f):sha256(f) for f in tracked_files},registration_sha256=sha256(registration));write_json(output/'provenance.json',provenance)
     with (output/'native.log').open('w') as log:
         process=subprocess.run([str(binary),str(source/'resources')+'/',str(output)+'/',str(model),str(file),str(output/'matrix.txt'),str(relative_step)],
