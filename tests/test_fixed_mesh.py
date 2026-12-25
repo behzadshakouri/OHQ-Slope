@@ -61,7 +61,7 @@ class FixedMeshTests(unittest.TestCase):
                 self.assertEqual(inputs['probes']['toe']['series'][-1]['time_h'],2.5)
                 return dict(spec=dict(inputs['spec'],cells=layers,solver_step_h=step/3600),
                             staircase_section_area_m2=1.5,balance_and_ledger_passed=True,state='completed')
-            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],56)), \
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],2,56)), \
                  patch('validation.geostudio_fixed_mesh.run_case',side_effect=solve):
                 main([str(source),'--horizontal','1','--vertical','1','--duration-hours','2.5',
                       '--step-seconds','15','--output',str(output)])
@@ -90,7 +90,7 @@ class FixedMeshTests(unittest.TestCase):
                                          'spec':spec,'inputs':{'spec':spec},'staircase_section_area_m2':1.}))
             result={'spec':dict(spec,cells=4,solver_step_h=1/240),
                     'staircase_section_area_m2':1.,'balance_and_ledger_passed':True,'state':'completed'}
-            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([4,2],4)), \
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([4,2],2,4)), \
                  patch('validation.geostudio_fixed_mesh.run_case',return_value=result) as solve:
                 main([str(source),'--horizontal','1','--vertical','2','--step-seconds','15','--output',str(output)])
                 self.assertEqual(solve.call_args.args[4],15)
@@ -140,7 +140,7 @@ class FixedMeshTests(unittest.TestCase):
                               'outlet_cells':[[1,0],[1,1],[0,0],[0,1]],'routed_runoff':False}}
             with patch('validation.geostudio_fixed_mesh.ROOT',root), \
                  patch('validation.geostudio_fixed_mesh.BINARY',Mock(read_bytes=lambda:b'engine')):
-                self.assertEqual(prepare(source,2,2),([8,8,4,4],8))
+                self.assertEqual(prepare(source,2,2),([8,8,4,4],4,8))
                 for change in ('outlet','height','engine','completion','connectivity'):
                     bad=copy.deepcopy(source)
                     if change=='outlet':bad['native']['outlet_cells'].pop()
@@ -158,7 +158,7 @@ class FixedMeshTests(unittest.TestCase):
             source.write_text(json.dumps({'native':{'column_cells':[2,1]},'max_layers':2,
                                           'spec':{'depth_m':1.4,'solver_step_h':1/120},'inputs':{}}))
             argv=[str(source),'--horizontal','2','--vertical','1','--output',str(output)]
-            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([2,2,1,1],2)), \
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([2,2,1,1],4,2)), \
                  patch('validation.geostudio_fixed_mesh.run_case',side_effect=ValueError('test incomplete native solve')):
                 with self.assertRaisesRegex(ValueError,'incomplete'):
                     main(argv)
@@ -168,3 +168,73 @@ class FixedMeshTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     main(argv)
             self.assertEqual(json.loads(output.read_text()),result)
+
+    def test_resample_ground_prepare_returns_none_counts_and_enforces_grid_caps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'config').mkdir()
+            (root/'config/engine.json').write_text('{"pin":"test"}')
+            source={'state':'completed','balance_and_ledger_passed':True,
+                    'engine_binary_sha256':hashlib.sha256(b'engine').hexdigest(),
+                    'engine':{'pin':'test'},'columns':2,'max_layers':4,
+                    'spec':{'cells':4,'depth_m':1.4,'base':'sealed','surface_boundary':'reviewed_infiltration'},
+                    'native':{'column_cells':[4,2],'x_edges_m':[0,1,2],'connected':True,
+                              'cell_height_m':.35,'surface_elevation_m':[1.4,.7],
+                              'outlet_cells':[[1,0],[1,1],[0,0],[0,1]],'routed_runoff':False}}
+            with patch('validation.geostudio_fixed_mesh.ROOT',root), \
+                 patch('validation.geostudio_fixed_mesh.BINARY',Mock(read_bytes=lambda:b'engine')):
+                self.assertEqual(prepare(source,2,2,resample_ground=True),(None,4,8))
+                self.assertEqual(prepare(source,1,1,resample_ground=True),(None,2,4))
+                big=copy.deepcopy(source);big['columns']=17;big['native']['column_cells']=[4]*17
+                big['native']['x_edges_m']=[i*2/17 for i in range(18)]
+                big['native']['surface_elevation_m']=[1.4]*17
+                big['native']['outlet_cells']=[[16,j] for j in range(4)]
+                with self.assertRaisesRegex(ValueError,'32 columns'):
+                    prepare(big,2,1,resample_ground=True)
+
+    def test_resample_ground_cli_calls_run_case_with_no_explicit_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);source=folder/'source.json';output=folder/'output.json'
+            spec={'depth_m':1.4,'cells':4,'solver_step_h':1/120,'initial_theta':.2,'duration_h':1.}
+            data={'native':{'column_cells':[4,2]},'max_layers':4,'spec':spec,
+                  'inputs':{'spec':spec,'archive_geometry':{'area_m2':1.3}},
+                  'staircase_section_area_m2':1.4}
+            source.write_text(json.dumps(data))
+            result={'spec':dict(spec,cells=4,solver_step_h=1/120),
+                    'staircase_section_area_m2':1.29,'balance_and_ledger_passed':True,'state':'completed',
+                    'native':{'column_cells':[4,4,2,2]}}
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=(None,4,4)), \
+                 patch('validation.geostudio_fixed_mesh.run_case',return_value=result) as solve:
+                main([str(source),'--horizontal','2','--vertical','1','--resample-ground',
+                      '--output',str(output)])
+                self.assertIsNone(solve.call_args.kwargs['column_cells'])
+                self.assertEqual(solve.call_args.args[2],4)
+                saved=json.loads(output.read_text())
+                self.assertEqual(saved['state'],'completed')
+                self.assertTrue(saved['fixed_mesh_control']['resample_ground'])
+
+    def test_resample_ground_rejects_area_that_moves_away_from_true_polygon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);source=folder/'source.json';output=folder/'output.json'
+            spec={'depth_m':1.4,'cells':4,'solver_step_h':1/120,'initial_theta':.2,'duration_h':1.}
+            data={'native':{'column_cells':[4,2]},'max_layers':4,'spec':spec,
+                  'inputs':{'spec':spec,'archive_geometry':{'area_m2':1.3}},
+                  'staircase_section_area_m2':1.4}
+            source.write_text(json.dumps(data))
+            worse={'spec':dict(spec,cells=4,solver_step_h=1/120),
+                   'staircase_section_area_m2':1.6,'balance_and_ledger_passed':True,'state':'completed',
+                   'native':{'column_cells':[4,4,2,2]}}
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=(None,4,4)), \
+                 patch('validation.geostudio_fixed_mesh.run_case',return_value=worse):
+                with self.assertRaisesRegex(ValueError,'no closer'):
+                    main([str(source),'--horizontal','2','--vertical','1','--resample-ground',
+                          '--output',str(output)])
+
+    def test_resample_ground_must_be_used_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);source=folder/'source.json';output=folder/'output.json'
+            source.write_text(json.dumps({'native':{'column_cells':[2,1]},'max_layers':2,
+                                          'spec':{'depth_m':1.4,'solver_step_h':1/120},'inputs':{}}))
+            for extra in (['--isolate-columns'],['--duration-hours','1'],['--step-seconds','15']):
+                with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                    main([str(source),'--horizontal','1','--vertical','1','--resample-ground',
+                          *extra,'--output',str(output)])

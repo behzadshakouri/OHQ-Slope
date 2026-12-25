@@ -47,7 +47,7 @@ class ConnectivityControlTests(unittest.TestCase):
             result=dict(state='completed',spec=spec,native=dict(connected=False),
                         staircase_section_area_m2=1.5,balance_and_ledger_passed=True)
             base=[str(source),'--horizontal','1','--vertical','1','--isolate-columns','--output',str(output)]
-            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],56)), \
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],2,56)), \
                  patch('validation.geostudio_fixed_mesh.run_case',return_value=result) as solve:
                 for extra in (['--horizontal','2'],['--vertical','2'],['--step-seconds','15'],['--duration-hours','2']):
                     with self.assertRaises(SystemExit):main(base+extra)
@@ -55,7 +55,7 @@ class ConnectivityControlTests(unittest.TestCase):
                 main(base)
                 self.assertIs(solve.call_args.kwargs['link_columns'],False)
             bad=root/'bad.json'
-            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],56)), \
+            with patch('validation.geostudio_fixed_mesh.prepare',return_value=([56,28],2,56)), \
                  patch('validation.geostudio_fixed_mesh.run_case',return_value=dict(result,native=dict(connected=True))):
                 with self.assertRaisesRegex(ValueError,'still has lateral'):
                     main(base+['--output',str(bad)])

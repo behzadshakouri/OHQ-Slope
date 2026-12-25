@@ -63,6 +63,24 @@ does not prove convergence to zero cell size, accuracy of the staircase domain,
 or physical validation. Comparing a subdivided staircase against a newly
 resampled ground shape includes geometry, discretization and mapping effects.
 
+Add `--resample-ground` for a reviewed alternative to the default subdivision:
+instead of repeating each column's existing terrace height onto its new
+sub-columns, this reuses `geostudio_native_case.run_case`'s own cell-centre
+resampling of the true archived ground profile (`column_cells=None`) at the
+target column/layer count. It must be used alone, with the source step and
+full duration retained; `--isolate-columns`, the lateral diagnostics and any
+step/duration override are rejected alongside it. Because resampling
+deliberately changes the staircase area toward the true archived polygon
+area, it does not reuse the ordinary "area unchanged from source" gate:
+instead the result's area must land no farther from the true polygon area
+than the unrefined source already was, and the resampled grid must still
+respect the 300 active-cell bound. A 24 December 2026 study found this
+genuinely reduces shape error and wetting-phase RMSE against archived
+SEEP/W at the probes on the sloped face (roughly 35-45%), while leaving
+probes on the flat crest/toe benches (where no shape error exists) almost
+unchanged — see `Progress/03_Native_2D/OHQ_Resampled_Horizontal_2026-12-24/`
+and `OHQ_Staircase_Shape_Discrepancy_2026-12-24/` in the research Dropbox.
+
 `python3 -m unittest discover -s tests -p test_fixed_mesh.py -v` checks area and
 terrace preservation, resource/input guards and durable failure reporting.
 
