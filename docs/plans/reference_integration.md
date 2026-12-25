@@ -2208,3 +2208,33 @@ smaller test settles which. Source-initial/full-duration/spatial/N2d/
 second-fit/observations/mechanics/FS gates remain open; supervisor active.
 
 See [full94 A1-Mixed-Water native attempt](../a1_mixed_full94_water_hang.md).
+
+
+### N3g12e full94 A1-Mixed-Water/Edge hang isolation — root pattern found, design-level question raised, 24 December 2026
+
+Follow-up to the phase71 hang. Four minimal 3-node/1-triangle variants (each
+60s-bounded) isolated the exact pattern: A1 Mixed Water+Head+Probe+Edge
+hangs; removing Edge is fast; leaving Edge.flow inert (not overridden to
+algebraic_flux) still hangs, so it is not active flow computation; overriding
+A1 Mixed Water's conductivity_y to a plain constant (bypassing its Se/K/
+pressure_head/probe chain) is fast. Root pattern: the engine hangs when an
+A1 Element Edge's tri_probe_e/element_conductivity fields read a node's
+conductivity_y across the edge AND that conductivity_y is itself an
+expression depending on a cross-block probe average (aux_head.v). Reproduces
+at 3 nodes same as 40 (phase71); scale is not the cause. This nested two-hop
+connector-probe pattern (Edge cross-reads a Node field that is itself a
+cross-block Probe average) does not occur anywhere else in the qualified
+codebase -- a design-level finding about docs/design/mixed_pressure_water.md's
+FEM-mesh extension as literally specified, not a renderer bug. No change
+made to the design doc, engine source, or any equation. Diagnostic scripts
+preserved in Dropbox only (not reusable pipeline software).
+
+Next: this specific sub-task (full94 FEM-mesh native control) is paused
+pending either a different edge-conductivity mechanism avoiding the live
+two-hop probe chain, or explicit review/authorization -- not to be silently
+worked around. Other open tasks (source-initial/full-duration/spatial/N2d/
+second-fit/observations/mechanics/FS, and the independently-available fine-
+mesh hydrologic accuracy task in Project/Remaining_work.md) remain unblocked
+and available. Supervisor active.
+
+See [full94 A1-Mixed-Water/Edge hang isolation](../a1_mixed_water_edge_hang_isolated.md).
