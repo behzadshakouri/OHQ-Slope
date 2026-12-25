@@ -2032,3 +2032,48 @@ retry. Source-initial/full-duration/spatial/N2d/second-fit/observations/mechanic
 FS gates remain open; supervisor active.
 
 See [verified mixed negative BE control](../a1_mixed_scaled_step.md).
+
+
+### N3g11k crossing-positive step-scaled control — passed, 24 December 2026
+
+A freshly manufactured crossing-positive two-cell control, built directly from
+the phase13 registration and phase57 reference history per the verification
+plan (`history[31]['pressure_m'][35]` as donor target, same formula that
+reproduces the qualified negative-critical manufactured values byte-for-byte),
+now passes the same step-scaled row profile. Only the two algebraic retention
+row times are set to nominaldt at render time; physical inputs, conductance
+derivation and all original acceptance gates are otherwise unchanged. The
+successful negative-critical case was not rerun or modified.
+
+Manufactured target heads [3.66840676488277e-05, 0.0049981414581628855] m,
+transferred water3.717083674229192e-10 m³, conductance1.3493447922527093
+m²/day, same dt5.552264338147482e-08 day and same initial heads/volumes as
+the qualified negative case. The native step completed in13 Newton iterations.
+Against the independent80-digit BE root, maximum head error is9.18e-14 m
+(limit1e-8); global water difference0, maximum local ledger error1.89e-17 m³,
+physical BE rate defect3.40e-10 m³/day (limit1e-8), Darcy-flow error8.67e-19
+m³/day. Retention, forward K, coordinate-water/direct-head and auxiliary-flow
+errors are0 at reported precision. Reference bracket width1.00e-15 m and
+residual9.94e-15 m³/day pass. All original settings, positivity and
+effective-row-time gates pass; no head clipping, curve regularization or gate
+waiver occurred.
+
+All61 originals, prior failed64/58/62 evidence, source/object/binary/profile/
+cache hashes and production pins pass. One native step and one scalar
+reference root ran; no full94, history, engine/app/manuscript change, external
+message or push. The negative and crossing-positive step-scaled controls are
+both now qualified; full-slope static coupling and experimental validation
+remain open.
+
+A pre-existing path drift was found and fixed while re-verifying historical
+provenance chains: the Dropbox evidence root was renamed from `RSNZ paper` to
+`RSNZ paper (OHQ - Slope)` after phase65 was recorded, leaving stale absolute
+paths in phase65's retained-file provenance. A compatibility symlink
+(`~/Dropbox/RSNZ paper` -> `~/Dropbox/RSNZ paper (OHQ - Slope)`) was added so
+historical integrity chains resolve; no provenance content was altered.
+
+Next: assess full94 static coupling and explicit zero-cap/release controls
+before any application-history retry. Source-initial/full-duration/spatial/
+N2d/second-fit/observations/mechanics/FS gates remain open; supervisor active.
+
+See [verified mixed crossing-positive BE control](../a1_mixed_crossing_positive.md).
