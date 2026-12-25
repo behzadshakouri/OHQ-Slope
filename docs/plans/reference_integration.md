@@ -2139,3 +2139,44 @@ initial/full-duration/spatial/N2d/second-fit/observations/mechanics/FS
 gates remain open; supervisor active.
 
 See [full94 analytic block-Jacobian](../a1_mixed_full94_jacobian.md).
+
+
+### N3g12c full94 native Jacobian attempt — failed as predeclared, root cause diagnosed, 24 December 2026
+
+Third sub-step of gate 3. Compiled scripts/native/a1_water_jacobian.cpp
+fresh against the currently-pinned candidate commit 15f2cd3 (one reviewed
+commit ahead of the stale d6dc823 pin hardcoded in scripts/a1_water_
+jacobian.py's own build_harness, using the persistent qmake build
+directory OHQ-water-state-tolerance-build already generated for that
+commit) and ran it against a generic uniform-pressure full94 model
+(hydrology/a1_mixed_full94_element.py, layered on the already-qualified
+a1_scaled_element.render). Genuine, preserved failure:
+relative_matrix_error=1 (error==scale exactly), while
+initial_storage_error_m3~9e-13, initial_head_error_m~1.3e-15 and
+rigid_unknowns==52 (12 caps+40 heads) all matched -- confirming the
+compile, state construction and rigid-coordinate accounting were correct.
+
+Root cause: the renderer kept the 40 soil nodes as the original A1 Element
+Node/A1 Scaled Reference Soil type instead of replacing them with A1 Mixed
+Water (the type whose own pressure_head field is literally aux_head.v,
+reading the probe, per the design doc's "the soil's head reads aux_head.v"
+and already used correctly by the small-scale qualified pair model). Without
+that substitution the soil nodes' flux never reads the new head coordinate,
+so the native Full Jacobian has zero soil-row/head-column coupling where the
+independently-verified (phase69) analytic expected.txt correctly has a large
+nonzero (ell/mu)*J_h block. The phase69 offline analytic derivation is not
+invalidated -- only the renderer's native node block type was wrong.
+
+Complete failed-run evidence preserved; no push, no manuscript/production-
+pin change.
+
+Next: rewrite the full94 node layer using A1 Mixed Water blocks (not A1
+Element Node/A1 Scaled Reference Soil), reusing the existing per-edge A1
+Element Edge {e} link templates and rain/cap wiring unchanged (confirmed
+generic over block name, not block type), keep the existing A1 Mixed
+Head/A1 Mixed Probe wiring (already correct), and rerun this exact native
+comparison -- expected.txt construction and phase69's analytic math remain
+valid and reusable as-is. Source-initial/full-duration/spatial/N2d/second-
+fit/observations/mechanics/FS gates remain open; supervisor active.
+
+See [full94 native Jacobian attempt](../a1_mixed_full94_native_attempt.md).
