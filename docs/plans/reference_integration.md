@@ -2077,3 +2077,35 @@ before any application-history retry. Source-initial/full-duration/spatial/
 N2d/second-fit/observations/mechanics/FS gates remain open; supervisor active.
 
 See [verified mixed crossing-positive BE control](../a1_mixed_crossing_positive.md).
+
+
+### N3g12 full94 renderer and offline structural check — passed, 24 December 2026
+
+First sub-step of gate 3 from the mixed pressure-water design doc. Identified
+the correct real-node base profile (`hydrology.a1_scaled_source.render`, the
+qualified 54-unknown eta=X/mu source profile with nodal rain and 12 inactive
+caps, N3g11c) as compatible with the existing A1 Mixed Head/Probe templates
+(both built on `A1 Scaled Reference Soil`, confirmed by `reuse_proof()`),
+unlike the plain `A1 Element Node` type used by the ordinary N3g10 series.
+
+New `hydrology.a1_mixed_full94.render` extends that profile with one A1 Mixed
+Head + one zero-flow A1 Mixed Probe per soil node (40 each), growing 54
+unknowns to 94. `scripts.a1_mixed_full94_render` verifies this purely offline
+(no native execution): 40/40 unique Head blocks, 40/40 unique Probe links
+each uniquely wired Node{i}->Head{i}, no probe-name collision with an
+existing link on that node, and the extended text is byte-identical to the
+unextended baseline apart from the appended lines. All checks pass.
+
+This qualifies the renderer's structure only — no Full-Jacobian, native-
+sample-equivalence or physical-inventory claim. No native run occurred; all
+prior evidence, pins and the production app/engine are unchanged; no push.
+
+Next: predeclare and run the native static/Full-Jacobian sub-gate on this
+renderer — assemble the 94x94 Full matrix at the declared state, verify
+native sample equivalence against the unextended profile and exact physical-
+inventory selection (40 conserved waters only). Only after that does gate 3
+(full94 static critical-state control) qualify. Source-initial/full-duration/
+spatial/N2d/second-fit/observations/mechanics/FS gates remain open;
+supervisor active.
+
+See [full94 renderer and structural check](../a1_mixed_full94_renderer.md).
