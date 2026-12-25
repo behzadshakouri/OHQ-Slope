@@ -2238,3 +2238,33 @@ mesh hydrologic accuracy task in Project/Remaining_work.md) remain unblocked
 and available. Supervisor active.
 
 See [full94 A1-Mixed-Water/Edge hang isolation](../a1_mixed_water_edge_hang_isolated.md).
+
+
+### N3g12f verified no genuinely new unblocked task — no-op, 24 December 2026
+
+Before launching the "fine-mesh hydrologic accuracy" item suggested last
+tick, traced its actual status: it is one line in Project/Remaining_work.md's
+own "Original 23 November priorities (historical)" table, which that file
+itself labels historical. The underlying staircase mesh/time work (native
+2D, 7 December) was already tried repeatedly -- 16x28->20x35 time halving,
+8x28->8x56 vertical, horizontal-only 140, combined 280-cell -- and every
+predeclared 0.01 m spatial-sensitivity screen failed, with non-monotonic
+RMSE in places; the project's own evidence warns not to infer a convergence
+order or calibrate the discrepancy away. Launching another refinement level
+without a new hypothesis would not be a well-scoped bounded task.
+
+Within the current native-math track itself: full94 FEM-mesh native control
+remains paused (N3g12e); N2d pressure-time uncertainty is an accepted,
+retained caveat, not an open action; full-duration/spatial/second-fit/
+observations/mechanics/FS are later stages gated behind gate 3 by the
+design doc's own staged plan. Checked for newly supplied external inputs
+(files touched since 21 December outside this session's own output): none
+found -- no new Milad GeoStudio exports, no measured logger records.
+
+Next: if a new numerical task is picked up, it should be a freshly and
+explicitly scoped native-2D spatial-accuracy investigation (smooth-ground
+geometry representation, or horizontal refinement matched to the already-
+tried 280-cell vertical resolution) with its own predeclared acceptance
+criterion -- not a repeat of an already-failed refinement level. Otherwise
+this track stays paused on gate 3's design question. Supervisor active;
+no-op on new numerical advancement this tick.
