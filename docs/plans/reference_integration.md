@@ -4079,11 +4079,51 @@ only). Re-ran all five test suites after every edit -- zero regression
 throughout. Repo commit a757f52. Full writeup in Progress/152_
 Phase151_Response_IntegrationGaps_Closed_2026-12-26/README.md.
 
-No newer Codex review or Milad input beyond phase151 as of this
-writing. Nothing built, compiled, linked, or run; no push; no external
-message. Next: per phase151's own closing paragraph, run the structural
-checker, numeric bridge and now-fixed derived residual criteria
-together as the pilot workflow, with coherent hashes and a bounded
-combined build recipe, once the gated build+run authorization for the
-actual native capture is given -- unchanged from before this tick; the
-checking chain itself is now believed complete. Supervisor active.
+## Tick W: prepared the combined-candidate build recipe, not run
+
+No newer Codex review or Milad input beyond phase151 at tick-start;
+measured-record registration still blocked on the same missing Milad
+input, re-confirmed. Rather than a pure no-op, advanced phase151's own
+named next step: "bounded combined build commands after these fixes."
+Neither existing build script (build_transient.sh, build_capture_
+limiter_states.sh) referenced either still-gated candidate (Block_
+lockfixed_n3g14v2_tracegated.cpp, capture_limiter_states_initstate.cpp)
+-- confirmed, not assumed, by reading both in full -- so this was a
+genuinely open, unblocked gap.
+
+Wrote two new scripts, each a minimal, diffed-and-confirmed copy of an
+existing already-reviewed one (never from scratch): build_transient_
+tracegated.sh (LOCKFIX_SRC -> the tracegated candidate, hash-checked
+against its own manifest key; separate build directory and output
+binary name, so the original accepted build is never touched) and
+build_capture_limiter_states_initstate_combined.sh (reuses the first
+script's own stock objects -- the actual "combined" part, both
+candidates linked together, which neither existing script does alone;
+DRIVER_SRC -> the initstate candidate, hash-checked against its own
+manifest key). Both candidates' on-disk hashes re-verified against the
+manifest first -- zero drift since phase140/143/145 pinned them.
+Checked whether either candidate's own new #includes (diffed by hand)
+would change the existing external_sdk_headers/external_sdk_headers_
+capture_driver aggregates: ran the identical g++ -M dependency scan (not
+a compile -- produces no object file or binary, same non-building check
+both existing scripts already run) with each candidate substituted in;
+both came back byte-identical to the already-recorded entries, so no new
+manifest key was needed, confirmed rather than assumed. Both new scripts
+pass bash -n; their stock-object loops, jsoncpp loop, link object lists
+(apart from the one intended substitution each) and CXXFLAGS/INCPATH/
+LFLAGS/LIBS lines diffed/hashed identical to their source scripts.
+Confirmed after writing both that no build directory, object file, or
+binary exists anywhere -- neither script has been run, only written and
+syntax-checked. frozen_identity_manifest.json itself was not modified
+(no new key needed). Repo commit (this one). Full writeup in Progress/
+153_Combined_Candidate_Build_Recipe_Prepared_2026-12-26/README.md.
+
+Nothing built, compiled, linked, or run; no push; no external message.
+Next: build/compile/link/run of either candidate remains gated on its
+own separate authorization, unchanged -- but there is now a concrete,
+reviewed recipe for that authorization to approve, rather than an
+abstract description: build_transient_tracegated.sh, then build_
+capture_limiter_states_initstate_combined.sh, then the existing run_
+capture_limiter_states.sh pattern with --out-initial-state added, then
+the pilot workflow against that real output. Measured-record
+registration remains blocked on missing Milad input. Supervisor active.
