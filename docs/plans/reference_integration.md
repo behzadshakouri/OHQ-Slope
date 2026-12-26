@@ -3311,7 +3311,11 @@ Four concrete corrections made, not argued with:
    root choice, not a pin mutation) to `source_root_commit_before/
    after_this_tick`; copy `build_provenance.sha256/.txt` into each
    run's own immutable output folder (the older, unused `run_transient.sh`
-   already did this; this project's actual runner did not).
+   already did this; this project's actual runner did not). Also added
+   `build_commands.log` alongside it: the literal compile/link commands
+   as actually run (`set -x` to a dedicated fd, not reconstructed from
+   flags after the fact), addressing point 17's "record... exact
+   compile commands for the built artifact too."
 NOT addressed, named by Codex as still open: nested jsoncpp revision/
 cleanliness, and external SDK compile-time headers (as opposed to the
 linked `.so` files, already hashed) -- deferred, not silently dropped.
