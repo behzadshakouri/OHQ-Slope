@@ -4076,7 +4076,7 @@ hand: residual=0 when storage1 is back-solved from storage0 via a
 zero-storage probe of the same helper; mutating one node's storage0
 produces exactly the expected -water_scale*delta residual at that node
 only). Re-ran all five test suites after every edit -- zero regression
-throughout. Repo commit (pending). Full writeup in Progress/152_
+throughout. Repo commit a757f52. Full writeup in Progress/152_
 Phase151_Response_IntegrationGaps_Closed_2026-12-26/README.md.
 
 No newer Codex review or Milad input beyond phase151 as of this
