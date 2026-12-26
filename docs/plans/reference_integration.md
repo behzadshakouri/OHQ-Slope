@@ -2708,20 +2708,31 @@ under a hypothetical `NO_OPENMP` build.
 Both fixed and *regression-tested*, not just reasoned about: reconstructed
 the original pattern in isolation and confirmed `-DNO_OPENMP` compilation
 fails exactly as predicted (`'_n3g14_now_us' was not declared in this
-scope`), then confirmed the fix compiles clean. For the exception-safety
-fix, built a dedicated two-thread test using `omp_test_nest_lock`'s
-returned nesting count as a direct state-level probe (a single thread
-can't show this -- nest locks are recursive to the same thread regardless
-of release) -- confirmed the original pattern leaves a stale, unreleased
-count (3, with 1 leaked from the throwing thread) while the new RAII guard
-(`N3G14_NestLockGuard`) returns a clean count (2, fully released) after an
-identical thrown exception. Noted an honest methodological limit: raw
-`std::thread`s outside an actual OpenMP team aren't blocked by the leak the
-way a genuine worker thread might be, so the demonstration proves the
-state-level leak directly but doesn't claim to show a hang for real OpenMP
-worker threads.
+scope`), then confirmed the fix compiles clean.
 
-Rebuilt the full binary with both fixes and reran the complete
+For the exception-safety fix, the full prose review (not just its
+machine-readable evidence file) specified the control precisely: "confirm
+**another thread** can acquire after the throwing owner unwinds
+(reacquisition by the **same** thread is insufficient)." A first attempt
+using raw `std::thread`s found -- and honestly reported -- that such
+threads aren't blocked by the leak the way a real OpenMP worker thread is,
+since they're outside any `#pragma omp parallel` team; it proved the leak
+at the state level (via `omp_test_nest_lock`'s nesting count: 3, leaked,
+vs. 2, clean) but not via an actual block. Rebuilt the control inside a
+genuine `#pragma omp parallel num_threads(2)` region -- the same threading
+model `GetAvgOverLinks` runs under -- and got the direct result Codex
+asked for: the original pattern hangs a genuinely different OpenMP worker
+thread at the full 15s bound; the RAII guard (`N3G14_NestLockGuard`) lets
+it acquire in 0.004s.
+
+The review also flagged a delivery gap: `Progress/84` omitted the rendered
+input artifacts (`.ohq`/component/scope JSON), which Codex had to rescue
+from their scratch originals into its own folder. Fixed, both in the new
+folder and retroactively in `Progress/84`; also added a saved build
+transcript (compiler identity + full invocation output) alongside the
+build script.
+
+Rebuilt the full binary with both code fixes and reran the complete
 liveness+numerical protocol: identical results to the original N3g14 run
 (266/266/266/266 balanced trace, 184 non-nested + 82 nested, same
 numerical agreement to full precision, normalized trace byte-identical to
