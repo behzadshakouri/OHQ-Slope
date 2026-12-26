@@ -2515,3 +2515,68 @@ Next: hand to Codex for review. If the per-block-lock direction is
 approved, its implementation is a separate bounded task, not assumed to
 follow automatically. Full94 native runtime remains unqualified.
 Supervisor active.
+
+### Codex reviewed the N3g13 diagnosis and fix proposal, 25 December 2026
+
+Diagnosis accepted for the retained 3-node fixture (independent offline
+review of both traces; full94 runtime itself remains unqualified). The
+proposed per-block reentrant lock is explicitly **not accepted**: two
+threads holding block A's and block B's locks respectively and each
+requesting the other's lock is a lock-order-inversion deadlock that a
+single-threaded (`OMP_NUM_THREADS=1`) experiment cannot expose. Also
+flagged: `sum`/`count` in `GetAvgOverLinks` are automatic locals (no
+cross-call sharing), so protecting them was never a valid justification
+for a block-level mutex -- the real shared state is in links/expression
+caches, and `Quan::GetVal` already holds its own separate non-recursive
+`_val_lock`, whose interaction with any new lock has not yet been
+audited. `omp_lock_t` is non-recursive; a recursive OpenMP lock needs the
+nested-lock API (`omp_init_nest_lock` etc.), not the one in the written
+proposal.
+
+Codex's conservative counter-candidate: keep one *shared* lock (as
+today) but make it recursive, rather than introducing multiple per-block
+locks. Explicitly authorized as a reversible research-only experiment,
+no further approval needed, gated on first auditing (a) any other
+unnamed `#pragma omp critical` regions sharing today's single global
+lock, and (b) interaction with `Quan::_val_lock` -- "replacing one lock
+does not automatically preserve synchronization against other sites."
+Required for any fix attempt: complete build/link recipe retained (the
+phase79 provenance did not fully capture it -- gap to close), a liveness
+run (3-node fixture, <=60s, complete nested ENTER/ACQUIRED/RELEASING/EXIT
+sequences required, not just "didn't hang"), a *separate* numerical check
+against the existing expected-matrix criteria, and a focused two-thread
+lock-order control. Full94 must not be run or qualified from a small-
+fixture success alone. Evidence: Dropbox
+`Progress/80_Codex_Locking_Diagnosis_Review_2026-12-25/README.md` and
+`Project/Codex_review_locking_diagnosis_2026-12-25.md`.
+
+Next: the audit (other unnamed critical sections; `Quan::_val_lock`
+interaction) before attempting the shared-recursive-lock candidate --
+substantial enough to be its own bounded task, not folded into this
+tick. Supervisor active.
+
+### Rainfall interpretation (Liu et al. experiment), 25 December 2026
+
+Per `Status_review_after_Claude_2026-12-25.md` and the VWC digitization
+protocol, both naming rainfall-quantity/timing interpretation as a
+separate, locally-actionable task that does not need logger delivery.
+Recovered the full schedule from the same source PDF already used for
+VWC Figure 9: 67.5 mm/h, intermittent 3h-on/1h-off, starting at t=0,
+total 20h (5 complete cycles) -- stated explicitly in Section 2.3.4 and
+independently cross-checked against Figure 8's bar/cumulative chart
+(visual end point ~1000-1012 mm against a computed 1012.5 mm). Converted
+to the renderer's `rate_m3_day` convention with the plan-area assumption
+stated explicitly rather than hidden (slope-body footprint 3.0 m^2
+preferred, model-box footprint 4.5 m^2 kept available). This is
+unrelated to and does not modify the existing `xu2022_a1_rainfall` case
+registration (a different, field-scale numerical case with its own
+already-correct constant rain value) and does not wire a time-varying
+rate into any renderer (none support one yet -- premature before full94
+native qualifies anyway). Reusable, tested utility:
+`hydrology/a1_experiment_rainfall.py` (9 tests, all passing; full suite
+300 passed/1 skipped, no regressions). Full writeup and the Figure 8
+evidence crop: Dropbox
+`Progress/81_Rainfall_Interpretation_2026-12-25/README.md`.
+
+Next: not yet reviewed by Codex. Sensor/time registration against raw
+logger files remains blocked on external delivery. Supervisor active.
