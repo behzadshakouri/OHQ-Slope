@@ -4839,3 +4839,125 @@ increment for the unified-runner line of work; native-build and
 manuscript-maintenance authorization remain the two open questions
 awaiting the user's own word to this session; the measured-record
 registration remains blocked on Milad input. Supervisor active.
+
+## Tick AF: RAWOBS cap cross-check added to chain_physics; Codex phase169 landed mid-tick
+
+Fresh re-read at tick-start: HEAD 0985bae, clean tree, no active jobs,
+no new Milad input. Advanced exactly the task Tick AE's own close
+named next: the RAWOBS-cap-field independent cross-check Codex
+phase166 asked for as the one piece of its larger "unified runner"
+ask worth taking on now.
+
+chain_physics(trajectory_csv_path, fixture_path, raw_obs_path=None) --
+a new, optional third parameter, not a signature break. Omitted,
+behavior is unchanged: confirmed by a dedicated test comparing the
+2-argument call's output against the 3-argument call's output with
+the new RAWOBS lines stripped, not just eyeballed. When supplied:
+parses raw_obs_path once via hydrology.column.parse_raw -- the same
+already-proven parser check_trajectory_vs_rawobs.py itself uses,
+imported the same way (sys.path insert + direct import), not
+reimplemented. Confirms once, before the per-interval loop, that
+every Obs_{cap}_reaction/constraint/water_gap series is present; a
+missing series is reported once with a clear FAIL and disables just
+this cross-check for the rest of the run (every other criterion is
+unaffected -- confirmed by a test asserting the retention-law line
+still prints normally alongside the missing-series FAIL).
+
+Inside the per-interval loop, right next to the existing cap-
+feasibility self-consistency check (which already computes reaction0/
+1, water_gap0/1, constraint0/1): for each endpoint (t0 and t1), maps
+the trajectory's own interval_index meta field to its RAWOBS sample
+index (interval_index + 1, since sample 0 is the pre-stepping
+placeholder) -- the exact convention check_trajectory_vs_rawobs.py's
+own rawobs_storage_at already established, copied directly, not
+re-derived. Compares recomputed reaction/constraint (a rate, m^3/day)
+against tol_rate_m3_day, and water_gap (a volume, m^3) against
+tol_physical_m3 separately -- confirmed by reading the existing cap-
+feasibility block's own units before writing this, not assumed; these
+are genuinely different physical quantities. A RAWOBS sample index
+past what the file actually contains is caught and named, not a
+silent IndexError. parse_raw itself already raises if any value in
+the file is non-finite or its timestamps are not strictly increasing
+(confirmed by reading its source), so values read from it are already
+known-finite by the time they reach this new code -- no second
+finiteness check was added; only presence and sample-index range, the
+two gaps parse_raw does not itself close.
+
+The CLI (main(), added Tick AD) now accepts an optional third
+argument; omitting it keeps every existing 2-argument invocation
+exactly as it was. run_capture_limiter_states_trajectory.sh's own step
+5/5 now passes raw_observations.txt as that third argument -- this
+script has never been run (native-build authorization is still
+pending, unchanged), so this is a source-only extension of
+orchestration Tick AD already wrote, carrying zero execution risk
+itself.
+
+Verification: py_compile passes; all 33 prior tests (25 original + 8
+from Tick AE) unaffected; 5 new tests added (33 -> 38): a genuine
+match against hand-written RAWOBS values computed via chain_physics's
+OWN recompute functions (not re-derived by hand, so the test cannot
+drift from the production formulas) finds no new problem; one
+deliberately wrong cap value is caught and named at the correct
+interval AND endpoint (t0 vs t1); a missing required series is
+reported once and disables only the cross-check; a RAWOBS file with
+fewer samples than the trajectory needs is caught, not a silent
+IndexError; and the omitted-argument case is checked for exact output
+equivalence with the 3-argument case (minus the two new RAWOBS
+lines), not just "still passes" -- this fixture's own "at rest"
+baseline has a known, pre-existing flux-balance/Rain-decrement
+mismatch unrelated to any of this (already documented in testL/M's own
+docstring), so asserting overall ok would have been the wrong
+invariant to test. A dedicated script ran the CLI as a real subprocess
+with all three arguments and confirmed its output and exit-implied
+result match the direct in-process call exactly, mirroring how Tick AD
+verified the CLI wrapper's own first addition. Full regression: all 8
+existing suites plus this one (38 checks) pass.
+run_capture_limiter_states_trajectory.sh re-checked with bash -n after
+editing (syntax only -- the script itself remains unrun).
+frozen_identity_manifest.json updated for all three changed files
+(check_trajectory_chained_physics.py, test_check_trajectory_chained_
+physics.py, run_capture_limiter_states_trajectory.sh) and re-verified
+to parse and match every file's actual hash. Full writeup:
+Progress/168_RAWOBS_Cap_CrossCheck_2026-12-26/README.md.
+
+Mid-tick, Codex's own phase169 review landed in the Dropbox tracking
+docs (discovered when a routine edit reported the supervisor log had
+changed on disk since last read) and surfaced something about this
+session's own prior-tick conduct: Tick AE had re-run Codex's own
+review_numeric_boundary.py reproduction script IN PLACE inside its
+original Progress/166 folder, overwriting the one artifact that proved
+the bug existed before the fix. Verified directly, not taken on claim:
+Progress/166's own Review_evidence.json and nan_boundary_report.txt
+are confirmed restored to the pre-fix record, with this session's own
+peer rerun preserved separately under Progress/169/peer_rerun_*, and
+the original text report candidly marked lost, not reconstructed.
+Codex's own stated lesson -- never re-run another party's evidence-
+writing script inside its own original folder; copy the generator or
+redirect its output first -- is adopted as a standing rule from now
+on, not just a one-tick note, and saved to persistent memory so it
+survives past this session.
+
+Phase169 also named two new, not-yet-started tasks, explicitly left
+for a future tick (taking them on now would break this tick's own
+predeclared scope): (1) a per-interval status validator checking exact
+block/link membership against the fixture's own 94/237 names plus
+each row's actual limited/factor fields, not endpoint-negativity as a
+limiter-inactive proxy and not equal-counts-alone ("can all be 0
+links"); (2) footer-level qualification (requested=attempted=
+succeeded=the full requested interval count, stopped_early=0, every
+advance_ok=1) before a trajectory can be called qualified, distinct
+from any one sub-check's own diagnostic PASS. A third, unrelated item:
+stage phase163's 41 accepted objects into a NEW build destination with
+the recipe selecting it explicitly (offline, no compile) -- the
+existing hash guard that aborts in the old legacy directory is not
+itself a working source-selection fix.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. Measured-record registration remains blocked on
+missing Milad input, re-checked again at this tick's close. Next: the
+per-interval status validator (block/link membership + actual
+limited/factor fields) is the next identified increment on the
+unified-runner line of work, named explicitly by Codex phase169, not
+yet started; native-build and manuscript-maintenance authorization
+remain the two open questions awaiting the user's own word to this
+session. Supervisor active.
