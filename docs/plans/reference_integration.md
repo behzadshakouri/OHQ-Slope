@@ -3249,11 +3249,86 @@ reported. Existing source-hash check and both Python test suites
 confirmed unaffected by the manifest edit. No solver/fixture setting
 touched; no build or run. Full detail: Progress/123's revision history.
 
-Next: this tick closes phase135 point 3 in full (object hashes,
-before/after pins, process cleanup, and now compiler/library
-identity are all enforced). Point 1's remainder (accepted-step/
-node-link-order capture enhancement, RAWOBS-vs-interpreter
-accepted-step cross-check) is the one phase135 item still open. Pick
-that up next, or wait for Codex's review of this tick's and recent
-prior ticks' work. Do not build or execute before that review.
-Supervisor active.
+### Phase135 point 1's remainder (ITERLOG/RAWOBS accepted-step cross-check), then Codex phase136's review addressed same tick, 26 December 2026
+
+Two pieces of work this tick, the second landing mid-tick in response
+to a new review of the first three tick's own work.
+
+**Accepted-step cross-check** (phase135 point 1's remainder): grounded
+directly in `System.cpp` (not assumed) that `OHQ_ITERLOG=1` emits
+exactly one line per accepted step from inside the same
+`HandleSolveSuccess` function that appends each RAWOBS sample, reading
+the same `SolverTempVars.t` with no reassignment in between --
+genuinely independent evidence of accepted-step count and time, not
+RAWOBS's own row count read a second way. Wired `OHQ_ITERLOG=1` into
+`run_capture_limiter_states.sh`'s one solve invocation; its metadata
+step now hard-gates ITERLOG's own step count and final time against
+RAWOBS's own per-series sample count and max timestamp, failing closed
+on disagreement. Found and fixed a real precision bug before it could
+land: ITERLOG's `%.9g` fprintf vs. RAWOBS's `%.17g` means the same
+double can print differently (`2.4000000000000004` vs `"2.4"`),
+so the time comparison uses a 1e-8 relative tolerance, not exact
+equality, mirroring this project's own existing `dt_relative_defect`
+pattern. Verified against four hand-built fixtures (pass, pass with
+the exact rounding scenario, fail on step-count mismatch, fail on time
+mismatch) -- all four correct. NOT addressed: NRLOG, and a name
+mapping for ITERLOG's own per-state-variable `per=[...]` index array
+(no block/link name of its own in the interpreter's output) --
+deliberately deferred, named here rather than silently dropped.
+
+**Codex phase136's review** (`Progress/136_Codex_Bands_And_Identity_Review_2026-12-26`),
+read mid-tick before finalizing the above: accepted the baseline
+switch and launcher/band/toolchain structural work, explicitly
+**not** this project's own prior "point 3 closed in full" label.
+Four concrete corrections made, not argued with:
+1. `ACCEPTANCE_BANDS.md` and `check_transient.py` falsely called
+   `nr_tolerance * x_norm` "the solver's own Newton step's absolute
+   convergence margin" / "already-reviewed stopping criterion."
+   Checked directly against `System.cpp`'s actual Newton while-loop
+   condition (`err/(err_ini+1e-8*X_norm) > NRtolerance`, plus a
+   state-update term and `blocks_balanced()`) and confirmed false:
+   retracted, relabeled as a separately chosen pre-run scale-relative
+   audit band. No value or formula changed, only the claim about what
+   it is.
+2. The inventory budget's "conjunction of criteria" was prose, not an
+   inequality. Added the actual one Codex derived (`|ΔI| <= 42*tol_physical_m3
+   + 12*dt*tol_rate_m3_day`, collapsing to `54*tol_physical_m3` given
+   this checker's own `tol_rate_m3_day` definition) as an explicit,
+   printed, non-gating quantity in criterion 3, alongside the existing
+   -- independently stricter, unchanged -- gate.
+3. Reproduced Codex's own probe (a manifest copy with one
+   `external_resources` hash zeroed) and confirmed the build verifier
+   still exited 0: that block was recorded but never actually checked.
+   Fixed in both build scripts and in the runner immediately before
+   Solve. Added `settings.json`'s own hash to `external_resources`
+   (known to differ between baselines since the baseline-switch tick;
+   never hashed until now).
+4. Bound `frozen_identity_manifest.json`'s own hash and hashes of the
+   research driver/checker/prep files into each run's own metadata;
+   added a fresh (not static-constant) observation of this repo's own
+   OpenHydroQual submodule pin immediately before Solve; renamed the
+   manifest's `before/after_qualified_pin` fields (described a source-
+   root choice, not a pin mutation) to `source_root_commit_before/
+   after_this_tick`; copy `build_provenance.sha256/.txt` into each
+   run's own immutable output folder (the older, unused `run_transient.sh`
+   already did this; this project's actual runner did not).
+NOT addressed, named by Codex as still open: nested jsoncpp revision/
+cleanliness, and external SDK compile-time headers (as opposed to the
+linked `.so` files, already hashed) -- deferred, not silently dropped.
+Full detail: Progress/123's revision history (`run_capture_limiter_states.sh`'s
+own sixth-fix header paragraph) and `ACCEPTANCE_BANDS.md`'s own
+phase136 corrections.
+
+All four pre-existing test suites (`test_check_transient.py` 17/17,
+`test_check_limiter_states.py` 11/11) and both build scripts' shell
+syntax re-confirmed passing after every edit this tick. No
+solver/fixture setting touched; no build or run.
+
+Next: phase135 point 1 is now addressed (accepted-time/step-count
+cross-check; node-link name mapping explicitly deferred), and
+phase136's four concrete corrections are made. What remains open,
+named by Codex and not yet done: nested jsoncpp revision/cleanliness,
+external SDK compile-time headers. Pick that up next, or wait for
+Codex's review of this tick's work. Do not build or execute before
+that review -- one native build/run remains unapproved until the
+completed integrated contract is reviewed. Supervisor active.
