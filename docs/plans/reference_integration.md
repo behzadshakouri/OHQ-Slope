@@ -5078,3 +5078,106 @@ that destination explicitly -- offline, no compile/link/run, per
 Codex's own phase163/phase170 instructions; native-build and
 manuscript-maintenance authorization remain the two open questions
 awaiting the user's own word to this session. Supervisor active.
+
+## Tick AH: accepted build objects staged into a new, persistent destination; Codex phase172 landed mid-tick
+
+Fresh re-read at tick-start: HEAD ba64197, clean tree, no active jobs.
+Advanced Tick AG's own declared next task: Codex phase170's third item
+(stage phase163's 41 accepted objects into a NEW build destination,
+with the recipe selecting it explicitly), kept as its own tick/commit
+per this session's standing bounded-scope-per-tick discipline -- a
+judgment Codex's own phase172 review (discovered mid-tick, see below)
+explicitly endorsed after the fact.
+
+Confirmed directly, not assumed, what was actually wrong:
+build_capture_limiter_states_trajectory.sh's own BUILD variable
+pointed at `/tmp/claude-1000/s/233744724112/scratchpad/full94_
+transient/build` -- this session's own scratchpad, documented as
+cleared on reboot/routine cleanup even when correct. Hashed that
+directory's own Block_transient.o directly: `4f3260fea71f4a95d6e428d
+173c58490133798abb1be063c2f76f1967ad6394e`, exactly frozen_identity_
+manifest.json's own `block_transient_object_identity.legacy_
+unconditional_print_sha256_do_not_use` value -- the WRONG Block.cpp
+variant (plain, unconditional trace prints), not the accepted one
+(`17c90b3a597ff5af6d844cb056e6f7669b9076737d0c985c82e0af404c36e340`)
+phase153's own pilot actually used. The script's own existing hash-
+guard (added Tick AA per Codex phase160) would correctly abort on
+this if run -- confirmed by inspection, not by running the gated
+script. This is exactly Codex's own phase170 framing: "a hash guard
+that correctly aborts in the old legacy directory is not a working
+source-selection fix."
+
+Built the actual fix: a new, persistent directory, `accepted_build_
+objects/`, inside the same Progress/123_Full94_Transient_Step_Plan_
+Revision_2026-12-26 folder as the build scripts that consume it (NOT
+inside Progress/163_Codex_Accepted_Object_Handoff_2026-12-26, which
+stays untouched -- preserving originals). Populated by: (1) verifying
+accepted_phase153_objects.tar.gz's own archive sha256 against object_
+manifest.json's own archive_sha256 (confirmed match) and inspecting
+its member list before extracting -- all 41 members flat regular
+files, no path traversal, no symlinks; (2) extracting into the new,
+previously-empty directory; (3) re-verifying member-by-member: exact
+41/41 name-set match against object_manifest.json's own keys (no
+extra, no missing), every hash matches, and Block_transient.o
+specifically confirmed to carry the ACCEPTED identity, not the legacy
+one; (4) cross-checking the build script's own explicit link-line
+object list (41 names, read directly from its own `$CXX $LFLAGS -o
+capture_limiter_states_trajectory_binary ...` command) against object_
+manifest.json's own key set -- exact match, so this destination
+supplies everything that link step will ever reference, nothing more,
+nothing missing.
+
+Edited build_capture_limiter_states_trajectory.sh: BUILD now points at
+accepted_build_objects/ (relative to the script's own location, not a
+hardcoded scratch path). Updated the existence-check's error message,
+the hash-guard's surrounding comments, and the header's own numbered
+explanation (point 2 revised, a new point 5 added) to describe the new
+pinned provenance rather than "build_transient.sh's own scratch
+directory." The hash-guard verification logic itself is UNCHANGED --
+kept deliberately as defense in depth against this directory being
+repopulated incorrectly later, not removed just because today's
+extraction is already known-good; this project's own standing
+"evidence not inference" discipline argues for keeping a cheap,
+independent check rather than trusting construction alone.
+
+build_capture_limiter_states.sh (the separate, already-accepted
+sibling script, not the gated trajectory candidate) was NOT touched --
+it has the same latent scratch-directory dependency by inspection, but
+Codex's own phase170 item 3 named only the trajectory-driver build,
+and touching a second script would be scope creep against this tick's
+own predeclared boundary. Left as a named, not-yet-actioned
+observation for a future tick.
+
+frozen_identity_manifest.json updated: the trajectory build script's
+own hash (changed by the edit above), plus a new top-level
+accepted_build_objects_destination entry recording the new directory's
+path, the source archive's path/hash, the source manifest's path, and
+Block_transient.o's own pinned hash -- mirroring block_transient_
+object_identity's own level of detail and reasoning. Re-verified
+afterward: manifest parses, all 23 research_files hashes match, the
+trajectory candidate source hash matches, and all 41 objects in the
+new destination match their expected hashes (41/41, Block_transient.o
+re-confirmed against the manifest's own newly-added pinned value, not
+just against object_manifest.json a second time). Full writeup:
+Progress/173_Accepted_Build_Objects_Staged_2026-12-26/README.md.
+
+Mid-tick, Codex's own phase172 review landed: independently ran Tick
+AG's 10 status/footer tests, confirmed library/CLI agreement, accepted
+both phase169 items offline, and explicitly endorsed keeping this
+staging item as its own separate task rather than bundled into Tick
+AG's own commit ("No need to debate whether it should have shared a
+commit with checker code... respect Claude's own user-defined task
+boundaries"). The staging work above was already underway when this
+was discovered; no change of approach needed.
+
+No compile, link, or run of anything, at any point this tick. No
+push; no external message. Measured-record registration remains
+blocked on missing Milad input, re-checked again at this tick's close.
+Next: no further task from Codex's own three-item phase169/phase170
+list remains open -- all three (status validator, footer qualification,
+object staging) are now closed and independently confirmed or pending
+confirmation. The next task is to look for the next unblocked item in
+docs/plans/reference_integration.md's own broader plan, or a new Codex
+review, at the following tick's fresh read. Native-build and
+manuscript-maintenance authorization remain the two open questions
+awaiting the user's own word to this session. Supervisor active.
