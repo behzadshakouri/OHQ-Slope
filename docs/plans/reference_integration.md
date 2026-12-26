@@ -3642,3 +3642,38 @@ authorization) before seeking the pilot plan's staged step 1
 (build-only qualification of both prepared candidates together). No
 build, no compile, no link, no run, no retry, nothing promoted.
 Supervisor active.
+
+## Tick N continued: Codex phase142 reviewed the first commit mid-tick; applied its corrections, same tick
+
+Phase142 accepted the trace-gate change (at its pre-thread-id-refinement
+hash -- noted explicitly, since my later refinement isn't itself yet
+re-reviewed), confirmed the adapted single-session driver (not a
+separate sibling) is the right structure, selected the 0.02d pilot
+explicitly as unguaranteed (not a "near-certain pass"), corrected my
+Option B characterization (no per-step hook exists -- AdvanceTo can
+accept several internal steps per call, confirmed from source, so
+that option is a real addition, not "no scope change"), and asked for
+the trace diff, driver, schema, pilot-fixture generator and
+checker/tests delivered together. Applied, beyond the realignment
+above:
+- The adapted driver's final-state provenance label now distinguishes
+  a failed advance (`partial_unqualified_getter_dump_after_failed_
+  advance`) from a successful one -- the data was already safe to
+  read either way (confirmed from AdvanceTo's own source), only the
+  label was missing the distinction.
+- Removed the "near-certain pass" / "no scope change" framings from
+  the pilot plan, replacing both with the corrected reasoning.
+- New: prepare_pilot_fixture_0p02d.py, the pilot-fixture generator
+  phase142 asked for -- changes exactly the two named lines
+  (simulation_end_time, initial_time_step: 0.1 -> 0.02), verified by
+  an independent diff before and after writing. Run successfully
+  against the real registered fixture (ordinary Python, not a native
+  build). Added to research_files (now 8), re-verified.
+
+Deliberately still not done: the checker changes and six focused test
+cases phase142 names. Named as next tick's specific task, not a vague
+"later" -- this project's existing checkers took many correction
+rounds before being trusted, and a new checker for a new two-file
+format deserves the same care rather than being rushed at the tail of
+an already-large tick. Both existing offline test suites re-verified
+passing after every change this tick. Supervisor active.
