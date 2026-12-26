@@ -3430,3 +3430,50 @@ work, or continue with the cleanup-pass item next. Do not build or
 execute before that review -- one native build/run remains unapproved
 until the completed integrated contract is reviewed. Supervisor
 active.
+
+## Cleanup-pass item closed, 26 December 2026 (new tick)
+
+`TRANSITIVE_IDENTITY_MANIFEST.md`'s own last-named open item (a
+cleanup pass over which Progress/79-90/123 scratch artifacts are
+retained vs. disposable) is closed. The honest answer, reached by
+checking rather than assuming: nothing is actually disposable in the
+sense of deletion-worthy -- every file under Progress/79-90 is source
+code, a run log, data, or a README (confirmed via `file` against every
+executable-bit file: all report as text, no compiled ELF binaries
+were left behind), and this project's own "preserve originals"/
+"preserve failed artifacts" rules cover all of it. The real content of
+this task was classifying load-bearing against historical-only, with
+evidence, and fixing what that classification turned up.
+
+Load-bearing (grepped across every current script/manifest for an
+actual path reference): exactly two files, both in
+`Progress/89_Codex_Full94_Initial_Review_2026-12-25/
+registered_initial_fixture/` -- `full94_water.ohq` and
+`full94_water_components.json`, both read/hash-pinned by the current
+pipeline. Everything else in Progress/79-90 is historical-only:
+referenced in prose/comments for provenance, never read by a script
+at run time -- including `Block_lockfixed_n3g14v2.cpp`, which already
+lives as its own copy inside Progress/123 rather than being read live
+from Progress/86.
+
+One genuine gap found and fixed: `run_transient.sh` (Progress/123) is
+called "the older, unused" script by name in six current files, but
+its own header never said so -- read alone, it looked like a
+still-pending script awaiting authorization. Added a header note
+explaining the phase133 supersession, without renaming the file
+(avoiding a six-file comment update) -- matching this project's
+existing `*_262a66d_superseded_2026-12-26.*` convention of marking
+supersession in place. Nothing else matching that description (plainly
+superseded but not self-identifying as such) was found.
+
+All suites and shell syntax re-confirmed passing. No build or run; no
+solver/fixture setting touched.
+
+Next: `TRANSITIVE_IDENTITY_MANIFEST.md` now has no remaining
+open items of its own. Remaining open overall: measured-record
+registration, still blocked on missing input from Milad. Wait for
+Codex's review of this tick's work; otherwise there is no further
+offline task currently identified on this item without new input.
+Do not build or execute before that review -- one native build/run
+remains unapproved until the completed integrated contract is
+reviewed. Supervisor active.
