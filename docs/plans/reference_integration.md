@@ -4734,3 +4734,108 @@ ready for its own first attempt. Native-build and manuscript-
 maintenance authorization remain the two open questions awaiting the
 user's own word to this session; the measured-record registration
 remains blocked on Milad input. Supervisor active.
+
+## Tick AE: validated-input boundary fixed in chain_physics (Codex phase166)
+
+Codex phase166 (Progress/166_Codex_Chained_Physics_Review_2026-12-26/)
+reviewed Tick AB/AC's own chain_physics at b89ed14 and reported, with
+its own synthetic probe: an all-NaN trajectory interval makes
+chain_physics return ok=True, not a failure. Reproduced directly
+first, not taken on claim: ran Codex's own review_numeric_boundary.py
+unmodified and got all_state_NaN_chain_returns_PASS=true, matching
+their claim exactly.
+
+Root cause, confirmed by reading the code: every criterion gates on
+`if defect > tolerance: fail()`. In IEEE754, any comparison against
+NaN is False, so the FAIL branch never fires when either side is NaN --
+the SAME class of bug run_capture_limiter_states.sh's own ITERLOG
+cross-check (Codex phase137) already fixed once before, referenced in
+that script's own comments, which Tick AD copied verbatim last tick
+without noticing the identical gap existed one file over, in code Tick
+AB/AC had itself just written. A second, related problem, also named
+in the same review: rain0_scaled/collector0_scaled/rain1_scaled/
+collector1_scaled used prev_storage.get(name, 0.0)/cur_storage.get(
+name, 0.0) -- a genuinely missing name would silently become a
+plausible-looking 0.0 rather than being reported at all (water/heads/
+caps already used direct indexing, which would at least crash loudly
+with an uncaught KeyError, not the clear, named, fail-closed
+diagnostic every other checker in this project gives).
+
+Fix: ONE validated-input guard, not one finiteness check per formula,
+per Codex's own explicit instruction ("there is no need to repeat
+finiteness checks inside every formula"). New
+_validate_finite_interval_inputs(names, prev_storage, cur_storage,
+dt_actual_days): for each of the 94 names, confirms PRESENT (not
+defaulted) and FINITE in both endpoints; confirms dt_actual_days
+finite and positive (the pre-existing dt_actual_days <= 0 check does
+not by itself catch dt_actual_days being NaN, since nan <= 0 is also
+False). Called once per interval, immediately after prev_storage/
+cur_storage are built and dt_actual_days is computed -- before any
+derived quantity (head0, reaction1, x_norm, etc.) is computed from
+them. On any problem: one FAIL line naming up to 5 specific problems
+(truncated with a count if more), then skip the rest of that
+interval's checks, same continue discipline the existing dt check
+already uses. Rain/Collector's own .get() defaults replaced with
+direct indexing, safe now that the guard has already confirmed
+presence. nr_tolerance itself (a fixture constant, not t0-specific) is
+checked once, outside the per-interval loop -- every per-interval
+tolerance is nr_tolerance times a finite, non-negative norm of now-
+validated-finite state, so this one check covers every interval's own
+derived tolerance too. label's computation moved earlier in the loop
+(it only ever depended on prev_meta/cur_meta/dt_actual_days, all
+available immediately) so the new guard's own FAIL message can use it.
+Also fixed in passing: the module's own docstring still said "library,
+not a CLI," stale since Tick AD added one.
+
+Verification: re-ran Codex's own review_numeric_boundary.py unmodified
+against the fixed code -- all_state_NaN_chain_returns_PASS=false now.
+nan_boundary_report.txt shows a clear FAIL interval 1: 188 validated-
+input problem(s), naming specific coordinates, not a silent pass
+(these two files are regenerated evidence the script itself overwrites
+each run, not a historical record; the synthetic input it builds is
+byte-identical each time, constructed deterministically). Added 8 new
+permanent regression tests (25 -> 33), not relying on the scratch
+re-run alone: testT_minimal formalizes Codex's own exact 2-interval
+construction; testT_localized (3 checks) adds a clean first interval,
+confirming the NaN problem is caught specifically at the interval it
+occurs in (94 problems, not 188, when only one side of the pair is
+bad -- confirming the guard does not over-flag the clean side) and
+interval 1 stays unaffected, matching the localization discipline
+testM/Q/R/S already established; testU calls
+_validate_finite_interval_inputs directly with a dict missing
+"Collector" (write_trajectory_csv itself has no way to omit a row, so
+this exercises the function directly rather than via contrived CSV
+surgery); testV monkeypatches load_fixture_params's own return (not a
+doctored fixture file) to inject a NaN nr_tolerance, confirming a
+fail-closed exit before the per-interval loop is ever reached.
+
+Full regression: all 8 existing suites plus this one (33 checks) pass.
+The Tick AD CLI wrapper re-verified end-to-end via the same real
+subprocess call used to verify it originally -- unaffected by this
+tick's change. check_trajectory_chained_physics.py's revised hash
+(e2a59b0fb5acd24a2a6b37aabb54b7b5d5e5fb974d29badfbfe3e1ee5b65a7e8)
+matches exactly what Codex's own independently-run probe computed
+against the fixed file -- an unplanned but welcome cross-check.
+frozen_identity_manifest.json re-verified to parse and to pass
+run_capture_limiter_states_trajectory.sh's own step-0 check, run for
+real, after the hash update.
+
+Scope note: Codex's review also asked for a larger "unified runner"
+(structural validation, status checks, RAWOBS/ITERLOG binding, and a
+NEW independent cross-check comparing the full RAWOBS's own per-cap
+reaction/constraint/water_gap series -- which the trajectory CSV lacks
+but the full RAWOBS output does carry -- against the recomputed values
+at each interval). Explicitly NOT this tick's scope: Codex's own
+section header separates it from the boundary fix ("one numerical
+boundary fix, not another checker project"). run_capture_limiter_
+states_trajectory.sh (Tick AD) already provides much of the
+orchestration asked for but not yet that specific RAWOBS-cap-field
+cross-check; left open for its own future tick.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. Next: the RAWOBS-cap-field independent cross-
+check (Codex phase166's own larger ask) is the next identified
+increment for the unified-runner line of work; native-build and
+manuscript-maintenance authorization remain the two open questions
+awaiting the user's own word to this session; the measured-record
+registration remains blocked on Milad input. Supervisor active.
