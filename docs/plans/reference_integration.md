@@ -2692,3 +2692,42 @@ Full evidence: Dropbox `Progress/84_N3g14_Recursive_Lock_Candidate_2026-12-25/RE
 Next: hand to Codex for review. Promotion to the qualified pin is a
 separate, future decision, not assumed here. Full94 native runtime and
 general engine multi-thread safety remain open. Supervisor active.
+
+### N3g14 revised: two Codex-flagged code defects fixed and regression-tested, 25 December 2026
+
+Codex's review (`Progress/85_Codex_Recursive_Lock_Candidate_Review_2026-12-25/`)
+fully reconfirmed the liveness/numerical result (9/9 checks passed, exact
+match) and flagged two real code defects: (1) the manual
+`omp_set_nest_lock`/`omp_unset_nest_lock` pair isn't exception-safe (unlike
+`#pragma omp critical`, which GCC unwinds correctly) -- a `GetVal` throw
+inside the averaging loop would leak the lock forever; (2) the trace
+timestamp helper `_n3g14_now_us` was wrongly nested inside the lock's
+`#ifndef NO_OPENMP` guard but called unconditionally -- a compile defect
+under a hypothetical `NO_OPENMP` build.
+
+Both fixed and *regression-tested*, not just reasoned about: reconstructed
+the original pattern in isolation and confirmed `-DNO_OPENMP` compilation
+fails exactly as predicted (`'_n3g14_now_us' was not declared in this
+scope`), then confirmed the fix compiles clean. For the exception-safety
+fix, built a dedicated two-thread test using `omp_test_nest_lock`'s
+returned nesting count as a direct state-level probe (a single thread
+can't show this -- nest locks are recursive to the same thread regardless
+of release) -- confirmed the original pattern leaves a stale, unreleased
+count (3, with 1 leaked from the throwing thread) while the new RAII guard
+(`N3G14_NestLockGuard`) returns a clean count (2, fully released) after an
+identical thrown exception. Noted an honest methodological limit: raw
+`std::thread`s outside an actual OpenMP team aren't blocked by the leak the
+way a genuine worker thread might be, so the demonstration proves the
+state-level leak directly but doesn't claim to show a hang for real OpenMP
+worker threads.
+
+Rebuilt the full binary with both fixes and reran the complete
+liveness+numerical protocol: identical results to the original N3g14 run
+(266/266/266/266 balanced trace, 184 non-nested + 82 nested, same
+numerical agreement to full precision, normalized trace byte-identical to
+the original) -- confirming the fixes change nothing observable on the
+non-throwing path. Full evidence: Dropbox
+`Progress/86_N3g14_Revised_ExceptionSafe_2026-12-25/README.md`.
+
+Next: hand to Codex for review of this revision. Promotion remains a
+separate, future, explicitly authorized decision. Supervisor active.
