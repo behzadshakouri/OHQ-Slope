@@ -4524,3 +4524,93 @@ cap-feasibility checks across intervals) remains open, deliberately
 scoped out this tick. Native-build and manuscript-maintenance
 authorization remain the two open questions awaiting the user's own
 word to this session. Supervisor active.
+
+## Tick AC: chained cap-feasibility and ledger-accounting criteria across trajectory intervals
+
+Re-examined Tick AB's own "scoped out" deferral of ledger-accounting/
+cap-feasibility chaining, by reading each remaining criterion directly
+rather than re-trusting the earlier estimate. All five turned out
+chainable with no new formula beyond Tick AB's own reaction1/
+recomputed_cap_reaction:
+  - criterion 2's FEASIBILITY half (reaction/water_gap/constraint sign
+    checks, both ends of each interval) -- NOT its defect-vs-observed
+    half, which has nothing to compare against: the trajectory CSV has
+    no observed reaction/water_gap/constraint field for any interval,
+    only storage.
+  - criterion 3 (grand-total physical conservation: 40 water + Rain +
+    Collector; caps hold no volume of their own).
+  - criterion 4 (Rain ledger decrement vs. the prescribed rate --
+    rain_rate_total is a plain fixture constant, not t0-specific).
+  - criterion 7 (Collector ledger residual vs.
+    dt*sum(reaction+constraint), fed entirely from the independently
+    recomputed values, never an observed field).
+  - criterion 9 (outflow-limiter endpoint-negativity diagnostic --
+    despite its name, this one DOES gate `ok` in check_transient.py;
+    only the stronger claim "limiter-inactive" is non-gating, not the
+    check itself).
+
+Criterion 10 (independent Water<->Head pressure mapping) is EXCLUDED,
+not deferred: under full trajectory chaining, water's own head0/head1
+are ALWAYS derived via derive_water_head (the trajectory format never
+captures a separate Obs_{w}_pressure_head series, for ANY interval --
+unlike the single-target driver, where only the "initial" half is
+derived and "final" is a real independent observation). Comparing a
+derived value against the SAME formula applied again is tautological --
+identically zero on every interval, no information -- the same
+reasoning check_transient.py's own code already applies to skip
+criterion 10's "initial" half under using_derived_initial_view; here
+both halves are always in that situation, so the whole criterion is
+excluded. Criterion 5 (spatial-adjacency diagnostic) was not added
+either: already non-gating in check_transient.py itself, explicitly
+superseded by criterion 6 (flux balance, already chained Tick AB) per
+Codex's own phase127 finding.
+
+Extended check_trajectory_chained_physics.py (not rewritten -- Tick
+AB's retention-law/flux-balance logic is untouched) with the five new
+criteria, plus two new restated formulas: recomputed_cap_water_gap
+(water_scale_c*(cap_coordinate-linked_water_Storage), matching
+check_transient.py's own line ~1107) and recomputed_cap_constraint
+(min(reaction, water_gap/constraint_time), matching line ~1112).
+
+test_check_trajectory_chained_physics.py extended from 10 to 25 checks.
+testP extends the Tick AB "at rest" equivalence case: confirms the four
+new non-ledger criteria pass cleanly, and that the Rain-ledger-
+decrement defect equals EXACTLY rain_rate_total*dt_actual_days =
+7.02*0.02 = 0.1404 m^3 -- verified algebraically (observed decrement is
+exactly 0 by construction, so the defect reduces to the expected value
+alone), not read off a prior run; asserts the exact set of FAIL lines
+fires (two, both already-documented from prior ticks) and no others,
+same discipline as test_slice_rawobs_window.py's own testH. testQ:
+Cap0's storage dropped to 0.5 (reaction=-0.05, clearly negative) is
+caught as a cap-feasibility failure, localized to that interval, with
+the expected ripple into flux-balance and Collector residual (both
+genuinely use reaction1) left unsuppressed, not papered over. testR:
+Collector's own storage perturbed by +2000 breaks both the grand-total
+and Collector-residual checks specifically, localized correctly. testS:
+one water node's storage pushed to -0.01 is caught by the limiter
+diagnostic, naming the exact node, localized correctly. All three
+negative controls also confirm interval 1's own numbers stay
+byte-identical and unaffected by interval 2's own problem.
+
+Full regression: all 8 suites pass (7 pre-existing, unaffected, plus
+this one, now 25 checks instead of 10). Re-hashed both files in
+frozen_identity_manifest.json (revisions, not new entries -- still 20
+research_files keys).
+
+With this tick, the chaining module covers criteria 1, 2 (feasibility
+half), 3, 4, 6, 7, 9 -- everything check_transient.py checks except
+criterion 5 (demoted/non-gating upstream), criterion 8 (fixture-
+specific, excluded Tick AB), criterion 10 (tautological under full
+chaining, excluded this tick), and criterion 2's defect-vs-observed
+half (nothing to compare against in this format). No further increment
+is currently identified as open for this specific task.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. Full writeup:
+Progress/164_Chained_Ledger_And_Cap_Feasibility_2026-12-26/README.md.
+Next: with chaining believed complete to the extent the trajectory CSV
+format supports, remaining open items are the pre-existing ones --
+native-build and manuscript-maintenance authorization (awaiting the
+user's own word to this session), the measured-record registration
+(blocked on Milad input), and the full run-script companion for the
+trajectory driver (deferred to its own future tick). Supervisor active.
