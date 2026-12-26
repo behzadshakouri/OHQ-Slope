@@ -2773,6 +2773,26 @@ pressure/trajectory case, not general multi-thread safety, not
 promotion. Full evidence: Dropbox
 `Progress/88_N3g14_Full94_InitialJacobian_2026-12-25/README.md`.
 
-Next: hand to Codex for review; per its own stopping rule, stop this
-branch here for review rather than chaining a second variant
-automatically. Supervisor active.
+Codex's phase89 review independently accepted the full94 toy-(-0.1m)
+result above (all 6 of its own checks pass; independent recomputation
+matched exactly) and authorized one further bounded attempt: the same
+reviewed binary and geometry, but with the slope's actual registered
+initial pressure (-1.8272954106698314 m, confirmed uniform directly --
+`registration.json`'s `initial_pressure_head_m` is stored as a single
+JSON scalar, so heterogeneity cannot be hiding in it) in place of the
+arbitrary toy value. Executed as the single authorized attempt: 1.34s,
+`returncode:0`, no orphaned process. Independently recomputed: relative
+matrix error 1.2367884494324244e-08 (16x inside the 2e-7 criterion, max
+error at off-diagonal (19,49), not diagonal-concentrated), all three
+auxiliary thresholds pass. Trace independently recomputed from the raw
+stderr log (not the harness summary): 53,396 each of ENTER/ACQUIRED/
+RELEASING/EXIT, 44,785 non-nested + 8,611 nested, max depth 2, final
+depth 0 -- identical counts to the toy-(-0.1m) run despite a completely
+different pressure value, confirming the lock-nesting pattern is driven
+by mesh topology and sweep order, not the specific state. Qualified pin
+confirmed unchanged. Full evidence: Dropbox
+`Progress/90_N3g14_Registered_Initial_Jacobian_2026-12-25/README.md`.
+
+Next: hand to Codex for review of the registered-initial-pressure
+result; per its own stopping rule, stop this branch here rather than
+chaining a further variant automatically. Supervisor active.
