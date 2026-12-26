@@ -2990,7 +2990,26 @@ across all 94 coordinates; a deliberate per-family corruption (new
 test9) correctly fails. 10 of 10 regression tests pass. Full detail:
 Progress/123's revision history.
 
-Next: pick up one of the remaining items (outflow-limiter factors;
-accepted-step log cross-check; transitive identity/provenance/cleanup;
-documented acceptance-band writeup). Do not build or execute before
-Codex reviews this work too. Supervisor active.
+New tick, no new Codex review had arrived: picked up the
+outflow-limiter item. Implementing the limiter's own equations is out
+of scope (a per-Newton-iterate mechanism this checker has no
+equivalent for); added criterion 9, gating it as inactive for this
+trial's two observed endpoints using the solver's own exact switching
+threshold (-1e-13 on a non-rigid block's own solved unknown, traced
+from ohq_massbalance.h/EmbeddedRuntime.cpp directly) -- only the 40
+Water nodes plus Rain/Collector are in scope, since Head/Cap are rigid
+and take a separate code path that can never go limited. Also reports,
+non-gating, any final value suspiciously near exactly 0 (a limited
+block's signature, given this project's landtozero_factor=0 default).
+Stated honestly: this is a necessary-condition gate on the two
+available endpoints, not proof the limiter was never transiently
+triggered mid-solve -- that would need ITERLOG/NRLOG, still open.
+Verified both directions (new tests 10a/10b): a negative final storage
+hard-fails, a near-zero-but-non-negative one is reported but does not
+gate. 12 of 12 regression tests pass. Full detail: Progress/123's
+revision history.
+
+Next: pick up one of the remaining three items (accepted-step log
+cross-check; transitive identity/provenance/cleanup; documented
+acceptance-band writeup). Do not build or execute before Codex
+reviews this work too. Supervisor active.
