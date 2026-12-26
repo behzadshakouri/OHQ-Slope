@@ -2621,3 +2621,74 @@ Codex's four-point protocol, with the two-thread lock-order control
 specifically exercising the `_val_lock`/global-lock crossing found here (not
 only a same-lock same-thread case). Scoped as its own bounded task. Supervisor
 active.
+
+### Codex's phase83 review: two audit overclaims corrected, 25 December 2026
+
+Rainfall module accepted; fixed a folder-number typo (80->81 in its
+docstring) and strengthened the area-assumption framing (the 3/4.5 m^2
+footprints are explicit assumed rain-catching areas, not independently
+established infiltration boundaries). Lock audit: two real overclaims
+caught and corrected. (1) `GA.hpp`'s second critical section was
+characterized as "just logging" after reading only its first ~15 lines; its
+full ~50-line body also compares `best_actual_fitness`, updates `best_k` and
+calls `model_slots[...].reset()` -- real algorithm state and model-lifetime
+management, not cosmetic output. (2) `LM.hpp`'s critical section was claimed
+"compiled in, GUI-only" from the fact that `CLM<System>` is instantiated;
+the entire block (pragma included) is actually wrapped in a single
+`#ifdef Q_GUI_SUPPORT`, and the harness build's own Makefile DEFINES line
+does not define `Q_GUI_SUPPORT` -- it is not compiled into this binary at
+all. Neither correction reopens the N3g13 diagnosis or changes the bottom
+line (GA/LM/MCMC excluded because the water-Jacobian harness never executes
+any of their code paths, not because their critical sections are
+harmless) -- both are now stated for the verified reason rather than an
+overclaimed one. Full corrections: Dropbox
+`Progress/82_Lock_Interaction_Audit_2026-12-25/README.md` (marked
+correction section) and `Progress/83_Codex_Rainfall_And_Lock_Audit_Review_2026-12-25/README.md`.
+
+Next: proceed to implementing and testing the shared-recursive-lock
+candidate, as already scoped above. Supervisor active.
+
+### N3g14: shared-recursive-lock candidate -- liveness, numerical, two-thread control, 25 December 2026
+
+Implemented Codex's counter-candidate in a fresh scratch research copy
+(qualified pin confirmed unchanged throughout, `Block.cpp` the only file
+differing anywhere in the tree): `Block::GetAvgOverLinks`'s unnamed
+`#pragma omp critical` replaced by a single shared `omp_nest_lock_t`
+(the nested/recursive OpenMP API Codex specified), same scope as today (one
+lock program-wide), only its reentrancy changes. Complete, explicit
+build/link recipe saved (`build.sh`), closing the provenance gap phase79
+left open.
+
+**Liveness**: the same 3-node fixture that hung every time under N3g13 now
+completes in ~0.07s (vs. 60.0s timeout), reproduced identically twice
+(byte-identical trace once block pointers are normalized, byte-identical
+stdout). The exact previously-hanging sequence now shows a complete
+ENTER/ACQUIRED/RELEASING/EXIT cycle for the nested call. Quantified over
+1064 trace lines: 266 ENTER/ACQUIRED/RELEASING/EXIT each (perfectly
+balanced, zero orphans), 184 non-nested + 82 nested acquisitions (non-nested
+path confirmed preserved, not just the previously-hanging one), max lock
+depth 2, final depth 0.
+
+**Numerical check, kept separate from liveness**: harness self-reports
+`passed:true`, relative matrix error 3.756e-10. Independently recomputed
+from the raw matrix files rather than trusted -- first attempt gave a
+spurious ~9e-4 relative error, traced to forgetting the harness's own
+`+1/dt` diagonal convention for non-rigid unknowns (read from
+`a1_water_jacobian.cpp` directly); corrected, matches the self-report to
+full double precision, both runs.
+
+**Two-thread control**: explicitly a *synthetic forced cycle*, not an
+observed *engine runtime cycle* (every test used `OMP_NUM_THREADS=1`). A
+minimal standalone program using the same two lock *types* the audit found
+crossing (`omp_lock_t` for `_val_lock`, `omp_nest_lock_t` for the new
+averaging lock), two threads forced via explicit atomic flags into opposite
+acquisition order, confirms the audit's source-level finding is a real
+hazard for these lock types -- hangs at the full 15s bound as predicted,
+cleans up with no orphaned process. Explicitly not claimed as something the
+real engine has been observed to do.
+
+Full evidence: Dropbox `Progress/84_N3g14_Recursive_Lock_Candidate_2026-12-25/README.md`.
+
+Next: hand to Codex for review. Promotion to the qualified pin is a
+separate, future decision, not assumed here. Full94 native runtime and
+general engine multi-thread safety remain open. Supervisor active.
