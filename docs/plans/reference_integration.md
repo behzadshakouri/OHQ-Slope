@@ -3748,3 +3748,81 @@ user's own authorization) before seeking the pilot plan's staged step 1
 (build-only qualification of the trace-gated and adapted-driver
 candidates together) -- unchanged from last tick, this tick's work does
 not change what that step needs. Supervisor active.
+
+## Tick Q: Codex phase143 reviewed check_initstate_capture.py -- six real bugs found, five fixed, one deferred; driver hardened offline
+
+Codex's phase143 review (Progress/143_Codex_Capture_Checker_
+Review_2026-12-26/) ran seven synthetic adversarial probes against
+check_initstate_capture.py (Tick O's new checker) and found six real,
+reproduced bugs. Independently reproduced all six myself first, via
+Codex's own review_capture.py, before trusting the claim or attempting
+any fix.
+
+Fixed five: initial-Storage NaN silently passing (the running-max
+tracker's `defect > max` comparison is always False against NaN -- the
+exact bug class check_limiter_states.py's own phase133 history already
+warned about, now recurring in a new place despite that); final-Storage
+NaN never being examined at all; conflicting actual_initial_time_days
+metadata between the two files never being cross-checked against each
+other; a failed advance (advance_ok=0) being allowed to claim it still
+reached the full target; and a swapped initial-row order passing because
+the cross-file check was pure set membership, blind to two rows' values
+shifting together. All five independently re-verified two ways (Codex's
+own review script, and a direct CLI run against its seven synthetic CSV
+pairs, reading the full failure-message text, not just exit codes) and
+locked in as five new permanent regression tests (test9-test13; full
+19-test suite passes, no regressions).
+
+Left the sixth (final_head_plus100: a finite but numerically WRONG
+solved value) explicitly unfixed -- no formula can validate a solved
+final value the way the initial-state formulas validate a prescribed
+one; closing it needs the same run's own RAWOBS as ground truth, an
+explicitly-named, not-yet-built "bridge" (Codex's review points 3-4),
+deferred to a future tick as its own bounded task, documented in the
+module docstring and in Progress/144 rather than silently left as an
+apparent oversight.
+
+Also applied Codex's point 1 ("a concrete implementation path, already
+authorized offline") to capture_limiter_states_initstate.cpp -- still
+fully text-only, no build/compile/link/run of any kind: moved the
+initial-state file's open/write/flush/close to BEFORE AdvanceTo is
+called (it was previously AFTER, confirmed from source and flagged in
+Review_evidence.json as initial_file_open_occurs_after_AdvanceTo: true --
+meaning a hard kill/timeout DURING the advance, the realistic failure
+mode this driver exists to survive, would have lost the one snapshot
+that was otherwise available; the old comment claiming the snapshot
+"never lost even on a failed advance" was only true for the narrower
+graceful-failure case, and has been corrected); set
+std::setprecision(17) before both header lines, not just each CSV body
+(closing the precision gap the checker separately had to compensate for
+with a widened time tolerance -- tightened check_initstate_capture.py's
+TIME_REL_TOL from 1e-5 to 1e-9 to match, per Codex's explicit "correct
+producer precision instead of relaxing the timestamp contract"); added
+explicit flush/status checks on both writes; replaced three repeated
+manual EndStepping/delete finalizer blocks with one RAII
+SteppingSessionGuard (deliberately not wrapped in try/catch -- nothing
+in this file or the engine calls it makes is documented to throw a C++
+exception anywhere else in this project, so that would have been
+speculative, not a fix for an observed gap); replaced atof with a
+checked strtod+isfinite conversion for --target-time so a malformed
+argument is rejected rather than silently treated as t=0. Diff reviewed
+by hand; brace/paren counts verified balanced; every delete-system site
+confirmed preceded by an explicit guard.end() call.
+
+Re-hashed both changed files in frozen_identity_manifest.json
+(check_initstate_capture.py under research_files; the adapted driver
+under capture_limiter_states_initstate_candidate), both with notes
+explaining the change. Full response documented in Progress/144_
+Phase143_Response_Checker_Fixes_And_Driver_Hardening_2026-12-26/README.md.
+
+No newer Codex review beyond phase143, no new Milad input (measured-
+record registration remains blocked on that). Next: the RAWOBS bridge
+(Codex's review points 3-4: bind final94 Storage to Obs_<block>_Storage,
+bind Water pressure aliases to Head Storage via the 40-pair map, refactor
+check_transient.py's residual logic to accept a real captured initial94
+vector) is the next named, bounded task, plus its two bridge-dependent
+focused tests -- not started this tick. Build/compile/link/run of either
+candidate file remains gated on its own separate authorization; per
+phase143's explicit instruction, any future build should cover the
+trace-gated and adapted-driver candidates' combined recipe together, not
+one alone. Supervisor active.
