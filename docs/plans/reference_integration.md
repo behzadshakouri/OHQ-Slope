@@ -4161,4 +4161,56 @@ process's own note, however well-established the Codex-review
 collaboration pattern otherwise is. Surfaced to the user this tick for
 an explicit decision; not proceeding further on this axis without it.
 Measured-record registration remains blocked on missing Milad input,
-unrelated to any of the above. Supervisor active.
+unrelated to any of the above.
+
+## Tick X: prepared the scheduled-trajectory driver candidate, not run
+
+Re-checked at tick-start: no newer Codex review or Milad input beyond
+Tick W's close. Tick W's own open authorization question is still
+unanswered (the cron fired the same standing instruction again, not a
+reply to that specific question) -- not repeated uselessly, not treated
+as answered either. Looked for other unblocked work: Codex's own
+phase153 note's step 1 ("prepare one bounded trajectory driver") is
+offline text preparation, the same category of work this project has
+done autonomously every tick without per-instance authorization; step 3
+(the actual build/run) is the same gated axis Tick W already declined
+and is not touched here either.
+
+Wrote capture_limiter_states_trajectory.cpp, a minimal, diffed extension
+of the already-reviewed capture_limiter_states_initstate.cpp (itself
+unchanged): `--target-time <one value>` becomes `--target-times
+<strictly increasing list>`, calling AdvanceTo() once per entry into one
+combined --out file (one interval-marked block per target), EndStepping
+still exactly once via the same SteppingSessionGuard (verbatim
+identical, confirmed by diff). Stops at the first failed advance rather
+than compounding an already-failed state. Before writing, read System.cpp
+directly to confirm this is mechanically sound: FinalizeOutputs (RAWOBS)
+runs only inside EndStepping, but UpdateObservations/PopulateOutputs run
+once per accepted step inside AdvanceSolver's own loop regardless of how
+many separate AdvanceTo calls reach those steps -- so N sequential calls
+before one EndStepping add N samples per series, not one overwritten or
+lost between calls.
+
+Verified by hand, no compiler invoked (not even -fsyntax-only, which
+would be materially closer to compiling than this project's established
+non-building checks): brace/paren counts balanced (42/42, 222/222);
+every "unchanged from the initstate driver" claim confirmed by direct
+diff (only comments and one cosmetic print string differ in those
+sections); every early-return path traced for correct stepping_guard.end()
+/delete-system discipline; confirmed the design never calls AdvanceTo
+again after a failure. Hash-pinned as a new candidate key
+(capture_limiter_states_trajectory_candidate) in frozen_identity_
+manifest.json -- pure addition, 16 keys now (was 15), every existing
+key unchanged, manifest re-confirmed parseable. Re-ran all five existing
+test suites -- zero regression. No build directory, object file or
+binary exists anywhere for this candidate. Full writeup in Progress/
+155_Trajectory_Driver_Candidate_Prepared_2026-12-26/README.md.
+
+Checker-side consumption (Codex's own point 2) and a companion run
+script are explicitly deferred to a follow-on tick, matching how the
+single-target driver's own checker integration was built separately and
+later. Nothing built, compiled, linked, or run; no push; no external
+message. Next: awaiting the user's decision on Tick W's open
+authorization question -- unchanged, not re-asked this tick. Measured-
+record registration remains blocked on missing Milad input, unrelated
+to any of the above. Supervisor active.
