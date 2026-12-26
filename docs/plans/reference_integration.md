@@ -3134,11 +3134,33 @@ named ("94 coordinates is tiny... safe", "determinism alone
 transfers...") from capture_limiter_states.cpp's own header and marked
 it NOT ready to build. Full detail: Progress/123's revision history.
 
-Next: restructure capture_limiter_states.cpp into the sole forward-
-solve executable (own RAWOBS + limiter capture from one solve, run-
-identity/hash binding, one runner invoking both checkers) per phase133
--- this is now the lead item -- or pick up another remaining item
+New tick, no new Codex review had landed: picked up phase133's lead
+item, restructuring the capture driver into the sole forward-solve
+executable. Key finding: the fix is a workflow correction, not a C++
+change -- capture_limiter_states.cpp already called Solve() exactly
+once; the problem was the surrounding documentation/script implying a
+prior stock run was required first. Confirmed directly that Solve()
+itself (System.cpp:1220/1384) calls FinalizeOutputs(), which
+(System.cpp:1904-1922) writes RAWOBS via the OHQ_RAWOBS env var in
+exactly the format hydrology/column.py's parse_raw (reused by
+check_transient.py) already expects -- the same mechanism every other
+hydrology/*.py driver already uses against the stock binary. So this
+driver, run with OHQ_RAWOBS set, produces RAWOBS and the limiter
+capture together from one Solve() call with zero code changes. Wrote a
+new companion script, run_capture_limiter_states.sh, mirroring
+run_transient.sh's own conventions: never runs the stock binary (only
+reuses its compiled objects); sets OHQ_RAWOBS before the one call;
+computes sha256 of the fixture/binary/both outputs into one
+run_metadata.json and re-checks those hashes immediately before
+invoking check_transient.py and check_limiter_states.py from the same
+script, propagating the worse exit status. Updated
+capture_limiter_states.cpp's and build_capture_limiter_states.sh's own
+headers to match. Both Python test suites re-run as a sanity check
+(no .py logic touched): still 15/15 and 11/11 passing. Full detail:
+Progress/123's revision history.
+
+Next: this restructuring has not yet been reviewed by Codex -- wait
+for that review, or pick up another remaining item meanwhile
 (accepted-step log cross-check; transitive identity/provenance/
-cleanup; documented acceptance-band writeup) meanwhile, or respond to
-Codex's next review if it lands first. Do not build or execute before
-Codex reviews that work too. Supervisor active.
+cleanup; documented acceptance-band writeup). Do not build or execute
+before Codex reviews this work too. Supervisor active.
