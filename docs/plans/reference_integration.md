@@ -2423,3 +2423,32 @@ this time (stdout/stderr, timing, stack, binary identity). No equations,
 tolerances or synchronization are to be silently changed to force a
 pass. Kirchhoff is not to be treated as the default remaining path until
 this list is worked through. Supervisor active.
+
+### Items (1) and (2) above done, 25 December 2026
+
+Fixed both renderer defects in `hydrology/a1_mixed_full94_water.py`:
+`A1 Element Edge.flow` now reads `algebraic_flux/water_scale.s` (unit
+`1/day`), matching the already-qualified `a1_scaled_element.py`/
+`a1_wet_native.py` pattern; Head blocks now receive
+`p=nodal_material(variant)`, the same material dict as their Water
+partners, mirroring the already-qualified `a1_mixed_pair.py` pattern.
+Also fixed the identical Head-material omission in the sibling
+`hydrology/a1_mixed_full94_element.py` (not named by Codex; same bug,
+found by checking for the pattern elsewhere; currently dead code, zero
+callers/tests). New tests, `tests/test_a1_mixed_full94_water.py` (3
+tests), use a material deliberately different from both
+`a1_material.DEFAULT` and the Head type's own hardcoded schema defaults
+(the two are identical, which is why the bug produced plausible-looking
+numbers and went unnoticed) so the tests cannot pass by coincidence;
+verified meaningful via `git stash` (fail without the fix, pass with
+it). Full suite: 291 passed, 1 skipped, 0 failed. Committed `ade6bfa`.
+This is items (1)+(2) together: the fix plus the offline demonstration,
+since the new tests check exactly the rendered retention/material/unit
+identities Codex's item 2 asked for, with no native binary built or run.
+
+Next: item (3), a bounded `GetAvgOverLinks` locking-diagnosis experiment
+with proper evidence retention (stdout/stderr, timing, stack, binary
+identity) -- now unblocked by the renderer fixes, but not yet scoped;
+needs its own careful bounded-scope design before any native call,
+consistent with how every other native attempt in this thread has been
+scoped. Supervisor active.
