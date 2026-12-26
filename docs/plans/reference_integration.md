@@ -3922,3 +3922,59 @@ accept the real captured initial94 vector, plus its positive/negative
 first-interval-balance controls) is the next named, bounded task.
 Build/compile/link/run of either candidate file remains gated on its
 own separate authorization, combined recipe. Supervisor active.
+
+## Tick T: built the derived-initial-view construction (point 4, first half); Codex phase148 accepted Tick S
+
+New derive_initial_view.py reads the capture driver's own --out-
+initial-state CSV and returns the four quantities check_transient.py's
+criteria actually need from t0 (storage0/head_storage0/cap_storage0/
+rain0_physical/collector0_physical), by importing check_initstate_
+capture.py's own parser and fixture-identity loader, not reimplementing
+either. Every number is a value the engine itself reported via its own
+public getter, before any advance -- no formula is applied to a
+captured value anywhere in the module itself (formulas appear only in
+its own test file, to construct a case where the capture happens to
+equal the fixture's prescription, for verification). Validates every
+family's rows are present (names a gap rather than defaulting it),
+every value is finite, and the capture's own initial time matches the
+fixture's own simulation_start_time. Five tests against the real
+registered fixture: a complete correct capture (values spot-checked
+against the fixture's own formulas exactly); a missing block; a NaN
+value; a wrong initial time; a complete capture with plausible-but-
+wrong values (succeeds as a faithful report -- this module observes,
+it does not judge correctness). research_files now 12.
+
+Deliberately did not touch check_transient.py (hash re-verified
+unchanged) or wire this view into it. Flagged, rather than decided
+alone: water's own t0 pressure_head (needed by criterion1/10's initial
+half) is not captured by the current driver and should not be back-
+derived by inverting the retention law to feed check_transient.py's
+own consistency check between head0 and storage0 -- that would make
+the check a tautology (built to satisfy exactly the equation it is
+supposed to test) while looking like a genuine, independent check, a
+worse failure mode than an honest, visible gap. Two options named for
+the integration tick (skip that half visibly when using the derived
+view, since criterion8's own storage0-vs-fixture check already gives
+transitive confidence once this view is wired in; or capture water's
+own pressure_head directly in a future driver revision) -- left open
+for review rather than decided unilaterally inside this change. Full
+writeup in Progress/149_Phase146_Point4_DerivedInitialView_2026-12-26/
+README.md.
+
+Also found Codex's phase148 review (Progress/148_Codex_Qualification_
+Closure_2026-12-26/): independently reproduced all three Tick S fixes
+against the exact delivered hashes (829cab3) and accepted them offline
+-- baseline still passes, the failed-short-of-target and both-wrong-
+initial-times controls now correctly fail, a new nonzero-fixture-start
+positive control (closely matching this tick's own test1d) passes,
+and source inspection confirms both streams are checked after close.
+Re-authorizes the point-4 integration without further checklist.
+
+No newer Codex review or Milad input beyond phase148 as of this
+writing. Next: wire the derived view into check_transient.py's entry
+point once the water-pressure_head0 question above is resolved
+(reviewed, not decided alone), then run the structural checker,
+numeric bridge and residual checks together as the pilot workflow
+phase146/148 both name. Build/compile/link/run of either candidate
+file remains gated on its own separate authorization, combined
+recipe. Supervisor active.
