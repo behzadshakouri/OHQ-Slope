@@ -2973,6 +2973,24 @@ normalization equivalence; transitive identity/provenance/cleanup
 evidence. Cap/Collector/final-time work "now stays closed absent
 changes," as does phase128's soil core.
 
-Next: pick up one of the reconfirmed remaining-contract items above.
-Do not build or execute before Codex reviews that work too. Supervisor
-active.
+Same tick: picked up the "initial-state/Head94-mapping cross-check"
+item. Added criterion 8, checking the observed t0 Storage for all 94
+coordinates against what each block's own `initial_value_expression`
+predicts from the fixture's static parameters (water:
+bulk_volume*initial_water_content/water_scale; head/cap:
+initial_coordinate directly; ledger: initial_physical_water/
+water_scale, confirmed against the real fixture's own value, not the
+generator's unused default). Confirming head's Storage this way also
+confirms its pressure_head against the fixture, since that mapping is
+linear -- closing both the "initial-vector consistency" and "Head
+Storage->pressure mapping" items together. Discovered "A1 Scaled
+Ledger" blocks (Rain/Collector) were not parsed by the checker at all
+before this; added. Verified: the baseline shows exactly 0 defect
+across all 94 coordinates; a deliberate per-family corruption (new
+test9) correctly fails. 10 of 10 regression tests pass. Full detail:
+Progress/123's revision history.
+
+Next: pick up one of the remaining items (outflow-limiter factors;
+accepted-step log cross-check; transitive identity/provenance/cleanup;
+documented acceptance-band writeup). Do not build or execute before
+Codex reviews this work too. Supervisor active.
