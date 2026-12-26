@@ -3826,3 +3826,48 @@ candidate file remains gated on its own separate authorization; per
 phase143's explicit instruction, any future build should cover the
 trace-gated and adapted-driver candidates' combined recipe together, not
 one alone. Supervisor active.
+
+## Tick R: built the capture-to-RAWOBS bridge (phase143 point 3); mid-tick, found Codex phase145 already reviewing Tick Q
+
+Advanced the named next task: new check_capture_vs_rawobs.py binds every
+final94 block's capture Storage to that same run's own RAWOBS
+Obs_<block>_Storage final sample (two independent reads of the same
+engine state, both at full 17-digit precision, so disagreement is never
+textual noise), and separately binds each Water's RAWOBS pressure_head
+to its paired Head's capture Storage via water_to_head and
+check_transient.py's own already-reviewed criterion10 formula
+(head_scale*(Storage-head_origin), Head side now capture-sourced).
+Reuses load_fixture_params/parse_final_state_csv by import; neither
+frozen file touched. Four tests (real registered fixture, read-only,
+hash-verified; synthetic RAWOBS/capture built around its real 94-block
+identities, same approach Codex's own reviews use): a fully consistent
+case (Codex's own "one valid coupled capture/RAWOBS case"); a final-Storage
+mismatch directly reproducing final_head_plus100 (Codex's own named
+case) -- now finally caught, closing the one check_initstate_capture.py
+gap Tick Q left open; an alias-only mismatch isolating the Head-alias
+check from the direct binding check; a cross-file time mismatch.
+
+Self-caught two bugs in this new module before calling it done: (1) the
+170-series name set omitted three of four cap observation names
+(reaction/constraint/water_gap), caught immediately by the test
+suite's own assertion (134 derived, not 170) rather than a silent wrong
+answer; (2) both "worst-case" report trackers used a bare `>` floor
+comparison that never updates when every compared value is already
+exactly 0 -- the same tracking-gap class Tick Q fixed for NaN, recurring
+in new code the same tick it was named as a pattern to watch for; caught
+by reading the PASS case's full output ("worst=(None, None)"), not just
+its exit code. Both fixed and re-verified. research_files now 11.
+Full writeup in Progress/145_Phase143_Point3_Capture_RAWOBS_Bridge_2026-
+12-26/README.md. Point 4 (first-interval residuals via the real captured
+initial94 vector, refactoring check_transient.py's own entry point)
+remains explicitly deferred, unchanged.
+
+Mid-tick, found Codex's phase145 review (Progress/145_Codex_Offline_
+Hardening_Review_2026-12-26/) already reviewing Tick Q's commit
+(`4928aa5`): confirms the five bug fixes and driver hardening, and
+independently reaffirms this bridge's own required shape (matching what
+was already built above). Also names two small, separate, concrete gaps
+in Tick Q's OWN check_initstate_capture.py, with its own supplied
+synthetic controls -- both independently reproduced (not taken on
+trust) before this tick closes; see the next entry for the fix. Still
+nothing built, compiled, linked, or run. Supervisor active.
