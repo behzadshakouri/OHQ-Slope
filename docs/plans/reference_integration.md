@@ -2339,3 +2339,43 @@ run through a bounded gate-1 experiment before any real attempt; neither
 is authorized or scoped yet. Other open tasks unchanged: original
 measured-record registration remains genuinely blocked on missing raw
 logger files. Supervisor active.
+
+### N3g12i decoupled-probe variant tested and ruled out, 25 December 2026
+
+Following the Codex-reviewed consolidated work list (`Project/
+Status_review_after_Claude_2026-12-25.md`), ran the bounded minimal
+native control the prior tick's correction left open: at N3g12e's own
+3-node/1-triangle scale and 45s timeout, gave `conductivity_y` its own
+self-contained, single-hop `A1 Mixed Probe` field (`.s`/`.e` only, never
+routing back through Water's `pressure_head`) instead of today's
+`conductivity_y -> Se -> pressure_head -> aux_head.v` chain. Mass
+conservation preserved throughout -- `A1 Element Edge` stayed attached to
+the conserved-water soil nodes at every step; this test never considered
+moving it.
+
+**Result: still hangs (45s timeout), identical outward behaviour to
+N3g12e's reproductions #1/#3.** Tracing the dependency graph shows why:
+`Edge.algebraic_flux` needs `tri_mean_e.s`, which needs `tri_probe_e.v`
+(one `.v`, held while resolving), and `tri_probe_e`'s own formula reads
+`conductivity_y.s`/`.e` -- which, in this test, needed a *second* `.v`
+(`aux_conductivity.v`) nested inside the first's resolution, exactly as
+before, just renamed. The hang tracks the number of nested `.v`-type link
+reads inside evaluating one expression, not which two specific blocks
+carry them -- so relocating the auxiliary dependency onto a new probe
+field does not help. Full writeup, script and rendered component JSON:
+`Progress/73_A1_Decoupled_Probe_Gate1_Test_2026-12-25/README.md`.
+
+This rules out the specific "new probed fields on the existing Probe
+link" mechanism as a tested, failed candidate -- not merely unverified.
+No runtime stack was captured (same limitation throughout this thread),
+so this remains an empirical pattern, not a proven C++-level cause. No
+code, design doc, equation or engine source changed; nothing committed
+to the repo (diagnostic-only script, same category as N3g12e's).
+
+Next: no live candidate mechanism remains for a lighter fix. The
+Kirchhoff-transform fallback (heavier, full state-variable
+reformulation) is the only remaining untested direction, and it still
+needs its own bounded design before any attempt -- not scoped in this
+tick. Pausing full94's native FEM-mesh extension for this paper is the
+other live option. Supervisor active; other open tasks (parallel data
+work per the Codex review) are unaffected by this finding.

@@ -72,7 +72,7 @@ treatment in Schneid, Knabner & Radu (2004, *Numerische Mathematik*).
 | Lag conductivity via a past-value getter (read last iterate's head, a plain number, breaking the live expression link) | **Not available**: the design doc's own Source/API findings table already checked the expression grammar and found only `.s`/`.e`/`.v` suffixes exist; "a proposed `.p` getter for past head/water is not available in this grammar." Would require an engine change, which the design doc explicitly deferred ("new generic nonlinear-storage engine mapping... not needed for the first prototype"). |
 | Kirchhoff transform (standard technique in the Richards-equation literature for removing nonlinear-conductivity circularity by changing the state variable) | Textbook-standard (Berninger, Kornhuber & Sander and follow-ups), but a heavier, global reformulation of the state variable across the whole mixed scheme -- likely disproportionate to "a bounded prototype" as the design doc frames it. Recorded as a fallback if the auxiliary-node fix below does not work. |
 | Move conductivity to the auxiliary node; Edge reads auxiliary directly (this proposal) | **Withdrawn, 25 December 2026** -- reattaching the Edge there redirects real mass flow onto the auxiliary node's rigid, inventory-excluded storage. See "Correction" below. |
-| Keep Edge attached to the soil node; give the soil node decoupled single-hop probed fields for both `head` and `conductivity_y` (sourced locally from the auxiliary node) | Not yet attempted. Preserves the correct mass-flow target. Whether it avoids the hang is unverified -- needs a new isolated gate-1 experiment. See "Correction" below. |
+| Keep Edge attached to the soil node; give the soil node decoupled single-hop probed fields for both `head` and `conductivity_y` (sourced locally from the auxiliary node) | **Tested and failed, 25 December 2026.** Preserves the correct mass-flow target, but still hangs at minimal scale. See "Second correction" below. |
 
 ## What this does *not* resolve, and what still needs checking before any attempt
 
@@ -172,6 +172,36 @@ pointed to now known not to be the right one to test.
 No code, design doc, or equation was changed to produce this correction;
 it is a research finding about this proposal document, not an
 implementation.
+
+## Second correction, 25 December 2026: the decoupled-probe variant was tested and also fails
+
+The "what remains viable" paragraph above proposed exposing additional
+probed fields on `A1 Mixed Probe` so `conductivity_y` resolves in one hop
+to a purely local auxiliary-node expression, and flagged this as
+unverified. It has now been tested directly (N3g12i, bounded minimal
+native control, same 3-node/1-triangle scale and 45s timeout N3g12e
+used): `conductivity_y` was given its own self-contained probe field
+(`.s`/`.e` only, no routing through `pressure_head`), and the native
+probe **still hangs**. Full writeup: `Progress/
+73_A1_Decoupled_Probe_Gate1_Test_2026-12-25/README.md` in the research
+Dropbox.
+
+The reason, traced through the actual dependency graph: `Edge`'s
+`tri_mean_e.s` read needs `tri_probe_e.v` (one `.v`, held while
+resolving), and `tri_probe_e`'s own formula reads `conductivity_y.s/.e`,
+which in this test needed a *second*, nested `.v` -- just to a
+differently-named, self-contained field instead of `aux_head`. Relocating
+*which* field carries the auxiliary dependency does not reduce how many
+`.v`-type link reads must resolve while another is still in progress.
+The whole "new probed fields on the existing Probe link" family is now a
+tested, failed candidate, not an open option -- renaming fields again
+without changing that nesting structure would not be expected to behave
+differently, though this was not exhaustively tried for every possible
+field layout. The Kirchhoff-transform fallback (heavier, full
+state-variable reformulation) is the only remaining untested direction,
+or full94's native FEM-mesh extension can be paused for this paper. No
+code, design doc, equation or engine source was changed; the test script
+is preserved as research evidence only, not committed to the repo.
 
 ## Sources consulted
 
