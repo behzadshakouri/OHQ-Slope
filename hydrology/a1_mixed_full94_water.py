@@ -38,7 +38,7 @@ def render(folder,source,nodal,variant,pressure,*,dt=.1,relative_step=1e-8):
         node=copy.deepcopy(water_base);node.update({k:v for k,v in edge_template[f'A1 Element Node {i}'].items() if k.startswith('tri_mean_')})
         templates[f'A1 Mixed Water {i}']=node
     for e in range(len(g['elements'])):
-        edge=copy.deepcopy(edge_template[f'A1 Element Edge {e}']);edge['flow']=dict(type='expression',expression='algebraic_flux',unit='m^3/day',applylimit='true')
+        edge=copy.deepcopy(edge_template[f'A1 Element Edge {e}']);edge['flow']=dict(type='expression',expression='algebraic_flux/water_scale.s',unit='1/day',applylimit='true')
         templates[f'A1 Element Edge {e}']=edge
     templates['A1 Mixed Head']=mixed['A1 Mixed Head'];templates['A1 Mixed Probe']=mixed['A1 Mixed Probe']
     templates.update(scaled)
@@ -65,7 +65,7 @@ def render(folder,source,nodal,variant,pressure,*,dt=.1,relative_step=1e-8):
                       f'create link;type=A1 Scaled Reaction Transfer,name=Reaction{i},from=Water{i},to=Cap{i}',
                       f'create link;type=A1 Scaled Reaction Closure,name=Closure{i},from=Cap{i},to=Collector'])
     for i in range(n):
-        values=dict(area=g['lumped_volume_m3'][i],depth=1,initial_coordinate=HEAD_ORIGIN+pressure/HEAD_SCALE,head_origin=HEAD_ORIGIN,head_scale=HEAD_SCALE,water_scale=MU,retention_time=RETENTION_TIME)
+        values=dict(p,area=g['lumped_volume_m3'][i],depth=1,initial_coordinate=HEAD_ORIGIN+pressure/HEAD_SCALE,head_origin=HEAD_ORIGIN,head_scale=HEAD_SCALE,water_scale=MU,retention_time=RETENTION_TIME)
         lines.append(f'create block;type=A1 Mixed Head,name=Head{i},'+','.join(f'{k}={v:.17g}' for k,v in values.items()))
     for i in range(n):lines.append(f'create link;type=A1 Mixed Probe,name=HeadProbe{i},from=Water{i},to=Head{i}')
     settings=dict(simulation_start_time=0,simulation_end_time=dt,initial_time_step=dt,nr_tolerance=1e-12,n_threads=1,make_timeseries_uniform='No',record_results='No',write_solution_details='No',water_jacobian_assembly='Full',update_jacobian_every_iteration='Yes',water_jacobian_relative_step=relative_step,maximum_time_allowed=120)
