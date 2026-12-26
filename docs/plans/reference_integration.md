@@ -4140,7 +4140,14 @@ Tick V's own wording verbatim) -- retention-law residual 5.55112e-17
 m^3, grand-total defect 3.55271e-15 m^3, per-link balance residual
 5.46438e-17 m^3, all at machine precision. Independently inspected
 result.json/native_run.log/derived_residual.log directly rather than
-taking the summary on faith; the numbers check out.
+taking the summary on faith; the numbers check out. Codex also committed
+directly to this repo for the first time in the project's history
+(28d198a "Record verified full94 native pilot and next numerical scope",
+docs/verification/full94_native_pilot_2026-12-26.md, under the same
+shared local git identity this session's own commits use) -- it
+explicitly confirms this tick's own 3ecff21 recipe was not what its
+build used. Not pushed (neither that commit nor this session's own),
+consistent with the standing push gate regardless of who commits.
 
 Codex's own note additionally instructs this session to proceed with a
 further bounded native build/run (a scheduled 0.02-0.10d trajectory,
