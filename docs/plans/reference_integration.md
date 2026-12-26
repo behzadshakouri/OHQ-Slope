@@ -5286,4 +5286,97 @@ hash-guard pattern) -- explicitly deferred, not started, to keep this
 tick's own scope to exactly the gap found and verified above.
 Native-build and manuscript-maintenance authorization remain the two
 open questions awaiting the user's own word to this session.
+
+## Tick AJ: fixed the plain capture-limiter build/run pair, build script AND orchestrator together
+
+Fresh re-read at tick-start: HEAD `1478492`, clean tree, no active
+jobs, no new Milad input, no new Progress folder beyond 175. Picked up
+exactly the task Tick AI deferred: `build_capture_limiter_states.sh`
+and `run_capture_limiter_states.sh` both confirmed, by reading each in
+full (not re-inferred from Tick AI's earlier grep alone), to have the
+same stale scratch-`$BUILD` dependency and the same Tick-AA-era
+hash-guard pattern the trajectory pair had before Tick AH/AI's fixes.
+
+Deliberately fixed both files in the SAME tick this time, rather than
+the build script now and its orchestrator in a following tick -- the
+exact sequencing gap Tick AH left and Tick AI had to correct. Reading
+`run_capture_limiter_states.sh` in full (787 lines) also surfaced one
+structural fact worth recording: this script has a separate
+`OHQ_PREBUILT_BINARY` fast path (a Codex phase139 addition) that copies
+a pre-verified binary directly and never invokes either build script --
+confirmed unaffected by this bug and left untouched, not something that
+needed tracing the way the trajectory script's single build path did.
+
+`build_capture_limiter_states.sh` (mirrors Tick AH's own fix to its
+trajectory sibling): `BUILD` now points at `accepted_build_objects/`
+instead of the shared scratch directory; the existence-check error
+message and the Python heredoc's own hash-mismatch ABORT message were
+both updated to stop naming `build_transient.sh`'s legacy output as
+the likely cause (no longer the most probable explanation once this
+directory is a pinned, independently-verified copy) and instead point
+at re-extracting `accepted_phase153_objects.tar.gz`. The
+`block_transient_object_identity` hash-guard itself is kept unchanged,
+now explicitly noted as defense in depth rather than the sole
+safeguard.
+
+`run_capture_limiter_states.sh` (mirrors Tick AI's own fix to its
+trajectory sibling): `BUILD` now points at `accepted_build_objects/`;
+the `BUILD_TIMEOUT` comment corrected (was sized for two combined
+build steps, now one); step 1/5 drops the `build_transient.sh` call
+entirely and runs `build_capture_limiter_states.sh` directly rather
+than through the old `bash -c 'set -euo pipefail; bash "$1"; bash
+"$2"'` wrapper (unnecessary now that there is one script, and that
+script already has its own `set -euo pipefail`, confirmed by reading
+it); the stale `build_provenance.sha256`/`.txt`/`build_commands.log`
+copy is replaced with an explicit `$OUTDIR/stock_objects_provenance.txt`
+write stating the stock objects are reused from `accepted_build_
+objects/`, not compiled this run (Codex phase174's own pattern for the
+trajectory pair's identical gap, applied directly here rather than
+independently rediscovered, since it is already a confirmed-good
+pattern from Tick AI); `build_transient.sh` is removed from the
+`research_files` metadata tuple (7 -> 6 entries; no replacement entry
+needed, unlike the trajectory script's own fourth-checker gap, since
+this script has only ever had two checkers, `check_transient.py` and
+`check_limiter_states.py`, both already present). The header comment's
+stale claim that `build_transient.sh` "is still used, but only to
+produce the stock .o files... reused by the link step" is corrected
+with a forward pointer to Tick AH/AI's own reasoning for the
+trajectory pair.
+
+Verified: `bash -n` on both edited files, syntax OK; all 3 Python
+heredoc blocks inside `run_capture_limiter_states.sh` extracted and
+`py_compile`-checked independently, all OK; the edited `research_files`
+tuple re-run standalone against the real directory, confirming all 6
+entries resolve and `build_transient.sh` is absent;
+`frozen_identity_manifest.json` re-parsed and all 22 `research_files`
+entries re-hashed against disk after both file hashes were updated,
+all match; the `accepted_build_objects_destination` entry's own note
+extended with a Tick AJ addendum documenting both fixes; all 10
+existing test suites in the folder re-run individually, all pass (a
+confirmation, since no checker `.py` file was touched this tick). Full
+writeup: `Progress/176_Sibling_Build_Orchestrator_Path_Fixed_
+2026-12-26/README.md`.
+
+No compile, link, or run of anything, at any point this tick. No
+push; no external message. With this tick, all four scripts in this
+family (build/run x plain/trajectory) point at the same pinned,
+hash-verified `accepted_build_objects/` directory and are mutually
+consistent -- the asymmetry Tick AH's own close flagged as a future
+candidate is now closed. Next: the broader-plan check was repeated
+before starting this tick's own task and again at its close -- N2/N3's
+own remaining gates still require either an actual native run or
+missing GeoStudio inputs, FS/calibration/reporting-ML work remains
+deliberately sequenced after the native track per Codex's own
+phase153 text, and measured-record registration remains blocked on
+the same missing Milad input (re-checked again this tick). No further
+non-native-build-gated task has been identified in the broader plan
+beyond what this tick and Tick AH/AI have already closed; the next
+tick should re-check for new Milad input and otherwise look for any
+remaining documentation/consistency gap in this same script family
+(for example, whether `run_transient.sh` itself, the older unused
+stock runner mentioned throughout this family's own comments, has any
+analogous staleness worth checking) before treating the loop's
+non-gated work as exhausted for this phase. Native-build and
+manuscript-maintenance authorization remain the two open questions
+awaiting the user's own word to this session.
 Supervisor active.
