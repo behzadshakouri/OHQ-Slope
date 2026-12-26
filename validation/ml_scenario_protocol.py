@@ -1,10 +1,16 @@
 """Frozen scenario/parameter/train-calibration-test split protocol for the paper's ML/conformal contribution (priority 5); see docs/ml_conformal_protocol.md."""
 from dataclasses import dataclass
 from pathlib import Path
+import csv
+import hashlib
 import json
 import numpy as np
 
 FROZEN_MANIFEST_PATH = Path(__file__).resolve().parent / 'frozen_protocol_manifest.json'
+CANONICAL_DESIGN_PATH = Path(__file__).resolve().parent / 'canonical_scenario_design_v1.csv'
+
+PROTOCOL_VERSION = 'ohq-slope-ml-scenario-protocol-v1'
+GENERATOR = {'name': 'latin_hypercube_uniform_shuffle', 'version': 'v1'}
 
 SEED = 20261226
 
@@ -15,6 +21,12 @@ PARAMETER_RANGES = {
     'initial_head_m':   (-1.2, -0.3),
 }
 PARAMETER_ORDER = tuple(PARAMETER_RANGES.keys())
+PARAMETER_UNITS = {
+    'ksat_m_day':       'm/day',
+    'theta_sat':        'fraction (-)',
+    'rainfall_mult':    'dimensionless multiplier (-)',
+    'initial_head_m':   'm',
+}
 
 N_SCENARIOS = 500
 SPLIT_FRACTIONS = dict(train=0.5, calibration=0.25, test=0.25)
@@ -71,9 +83,12 @@ def build_scenario_set(n_scenarios=N_SCENARIOS, seed=SEED):
 
 def _current_configuration():
     return {
+        'protocol_version': PROTOCOL_VERSION,
+        'generator': dict(GENERATOR),
         'seed': SEED,
         'parameter_order': list(PARAMETER_ORDER),
         'parameter_ranges': {k: list(v) for k, v in PARAMETER_RANGES.items()},
+        'parameter_units': dict(PARAMETER_UNITS),
         'n_scenarios': N_SCENARIOS,
         'split_fractions': dict(SPLIT_FRACTIONS),
     }
@@ -108,7 +123,19 @@ def assert_configuration_matches_frozen_manifest(manifest_path=FROZEN_MANIFEST_P
 
 
 def assert_frozen_protocol_unchanged(scenario_set):
-    """Re-derives the scenario set from its own seed and checks it matches.
+    """Generic reproducibility helper: re-derives the GIVEN scenario set
+    from its own stated seed/size and checks it matches.
+
+    This works for any scenario_set, including a small test fixture
+    (n_scenarios=40, seed=17, say) -- it certifies only that the set
+    reproduces itself deterministically, NOT that it is the canonical
+    500-scenario, seed=20261226 study design the paper actually uses. A
+    non-canonical scenario_set passes this function, correctly (it IS
+    reproducible), while still not being the frozen study: use
+    assert_is_canonical_study_design for that distinct, stricter claim
+    (Codex review, Progress/117_Codex_PWP_v2_Review_2026-12-26: "Keep a
+    generic small-test helper distinct from a strict canonical-study
+    verifier").
 
     Also checks the live configuration itself against the persisted
     frozen manifest first (see assert_configuration_matches_frozen_manifest):
@@ -130,4 +157,120 @@ def assert_frozen_protocol_unchanged(scenario_set):
     counts = {k: int((scenario_set.split == k).sum()) for k in ('train', 'calibration', 'test')}
     if not (counts['train'] > 0 and counts['calibration'] > 0 and counts['test'] > 0):
         raise AssertionError('a split is empty')
+    return True
+
+
+def _canonical_rows(scenario_set):
+    """The exportable row representation: a stable scenario_id (array
+    position, 0-based), each parameter, and the split label."""
+    rows = []
+    for i in range(len(scenario_set.params)):
+        row = {'scenario_id': i}
+        for j, key in enumerate(PARAMETER_ORDER):
+            row[key] = float(scenario_set.params[i, j])
+        row['split'] = str(scenario_set.split[i])
+        rows.append(row)
+    return rows
+
+
+def _csv_fieldnames():
+    return ['scenario_id'] + list(PARAMETER_ORDER) + ['split']
+
+
+def _read_canonical_csv(path):
+    rows = []
+    with open(path, newline='') as f:
+        for r in csv.DictReader(f):
+            row = {'scenario_id': int(r['scenario_id'])}
+            for key in PARAMETER_ORDER:
+                row[key] = float(r[key])
+            row['split'] = r['split']
+            rows.append(row)
+    return rows
+
+
+def export_canonical_design(path=CANONICAL_DESIGN_PATH, n_scenarios=N_SCENARIOS, seed=SEED):
+    """Writes the canonical scenario design (stable scenario_id, every
+    parameter, split label) to a CSV, so the frozen study design can be
+    checked against a persisted, human-readable export -- not only ever
+    against another live regeneration (Codex review,
+    Progress/117_Codex_PWP_v2_Review_2026-12-26: "complete the
+    actual-design export/verify ... exact rows/membership"). Returns the
+    written file's sha256.
+    """
+    scenario_set = build_scenario_set(n_scenarios=n_scenarios, seed=seed)
+    rows = _canonical_rows(scenario_set)
+    path = Path(path)
+    with open(path, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=_csv_fieldnames())
+        writer.writeheader()
+        writer.writerows(rows)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def assert_canonical_design_unchanged(path=CANONICAL_DESIGN_PATH, manifest_path=FROZEN_MANIFEST_PATH):
+    """Verifies the persisted canonical scenario design two ways: (a)
+    against its own recorded digest in the frozen manifest, catching
+    direct tampering of the exported file, and (b) against a fresh
+    regeneration from the LIVE build_scenario_set/latin_hypercube code at
+    the canonical seed/size, catching a silent algorithm-level change
+    that assert_frozen_protocol_unchanged's live-regeneration-vs-live-
+    regeneration comparison cannot (Codex review,
+    Progress/117_Codex_PWP_v2_Review_2026-12-26: "generator
+    identity/digest ... roundtrip/drift tests").
+    """
+    assert_configuration_matches_frozen_manifest()
+    path = Path(path)
+    if not path.exists():
+        raise AssertionError(f'canonical scenario design not found at {path}')
+    manifest = json.loads(Path(manifest_path).read_text())
+    recorded_digest = manifest['canonical_design_sha256']
+    actual_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual_digest != recorded_digest:
+        raise AssertionError(
+            f'canonical design file at {path} does not match its recorded digest '
+            f'(the persisted file was modified): recorded={recorded_digest} '
+            f'actual={actual_digest}')
+
+    recorded_rows = _read_canonical_csv(path)
+    cfg = manifest['configuration']
+    fresh = build_scenario_set(n_scenarios=cfg['n_scenarios'], seed=cfg['seed'])
+    fresh_rows = _canonical_rows(fresh)
+    if fresh_rows != recorded_rows:
+        raise AssertionError(
+            'live build_scenario_set/latin_hypercube regeneration no longer matches '
+            'the persisted canonical design -- the generating algorithm changed even '
+            'though the recorded configuration did not')
+    return True
+
+
+def assert_is_canonical_study_design(scenario_set, manifest_path=FROZEN_MANIFEST_PATH):
+    """Strict canonical-study verifier: checks that a GIVEN scenario_set IS
+    the canonical frozen study design (matching seed, scenario count, and
+    exact content), not merely that it reproduces itself from its own
+    stated seed -- which assert_frozen_protocol_unchanged alone accepts
+    for any seed/size, including a small test fixture (Codex review,
+    Progress/117_Codex_PWP_v2_Review_2026-12-26: a "noncanonical count 40
+    seed 17 design" must not be accepted as if it were the 500-scenario,
+    seed=20261226 canonical study).
+    """
+    manifest = json.loads(Path(manifest_path).read_text())
+    cfg = manifest['configuration']
+    if scenario_set.seed != cfg['seed']:
+        raise AssertionError(
+            f'scenario_set.seed={scenario_set.seed} does not match the canonical '
+            f"study seed={cfg['seed']} -- this is not the canonical study design")
+    if len(scenario_set.params) != cfg['n_scenarios']:
+        raise AssertionError(
+            f'scenario_set has {len(scenario_set.params)} scenarios, but the '
+            f"canonical study design has {cfg['n_scenarios']} -- this is not "
+            f'the canonical study design')
+    assert_canonical_design_unchanged(manifest_path=manifest_path)
+    canonical_path = Path(manifest_path).parent / manifest['canonical_design_path']
+    recorded_rows = _read_canonical_csv(canonical_path)
+    given_rows = _canonical_rows(scenario_set)
+    if given_rows != recorded_rows:
+        raise AssertionError(
+            'scenario_set has the canonical seed and scenario count, but its '
+            'content (params/split) does not match the persisted canonical design')
     return True

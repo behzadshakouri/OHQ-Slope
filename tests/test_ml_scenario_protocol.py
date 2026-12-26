@@ -1,9 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
 import numpy as np
 import validation.ml_scenario_protocol as protocol
 from validation.ml_scenario_protocol import (
     build_scenario_set, assert_frozen_protocol_unchanged,
-    assert_configuration_matches_frozen_manifest, PARAMETER_RANGES, PARAMETER_ORDER)
+    assert_configuration_matches_frozen_manifest,
+    assert_canonical_design_unchanged, assert_is_canonical_study_design,
+    export_canonical_design, PARAMETER_RANGES, PARAMETER_ORDER)
 
 
 class ScenarioProtocolTests(unittest.TestCase):
@@ -77,6 +81,83 @@ class ScenarioProtocolTests(unittest.TestCase):
         # configuration restored: the normal case must pass again
         s = protocol.build_scenario_set(n_scenarios=40, seed=17)
         self.assertTrue(assert_frozen_protocol_unchanged(s))
+
+
+class CanonicalStudyDesignTests(unittest.TestCase):
+    """Codex review, Progress/117_Codex_PWP_v2_Review_2026-12-26: complete
+    the phase116 task with a persisted, versioned export of the actual
+    canonical design (not just abstract configuration), a strict verifier
+    that rejects a non-canonical scenario_set outright, and roundtrip/
+    drift tests -- distinct from the generic assert_frozen_protocol_unchanged
+    helper, which deliberately accepts any self-consistent seed/size.
+    """
+
+    def test_the_persisted_canonical_design_matches_its_digest_and_live_regeneration(self):
+        self.assertTrue(assert_canonical_design_unchanged())
+
+    def test_canonical_scenario_set_passes_the_strict_canonical_check(self):
+        canonical = build_scenario_set(n_scenarios=500, seed=20261226)
+        self.assertTrue(assert_is_canonical_study_design(canonical))
+
+    def test_noncanonical_seed_and_size_is_rejected_by_the_strict_canonical_check(self):
+        # Codex's own probe: a 40-row, seed=17 design is internally
+        # self-consistent (assert_frozen_protocol_unchanged rightly
+        # accepts it) but must NOT be accepted as the canonical study.
+        noncanonical = build_scenario_set(n_scenarios=40, seed=17)
+        self.assertTrue(assert_frozen_protocol_unchanged(noncanonical))
+        with self.assertRaises(AssertionError):
+            assert_is_canonical_study_design(noncanonical)
+
+    def test_export_canonical_design_roundtrips_through_csv_exactly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'export.csv'
+            digest = export_canonical_design(path=path, n_scenarios=60, seed=99)
+            reread = protocol._read_canonical_csv(path)
+            fresh = protocol._canonical_rows(build_scenario_set(n_scenarios=60, seed=99))
+            self.assertEqual(reread, fresh)
+            self.assertEqual(len(reread), 60)
+            self.assertEqual(digest, protocol.hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_tampering_with_the_persisted_csv_is_rejected_by_digest(self):
+        # Uses a throwaway manifest+CSV pair, never the real project files.
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / 'canonical.csv'
+            manifest_path = Path(tmp) / 'manifest.json'
+            digest = export_canonical_design(path=csv_path, n_scenarios=30, seed=7)
+            cfg = dict(protocol._current_configuration())
+            cfg['n_scenarios'] = 30
+            cfg['seed'] = 7
+            manifest_path.write_text(protocol.json.dumps(dict(
+                canonical_design_path=csv_path.name,
+                canonical_design_sha256=digest,
+                configuration=cfg,
+            )))
+            self.assertTrue(assert_canonical_design_unchanged(path=csv_path, manifest_path=manifest_path))
+            text = csv_path.read_text()
+            tampered = text.replace('train', 'calibration', 1)
+            self.assertNotEqual(text, tampered)
+            csv_path.write_text(tampered)
+            with self.assertRaises(AssertionError):
+                assert_canonical_design_unchanged(path=csv_path, manifest_path=manifest_path)
+
+    def test_silent_algorithm_change_is_rejected_even_with_configuration_unchanged(self):
+        # A change to latin_hypercube itself, not to any configuration
+        # constant, must still be caught -- this is the gap a live-
+        # regeneration-vs-live-regeneration check alone cannot close.
+        original = protocol.latin_hypercube
+
+        def tweaked(n, d, rng):
+            out = original(n, d, rng)
+            out[0, 0] += 1e-6
+            return out
+
+        protocol.latin_hypercube = tweaked
+        try:
+            with self.assertRaises(AssertionError):
+                assert_canonical_design_unchanged()
+        finally:
+            protocol.latin_hypercube = original
+        self.assertTrue(assert_canonical_design_unchanged())
 
 
 if __name__ == '__main__':

@@ -54,6 +54,45 @@ written once, independently of the code, when the protocol was first
 established -- so an in-code configuration edit is caught even though a
 freshly-built scenario set would otherwise agree with itself.
 
+**Generic reproducibility helper vs. strict canonical-study verifier**
+(Codex follow-up review, `Progress/117_Codex_PWP_v2_Review_2026-12-26`).
+`assert_frozen_protocol_unchanged` accepts *any* scenario_set that
+reproduces itself from its own stated seed/size -- including a small test
+fixture (`n_scenarios=40, seed=17`, say, as several unit tests use). That
+is correct for what it claims (the set IS reproducible) but it does not
+mean such a set is the paper's actual 500-scenario, `seed=20261226`
+canonical study design; conflating the two would let a non-canonical set
+be certified as if it were the frozen study. Two additions keep these
+distinct:
+
+- `validation/canonical_scenario_design_v1.csv`, produced once by
+  `export_canonical_design()`: every one of the 500 canonical scenarios,
+  with a stable `scenario_id` (0-based array position), its four
+  parameters, and its split label, in a human-readable, persisted form --
+  not only ever regenerated live. Its sha256 and path are recorded in
+  `frozen_protocol_manifest.json` alongside a `protocol_version` tag and
+  `generator` name/version.
+- `assert_canonical_design_unchanged()` checks that file two ways: against
+  its own recorded digest (catching direct tampering of the exported
+  file), and against a *fresh* regeneration from the live
+  `build_scenario_set`/`latin_hypercube` code at the canonical seed/size
+  (catching a silent algorithm-level change even when every configuration
+  constant is untouched -- a gap no amount of comparing two live
+  regenerations to each other can close; verified with a test that tweaks
+  `latin_hypercube` by one part in a million under an otherwise-identical
+  configuration and confirms the mismatch is caught).
+- `assert_is_canonical_study_design(scenario_set)` is the strict verifier:
+  it rejects outright any scenario_set whose `seed` or scenario count
+  doesn't match the manifest's recorded canonical values (closing the
+  exact gap Codex's probe demonstrated -- a self-consistent 40-row,
+  seed=17 design must not pass as "the" canonical study), then checks its
+  actual content against the persisted canonical export.
+
+Use `assert_frozen_protocol_unchanged` for routine reproducibility checks
+on any scenario_set (tests included); use `assert_is_canonical_study_design`
+only when the claim being made is that a given set IS the paper's frozen
+study design.
+
 **Scope.** The scaffold currently carries one scalar target per
 four-parameter scenario row -- adequate for this synthetic placeholder, but
 it does not yet enforce a rainfall-history/trajectory/family grouping or a
