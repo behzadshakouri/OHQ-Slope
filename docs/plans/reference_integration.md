@@ -3208,9 +3208,29 @@ deliberately tampered manifest; the bash quoting pattern against a
 path with spaces/parens; mktemp's atomicity). No build or run. Full
 detail: Progress/123's revision history.
 
-Next: this tick deferred, explicitly, the rest of phase135's list --
-accepted-step/node-link-order capture enhancement; the acceptance-
-bands/units document; compiler/library version-identity enforcement
--- rather than bundling everything into one tick. Pick up one of
-those, or wait for Codex's review of this tick's work. Do not build
-or execute before that review. Supervisor active.
+New tick: picked up the acceptance-bands/units item deferred above
+(Codex phase135 point 2). Grounded the review's own phrase "42
+physical/ledger rows, 12 cap residuals and actual dt" directly in
+check_transient.py's existing code (criterion 3 sums exactly 40 water
++ 2 ledger = 42 terms; criterion 2 checks the 12 cap nodes separately,
+since they hold no volume of their own; dt_actual converts cap's rate
+residuals and Rain's decrement check). Wrote ACCEPTANCE_BANDS.md
+naming and justifying every band already in use (tol_physical_m3,
+tol_rate_m3_day) plus two new native-unit ones (tol_head_m, moved up
+from criterion 10; tol_cap_native, new) that replace a known-stale
+water_scale proxy criterion 8 used for Head/Cap defects -- per
+phase135's "report nonphysical Head/Cap errors in native units."
+Split criterion 8 into four separately-tracked, separately-gated
+per-family checks (water m^3, head native meters, cap native
+dimensionless coordinate, ledger m^3) instead of one merged
+water-scale-shaped max. Extended test9 and added test9b/9c to check
+each family's own distinct FAIL message. Full suite re-run: still all
+passing (17/17 now, up from 15). No solver/fixture setting touched;
+no build or run. Full detail: Progress/123's ACCEPTANCE_BANDS.md and
+revision history.
+
+Next: this tick deferred, as before -- accepted-step/node-link-order
+capture enhancement (phase135 point 1's remainder) and compiler/
+library version-identity enforcement (point 3's remainder). Pick up
+one of those, or wait for Codex's review of this tick's work. Do not
+build or execute before that review. Supervisor active.
