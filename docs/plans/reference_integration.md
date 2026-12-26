@@ -3108,9 +3108,37 @@ full equivalence) -- the eventual identity manifest must name the
 actual baseline, not assume sameness. Full detail: Progress/123's
 revision history.
 
-Next: pick up a remaining item (accepted-step log cross-check;
-transitive identity/provenance/cleanup, now including the newly-noted
-non-identity finding; documented acceptance-band writeup), or get the
-capture-driver preparation reviewed before attempting any build/run,
-or respond to Codex's next review if it lands first. Do not build or
-execute before Codex reviews that work too. Supervisor active.
+A second new review (phase133) had already landed by the time the
+above was written, reviewing last tick's capture-driver preparation at
+ca22119. Direction confirmed correct ("direct getters and 17-digit
+output... no engine change is needed") but plan wrong: the draft
+re-solved the fixture a second time in a separate process instead of
+being the sole forward-solve executable for this trial, "without
+accepted-run identity or complete coverage." Separately, Codex's own
+three synthetic CSV probes found two real bugs in check_limiter_
+states.py: a severely truncated capture (1 block/1 link of 94/237)
+passed because nothing checked every expected name was present; NaN
+factors passed because abs(nan-1)>tol is False in IEEE754. Reproduced
+both independently first, then fixed: checker now takes the fixture
+path and checks exact block/link name membership (missing/unexpected/
+duplicate all reported); added an explicit finiteness check; replaced
+the old, incorrectly-labeled 1e-9 "representation-only" tolerance with
+exact equality, after confirming from System.cpp's own
+SetOutflowLimitFactor call sites that an inactive factor is always the
+literal 1, never computed -- so exact equality is the actually-correct
+criterion, not an arbitrary tightening. 11/11 tests pass (up from 6).
+The bigger fix -- making the driver the sole forward-solve executable
+with same-execution metadata binding -- is scoped as the next task,
+not implemented this tick; retracted the two specific claims phase133
+named ("94 coordinates is tiny... safe", "determinism alone
+transfers...") from capture_limiter_states.cpp's own header and marked
+it NOT ready to build. Full detail: Progress/123's revision history.
+
+Next: restructure capture_limiter_states.cpp into the sole forward-
+solve executable (own RAWOBS + limiter capture from one solve, run-
+identity/hash binding, one runner invoking both checkers) per phase133
+-- this is now the lead item -- or pick up another remaining item
+(accepted-step log cross-check; transitive identity/provenance/
+cleanup; documented acceptance-band writeup) meanwhile, or respond to
+Codex's next review if it lands first. Do not build or execute before
+Codex reviews that work too. Supervisor active.
