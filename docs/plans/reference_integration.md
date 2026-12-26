@@ -2379,3 +2379,47 @@ needs its own bounded design before any attempt -- not scoped in this
 tick. Pausing full94's native FEM-mesh extension for this paper is the
 other live option. Supervisor active; other open tasks (parallel data
 work per the Codex review) are unaffected by this finding.
+
+### Correction, 25 December 2026: the above "no lighter fix remains" conclusion was premature
+
+Codex's independent review of N3g12i (`Project/
+Codex_review_feedback_2026-12-25.md`) found this conclusion overreached
+what the one tested layout actually established, and surfaced a genuine
+source-level lead the prior entry did not have: `Block::GetAvgOverLinks`
+enters an unnamed OpenMP critical region and evaluates nested link
+`GetVal`/`.v` calls *while holding it* -- so a nested `.v` expression (the
+exact pattern both N3g12e and N3g12i isolated) can attempt to re-enter
+that same non-reentrant critical region. This is a plausible deadlock
+mechanism at the actual C++ level, not yet runtime-proven, and a
+materially lighter candidate than Kirchhoff if confirmed. "Kirchhoff
+remains a possible separately designed fallback, not the only remaining
+option established by these experiments" (Codex, verbatim).
+
+Separately, Codex independently found two real defects in the full94
+renderer, unrelated to the hang itself: (1) `a1_mixed_full94_water.py`
+sets `Edge.flow` to `algebraic_flux` directly in m^3/day, but soil
+Storage is in eta=X/mu coordinates -- it needs `algebraic_flux /
+water_scale.s`, as the already-qualified `a1_scaled_element.py` does;
+as rendered, physical transfer is 10,000x too small. (2) the 40 rigid
+Head nodes don't receive the same material-parameter dictionary as their
+Water partners, so all 40 retention pairs fail a preflight consistency
+check. Also: N3g12i's own `mini_native5` fixture asserted an expected
+auxiliary-storage value that doesn't match its declared coordinate, so
+its "fast pass" controls were only checking that the program returns
+quickly, not that it computes something numerically correct -- and no
+runtime stack, stdout/stderr, timing or binary manifest was preserved
+from N3g12i's reported timeout, so that hang remains a reported result,
+not an independently reproduced one.
+
+Next (per Codex's explicit next-work list, highest priority first): (1)
+fix the Edge coordinate-scale bug, mirror the Head material dictionary,
+and correct mini_native5's expected coordinate, in reusable code with
+focused tests -- a correctness fix independent of the hang, not yet
+started; (2) regenerate a small fixture and full94 inputs offline and
+demonstrate correct retention/material/mass-flow/unit identities before
+any native run; (3) only then, separately, a bounded locking-diagnosis
+experiment on the `GetAvgOverLinks` lead, with proper evidence retention
+this time (stdout/stderr, timing, stack, binary identity). No equations,
+tolerances or synchronization are to be silently changed to force a
+pass. Kirchhoff is not to be treated as the default remaining path until
+this list is worked through. Supervisor active.
