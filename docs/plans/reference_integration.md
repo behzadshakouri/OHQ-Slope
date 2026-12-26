@@ -4428,3 +4428,99 @@ README.md. Next: awaiting the user's own decision on both open
 authorization questions (native build, manuscript maintenance) and,
 separately, on how to locate/regenerate the accepted Block_transient.o
 object for whenever a build is authorized. Supervisor active.
+
+## Tick AB: chained retention-law and flux-balance physics across trajectory intervals; accepted-object location confirmed
+
+Part 1: re-examined the retention/flux/ledger chaining task (deferred
+Ticks Y/Z/AA as needing a refactor of the frozen, 1565-line
+check_transient.py) by reading the actual candidate functions rather
+than re-assuming the prior estimate. Found it more tractable: both
+constitutive_water(pressure_head, p) (line 654) and
+independent_edge_balance(water, edges, tri_nodes, rain_rate_by_node,
+water_to_cap, reaction1, head1, storage0, storage1, water_scale,
+dt_actual_days) (line 726) are already standalone, fully generic
+functions with no fixture/t0-specific assumption anywhere inside them --
+confirmed by reading their bodies, not assumed. Codex's own phase160
+suggestion ("call existing constitutive_water and independent_edge_
+balance... keep all formulas/signs unchanged") needed no refactor to
+act on. The tolerance basis (x_norm, hence tol_physical_m3/
+tol_rate_m3_day) is equally generic -- computed from whatever t0 state
+is passed in, not hardcoded to the fixture's declared initial
+condition -- so the new module recomputes it fresh per interval from
+that interval's own previous captured state, not as a constant reused
+across the chain. Criterion 8 (initial-state-vs-fixture residual) does
+NOT generalize: it compares against the fixture's own declared
+initial_water_content/initial_coordinate values, meaningful only at the
+true t=0 -- documented as a deliberate, permanent exclusion for
+chaining, not a gap.
+
+Built check_trajectory_chained_physics.py (Dropbox Progress/123 folder,
+not the repo): imports constitutive_water/independent_edge_balance from
+check_transient.py and parse_trajectory_csv from
+check_trajectory_vs_rawobs.py, all completely UNMODIFIED. For each
+interval k=1..N-1 of a parsed trajectory capture, derives storage0/head0
+from interval k-1's own captured endpoint and storage1/head1/reaction1
+from interval k's own, then calls the two imported functions and
+reports per-interval PASS/FAIL with concrete residuals. Two one-line
+formulas are RESTATED, not extracted (to keep check_transient.py
+untouched): recomputed_cap_reaction (flux_scale*(cap_storage-1.0),
+matching check_transient.py's own inline ~line 1096) and
+derive_water_head (head_scale*(head_node_storage-head_origin), matching
+check_transient.py's own head0_derived ~line 1046) -- needed because
+the trajectory CSV format captures only a single storage value per
+block row, no separate reaction or pressure_head field (confirmed via
+capture_limiter_states_trajectory.cpp's own header). Ledger-accounting
+and cap-feasibility-sign checks across intervals remain explicitly out
+of scope this tick, to keep this a reviewable increment.
+
+test_check_trajectory_chained_physics.py (10 checks): testJ cross-checks
+recomputed_cap_reaction against check_transient.py's own computed value
+on crafted data (max defect=0, not merely small). testL is the main
+equivalence proof: chaining an "at rest, unchanged" 2-sample trajectory
+reproduces, to full displayed precision, test_run_transient_check_with_
+derived_view.py's own testH single-window result (retention-law max
+residual 8.32667e-17 m^3, flux-balance max residual 0.0345576 m^3 at
+worst node Water24 -- the already-documented rain-crediting gap, not a
+new finding) through a completely different code path (trajectory-CSV
+parsing vs. RAWOBS+override) -- any plumbing bug would have shown up as
+a mismatch. testM adds a third interval with an obviously-broken Water0
+(storage jumped by 1000 Storage-units, nothing else changed, no
+compensating flux) and confirms it is caught and localized to that
+interval specifically (retention 0.1 m^3, flux ~0.0999995 m^3, both
+naming Water0), while interval 1's own numbers stay byte-identical to
+testL's -- no cross-contamination between intervals. testN/testO cover
+edge cases (single interval: nothing to chain; advance_ok=0 on either
+side: skipped, reported as a diagnostic note, not a chaining failure).
+Full regression: all 8 suites pass (7 pre-existing, unaffected, plus
+this new one). Hash-pinned both new files (20 research_files keys, up
+from 18).
+
+Part 2: mid-tick, Codex's phase163 review landed, answering the "where
+is the accepted Block_transient.o" question Tick AA left open (that
+tick's own search had not found a file matching the accepted hash).
+Verified independently, not taken on claim: the claimed existing file
+(Progress/153_Codex_Integrated_Pilot_2026-12-26/build/Block_transient.o)
+exists on disk, 53184 bytes, sha256 exactly matching the accepted_
+phase153 value already recorded in frozen_identity_manifest.json; the
+supplied portable archive (Progress/163_Codex_Accepted_Object_Handoff_
+2026-12-26/accepted_phase153_objects.tar.gz) exists and matches its own
+claimed hash; extracted all 41 members into an isolated scratch
+directory and independently re-hashed every one against the archive's
+own object_manifest.json -- member set matches exactly (41/41) and
+every hash matches, Block_transient.o included. This resolves that open
+question: a verified copy of the accepted object is now independently
+confirmed to exist in two places, not merely claimed. Updated
+block_transient_object_identity's own note in frozen_identity_
+manifest.json to record this. No compile, link, or run of anything was
+performed -- read-only existence/extraction/hash verification only,
+the same category of action as every other hash-pin in this project.
+
+No push; no external message, at any point this tick. A proposed
+manuscript paragraph remains unincorporated; manuscript authorization
+remains open and unaffected either way. Full writeup:
+Progress/162_Chained_Physics_Across_Intervals_2026-12-26/README.md.
+Next: the chaining task's own next increment (ledger-accounting and
+cap-feasibility checks across intervals) remains open, deliberately
+scoped out this tick. Native-build and manuscript-maintenance
+authorization remain the two open questions awaiting the user's own
+word to this session. Supervisor active.
