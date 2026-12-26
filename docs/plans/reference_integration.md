@@ -3057,11 +3057,38 @@ test10c confirms a negative Cap storage (previously wrongly exempt)
 is now caught. 15 of 15 regression tests pass. Full detail:
 Progress/123's revision history.
 
-Next: prepare the main.cpp capture addition for accepted limited-
-flags/correction-factors (read-only investigation first, confirm
-scope before any native-driver edit), or pick up another remaining
-item (accepted-step log cross-check; transitive identity/provenance/
-cleanup; documented acceptance-band writeup; the flagged backward-
-Euler re-verification), or respond to Codex's next review if it lands
-first. Do not build or execute before Codex reviews this work too.
-Supervisor active.
+New tick, no new Codex review had arrived: investigated main.cpp
+directly (it runs Solve() as a single black-box call, with no per-step
+hook -- confirmed by reading it in full) and decided, per phase131's
+own wording ("prepare a narrow research driver"), on a wholly separate
+program rather than editing main.cpp itself, to keep the blast radius
+of this native-adjacent work contained to a new, independently
+reviewable file. Drafted (NOT built or run -- same gate as
+build_transient.sh/run_transient.sh) capture_limiter_states.cpp: reads
+every block's/link's accepted GetLimitedOutflow()/
+GetOutflowLimitFactor() via System's own public block(i)/link(i)
+accessors, confirmed public by reading System.h/Object.h directly.
+Rejected an initial approach (calling System's own existing
+WriteBlocksStates/WriteLinksStates) after confirming, by reading
+aquiutils::numbertostring's source, that it only formats at the
+default 6-significant-digit stream precision -- too coarse to tell
+0.9999994 from exactly 1.0, defeating the check's own purpose -- so
+the driver instead prints the same getters itself at full precision.
+Also drafted a companion build script (build_capture_limiter_states.sh,
+reusing build_transient.sh's own already-verified stock objects rather
+than duplicating its hash checks) and a full offline checker with its
+own test suite (check_limiter_states.py / test_check_limiter_states.py,
+6 tests, all passing) for the CSV format the driver documents -- tested
+against synthetic data matching that documented format, since no real
+captured file exists yet. Kept deliberately separate from
+check_transient.py/run_transient.sh's own already-reviewed 2-argument
+contract rather than entangling them this tick. Full detail:
+Progress/123's revision history.
+
+Next: get this native-adjacent preparation (the driver, its build
+script, and the checker) reviewed before attempting any actual
+build/run, or pick up another remaining item meanwhile (accepted-step
+log cross-check; transitive identity/provenance/cleanup; documented
+acceptance-band writeup; the flagged backward-Euler re-verification),
+or respond to Codex's next review if it lands first. Do not build or
+execute before Codex reviews this work too. Supervisor active.
