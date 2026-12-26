@@ -34,10 +34,25 @@ not established by this scaffold.
 
 `SEED`, the ranges, and the split fractions are frozen: changing them after
 seeing a result needs its own recorded justification, not a silent edit.
-`assert_frozen_protocol_unchanged` re-derives the set from its own seed and
-checks both the parameters and the exact per-scenario split membership
-(not merely split category counts, which a swapped pair of labels would
-still pass), so silent drift is caught, not assumed absent.
+`assert_frozen_protocol_unchanged` re-derives a given scenario set from its
+own seed and checks both the parameters and the exact per-scenario split
+membership (not merely split category counts, which a swapped pair of
+labels would still pass), so silent drift in a particular set is caught,
+not assumed absent.
+
+That regenerate-and-compare check alone cannot catch every kind of drift,
+though: it rebuilds using whatever `SEED`/`PARAMETER_RANGES`/`N_SCENARIOS`/
+`SPLIT_FRACTIONS` currently are, so if those module-level values
+themselves were silently edited, a scenario set built after the edit would
+regenerate identically to itself and pass -- the edit would never be
+visible to this check (Codex follow-up review,
+`Progress/116_Codex_ML_Correction_Review_2026-12-26`).
+`assert_frozen_protocol_unchanged` therefore also calls
+`assert_configuration_matches_frozen_manifest`, which compares the live
+configuration against `validation/frozen_protocol_manifest.json` -- a file
+written once, independently of the code, when the protocol was first
+established -- so an in-code configuration edit is caught even though a
+freshly-built scenario set would otherwise agree with itself.
 
 **Scope.** The scaffold currently carries one scalar target per
 four-parameter scenario row -- adequate for this synthetic placeholder, but
@@ -86,7 +101,11 @@ terms use `lo`/`hi` exactly as given (never reordered), so an inverted
 interval is scored as a large miss, not hidden inside a small or negative
 number. A conservative, non-shrinking treatment of empty sets is a
 different, separately-documented method, not an invisible variant of this
-one.
+one. Gneiting & Raftery's properness result is proved for ordered
+intervals only; the inverted-interval treatment above is a reasonable,
+explicit extension for this scaffold, not itself a proven proper scoring
+rule in that case (Codex follow-up review,
+`Progress/116_Codex_ML_Correction_Review_2026-12-26`).
 
 `picp`, `mpiw`, and `interval_score` (Gneiting & Raftery
 2007) are the evaluation metrics named in the priorities review.

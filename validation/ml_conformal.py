@@ -97,11 +97,17 @@ def mpiw(lo, hi):
 def interval_score(y, lo, hi, alpha):
     """Gneiting & Raftery (2007) interval score.
 
-    The miss-penalty terms use lo/hi exactly as given, never reordered, so a
-    severely inverted interval (see mpiw) is penalized as a large miss
-    rather than silently scored as a tiny or negative interval; only the
-    width term is clipped at 0, matching mpiw, so width and penalty stay on
-    the same (non-negative) scale.
+    Gneiting & Raftery's properness result (truthful reporting minimizes
+    the expected score) is proved for ORDERED intervals (lo <= hi) only.
+    The treatment below of an inverted interval -- width clipped at 0,
+    miss-penalty terms computed on lo/hi exactly as given -- is a
+    reasonable, explicit extension chosen for this scaffold, not itself a
+    proven proper scoring rule in the inverted case (Codex review,
+    Progress/116_Codex_ML_Correction_Review_2026-12-26). It is used only so
+    an inverted interval is penalized as a large miss rather than silently
+    scored as a tiny or negative interval; only the width term is clipped
+    at 0, matching mpiw, so width and penalty stay on the same
+    (non-negative) scale.
     """
     width = np.maximum(0.0, hi - lo)
     below = (2 / alpha) * np.maximum(lo - y, 0)

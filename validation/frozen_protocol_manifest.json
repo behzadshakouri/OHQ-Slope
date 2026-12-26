@@ -1,0 +1,16 @@
+{
+  "frozen_on": "2026-12-25",
+  "note": "Recorded when the ML/conformal scaffold was first committed (543896f). assert_configuration_matches_frozen_manifest checks the live module configuration in validation/ml_scenario_protocol.py against this file, independently of whatever build_scenario_set would currently regenerate -- so an in-code edit to these values is caught even when a freshly-built scenario set would otherwise agree with itself (Codex review, Progress/116_Codex_ML_Correction_Review_2026-12-26). Changing a value here after this date needs its own recorded justification, not a silent edit.",
+  "configuration": {
+    "seed": 20261226,
+    "parameter_order": ["ksat_m_day", "theta_sat", "rainfall_mult", "initial_head_m"],
+    "parameter_ranges": {
+      "ksat_m_day": [0.03, 2.0],
+      "theta_sat": [0.2, 0.45],
+      "rainfall_mult": [0.7, 1.3],
+      "initial_head_m": [-1.2, -0.3]
+    },
+    "n_scenarios": 500,
+    "split_fractions": {"train": 0.5, "calibration": 0.25, "test": 0.25}
+  }
+}

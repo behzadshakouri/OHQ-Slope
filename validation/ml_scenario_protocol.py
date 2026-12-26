@@ -1,6 +1,10 @@
 """Frozen scenario/parameter/train-calibration-test split protocol for the paper's ML/conformal contribution (priority 5); see docs/ml_conformal_protocol.md."""
 from dataclasses import dataclass
+from pathlib import Path
+import json
 import numpy as np
+
+FROZEN_MANIFEST_PATH = Path(__file__).resolve().parent / 'frozen_protocol_manifest.json'
 
 SEED = 20261226
 
@@ -65,8 +69,51 @@ def build_scenario_set(n_scenarios=N_SCENARIOS, seed=SEED):
     return ScenarioSet(params=params, split=labels, seed=seed)
 
 
+def _current_configuration():
+    return {
+        'seed': SEED,
+        'parameter_order': list(PARAMETER_ORDER),
+        'parameter_ranges': {k: list(v) for k, v in PARAMETER_RANGES.items()},
+        'n_scenarios': N_SCENARIOS,
+        'split_fractions': dict(SPLIT_FRACTIONS),
+    }
+
+
+def assert_configuration_matches_frozen_manifest(manifest_path=FROZEN_MANIFEST_PATH):
+    """Compares the live SEED/PARAMETER_ORDER/PARAMETER_RANGES/N_SCENARIOS/
+    SPLIT_FRACTIONS against a manifest file recorded when the protocol was
+    first frozen, independently of the current code.
+
+    This closes a gap assert_frozen_protocol_unchanged's regenerate-and-
+    compare check cannot: that check rebuilds a scenario set using
+    whatever the current live configuration happens to be, so if the
+    configuration itself silently drifted (e.g. PARAMETER_RANGES edited)
+    between two calls, the "fresh" regeneration and the set being checked
+    are both built under the same (drifted) configuration and trivially
+    agree with each other -- a changed-config scenario set then passes as
+    "unchanged" (Codex review, Progress/116_Codex_ML_Correction_Review_2026-12-26).
+    Comparing the live configuration against a file written independently
+    of the current code catches that drift instead of assuming it absent.
+    """
+    manifest_path = Path(manifest_path)
+    if not manifest_path.exists():
+        raise AssertionError(f'frozen protocol manifest not found at {manifest_path}')
+    recorded = json.loads(manifest_path.read_text())['configuration']
+    current = _current_configuration()
+    if current != recorded:
+        raise AssertionError(
+            f'live configuration differs from frozen manifest at {manifest_path}: '
+            f'current={current} recorded={recorded}')
+    return True
+
+
 def assert_frozen_protocol_unchanged(scenario_set):
     """Re-derives the scenario set from its own seed and checks it matches.
+
+    Also checks the live configuration itself against the persisted
+    frozen manifest first (see assert_configuration_matches_frozen_manifest):
+    without that, a scenario set built after a silent configuration edit
+    would otherwise pass this function's own regenerate-and-compare check.
 
     Compares split assignment by exact per-scenario membership
     (np.array_equal on the label array itself), not merely by category
@@ -74,6 +121,7 @@ def assert_frozen_protocol_unchanged(scenario_set):
     every count but changes which scenario is in which split, and must be
     caught here (Codex phase113 review).
     """
+    assert_configuration_matches_frozen_manifest()
     fresh = build_scenario_set(n_scenarios=len(scenario_set.params), seed=scenario_set.seed)
     if not np.array_equal(fresh.params, scenario_set.params):
         raise AssertionError('scenario params changed -- protocol is not frozen')

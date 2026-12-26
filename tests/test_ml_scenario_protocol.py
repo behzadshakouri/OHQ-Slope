@@ -1,7 +1,9 @@
 import unittest
 import numpy as np
+import validation.ml_scenario_protocol as protocol
 from validation.ml_scenario_protocol import (
-    build_scenario_set, assert_frozen_protocol_unchanged, PARAMETER_RANGES, PARAMETER_ORDER)
+    build_scenario_set, assert_frozen_protocol_unchanged,
+    assert_configuration_matches_frozen_manifest, PARAMETER_RANGES, PARAMETER_ORDER)
 
 
 class ScenarioProtocolTests(unittest.TestCase):
@@ -49,6 +51,32 @@ class ScenarioProtocolTests(unittest.TestCase):
         self.assertFalse(np.array_equal(s.split, original))  # the swap did something
         with self.assertRaises(AssertionError):
             assert_frozen_protocol_unchanged(s)
+
+    def test_configuration_matches_the_persisted_frozen_manifest(self):
+        self.assertTrue(assert_configuration_matches_frozen_manifest())
+
+    def test_silently_edited_configuration_is_rejected_even_though_regeneration_agrees_with_itself(self):
+        # Codex follow-up review (Progress/116_Codex_ML_Correction_Review_2026-12-26):
+        # mutating PARAMETER_RANGES and then building a new scenario set
+        # under the mutated config previously passed
+        # assert_frozen_protocol_unchanged, because the "fresh" regeneration
+        # inside that check uses the same (already-mutated) live config and
+        # so trivially agrees with the set being checked. The persisted
+        # manifest comparison must catch this even though scenario-level
+        # regeneration cannot.
+        original = protocol.PARAMETER_RANGES['ksat_m_day']
+        protocol.PARAMETER_RANGES['ksat_m_day'] = (original[0], original[1] + 0.1)
+        try:
+            new = protocol.build_scenario_set(n_scenarios=40, seed=17)
+            with self.assertRaises(AssertionError):
+                assert_frozen_protocol_unchanged(new)
+            with self.assertRaises(AssertionError):
+                assert_configuration_matches_frozen_manifest()
+        finally:
+            protocol.PARAMETER_RANGES['ksat_m_day'] = original
+        # configuration restored: the normal case must pass again
+        s = protocol.build_scenario_set(n_scenarios=40, seed=17)
+        self.assertTrue(assert_frozen_protocol_unchanged(s))
 
 
 if __name__ == '__main__':
