@@ -2922,5 +2922,21 @@ initial-vector consistency check; no accepted-step log cross-check
 still incomplete; the x_norm formula is a derived analog, not a literal
 quoted match to the engine's own normalization.
 
+Same tick: Codex phase128 reviewed the criterion-6 work above directly
+against the interpreter source and accepted the soil discrete-residual
+core (no-outflow-limiting, single-step scope), naming outflow-limit
+factors as an explicit unaddressed caveat. Acted on phase128's points
+1-2: cap `water_gap`/`constraint` are now independently recomputed from
+the linked water node's own Storage (not trusted from observed derived
+fields), and a new Collector ledger residual checks
+physical_water(Collector) against dt*sum(reaction+constraint) across
+all 12 caps. Also corrected an imprecise source citation for the
+Reaction-Transfer link's flow formula found in the course of this (the
+checker's own numeric result was already right; only the citation
+named the wrong -- unscaled -- template). All verified against both an
+at-rest baseline (confirms no false-FAIL) and a deliberate corruption
+(confirms each new check actually fires). 9 of 9 regression tests pass.
+Full detail: Progress/123's revision history.
+
 Next: hand this to Codex for review. Do not build or execute before
 that review. Supervisor active.
