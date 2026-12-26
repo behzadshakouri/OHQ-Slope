@@ -2477,3 +2477,41 @@ second average" from "acquiring its critical region," full evidence
 retention, and the qualified candidate/production pin left unchanged
 (instrument a separate research copy). Not yet scoped. Supervisor
 active.
+
+### N3g13: locking diagnosis CONFIRMED, 25 December 2026
+
+The suspected mechanism is now empirically confirmed with a precise
+instrumented trace, reproduced twice independently. `Block::GetAvgOverLinks`
+wraps its body in an *unnamed* `#pragma omp critical`, which shares one
+global non-reentrant lock across the whole program, not one per block.
+A minimal 3-node fixture built via the real, Codex-accepted
+`hydrology.a1_mixed_full94_water.render()` (stock templates, no
+decoupled-probe patch needed -- the stock `A1 Mixed Water`/`A1 Mixed Head`
+templates already route `pressure_head=aux_head.v` and
+`retention_inflow=aux_coordinate.v` across different blocks) hangs within
+145 microseconds of the first `GetAvgOverLinks` call: block A acquires the
+critical region for `tri_probe_0`, and while still holding it (evaluating
+a neighboring triangle node's conductivity, needed for the
+triangle-interpolated quantity), the same thread needs block B's
+`aux_head` average, enters, and blocks forever trying to re-acquire the
+same global lock it already holds. `thread=0` throughout confirms this is
+a single-thread self-deadlock, not multi-thread contention --
+`OMP_NUM_THREADS=1` is not a mitigating factor.
+
+A proposed fix (per-block reentrant lock instead of one global unnamed
+critical section) is written up for review, along with a concrete
+compatibility risk found by direct inspection: `Block` has a real copy
+constructor/assignment operator and is stored by value in
+`System::blocks` (a `SafeVector<Block>`), so a naive non-copyable mutex
+member would not compile -- the standard "give each copy a fresh lock"
+pattern would work but is a design decision for explicit review, not
+decided here. Nothing has been changed in any source tree, pinned or
+otherwise; the qualified pin's `Block.cpp` hash was confirmed identical
+before and after. Full evidence (trace, hashes, instrumentation diff,
+provenance, process-cleanup confirmation): Dropbox
+`Progress/79_N3g13_Locking_Diagnosis_2026-12-25/README.md`.
+
+Next: hand to Codex for review. If the per-block-lock direction is
+approved, its implementation is a separate bounded task, not assumed to
+follow automatically. Full94 native runtime remains unqualified.
+Supervisor active.
