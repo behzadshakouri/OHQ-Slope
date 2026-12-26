@@ -5380,3 +5380,77 @@ non-gated work as exhausted for this phase. Native-build and
 manuscript-maintenance authorization remain the two open questions
 awaiting the user's own word to this session.
 Supervisor active.
+
+## Tick AK: no-op for new technical work -- preparation closed (Codex phase177), all remaining tasks confirmed still gated
+
+Fresh re-read at tick-start: HEAD `5994c34`, clean tree, no active
+jobs. Broadened this tick's "new input" check beyond the single
+Milad_lab_delivery_2026-12-08 folder used in recent ticks to every
+file anywhere under the Dropbox project root newer than Tick AJ's own
+close: found nothing except Codex's own new Progress/177 review
+folder (a review, not new data) and this session's own very last Tick
+AJ edits (the placeholder-replacement pass, dated after the README it
+was compared against). No new Milad evidence of any kind.
+
+While running that broadened check, noticed Milad_delivery_2026-12-20/
+for the first time in this session's own direct inspection. Confirmed,
+before treating it as anything, that this is not a new or
+previously-missed delivery: its files date to 20 December (six days
+before this tick, and before the 21-December cutoff this project's
+own 25-December audit already used), the repo plan already references
+a tied `Progress/07_A1_Native_Material_2026-12-20` entry from that
+same date, and the folder's own contents (review_scripts/,
+review_runs/, review_audit/, review_renders/, review_text/, already
+populated with completed output) show it was already intaken and
+reviewed at the time. Its contents are GeoStudio validation/
+calibration reports (Final_Report_1_Verification_Test_A1.docx,
+Final_Calibration_Report_THS1.docx, and similar) -- the "Milad
+GeoStudio exports" category this project's own 25-December audit
+explicitly checked and distinguished from "measured logger records"
+(the Liu et al. flume experiment's own original sensor data, which
+the 20 November audit found absent, and which nothing new supplies
+now either). Does not change measured-record registration's own
+blocked status.
+
+Re-verified the master task table at the top of this file fresh, not
+recalled from a prior tick's own summary (the same discipline that
+caught the stale "hydraulic-table fit" claim on 25 December, applied
+to my own recent conclusions this time): N2's own "transient-front/
+skew gates" and N3's own "applied operator/Jacobian, sampling and
+boundary/transient gates" are unchanged since Tick AI's own check; N4
+remains "Open; requires N2/N3." No new non-native-build-gated,
+non-missing-input-gated task exists in the broader plan.
+
+Codex's own phase177 review (`Progress/177_Codex_Trajectory_
+Preparation_Closure_2026-12-26/`) landed this tick, independently
+reviewing both Tick AI's (`1478492`) and Tick AJ's (`5994c34`) own
+fixes, confirming both correct, and accepting phase174's two caller
+fixes offline. It states this closes the identified finite
+preparation tasks, names the changed-driver build and scheduled 0.1d
+trajectory comparison as the meaningful next work, explicitly notes
+this session needs direct user authorization for that (unchanged,
+already requested, not repeated here), and cautions against filling
+the waiting period with more deprecated-runner audits, no-op
+documentation commits, or hypothetical preflight gates. That review
+independently reaches the same conclusion this tick reached on its
+own before reading it -- cross-confirmation, not new direction acted
+on. On that shared basis, retiring Tick AJ's own suggested next step
+(auditing run_transient.sh for an analogous staleness issue): that
+script is already documented throughout this family's own comments as
+"the older, no-longer-used runner," not invoked by anything in the
+active build/run path, so even a confirmed staleness bug there would
+have no practical consequence -- pursuing it further would be exactly
+the marginal audit-for-its-own-sake pattern worth avoiding, independent
+of Codex's own caution against it.
+
+No code change, no compile, link, or run of anything this tick. No
+push; no external message. Three items remain open, all genuinely
+gated, none newly resolved: native-build authorization and
+manuscript-maintenance authorization (both awaiting the user's own
+word to this session), and measured-record registration (blocked on
+Milad's still-missing raw logger files). Reporting no-op on new
+technical work this tick, per the standing instruction's own explicit
+allowance for this exact situation -- every remaining task blocked on
+the same missing inputs as last tick, with the newly-supplied-files
+check performed and nothing found.
+Supervisor active.
