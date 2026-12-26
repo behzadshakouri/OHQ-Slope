@@ -4115,7 +4115,7 @@ LFLAGS/LIBS lines diffed/hashed identical to their source scripts.
 Confirmed after writing both that no build directory, object file, or
 binary exists anywhere -- neither script has been run, only written and
 syntax-checked. frozen_identity_manifest.json itself was not modified
-(no new key needed). Repo commit (this one). Full writeup in Progress/
+(no new key needed). Repo commit 3ecff21. Full writeup in Progress/
 153_Combined_Candidate_Build_Recipe_Prepared_2026-12-26/README.md.
 
 Nothing built, compiled, linked, or run; no push; no external message.
