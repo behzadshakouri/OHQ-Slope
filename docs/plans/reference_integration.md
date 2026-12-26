@@ -5454,3 +5454,84 @@ allowance for this exact situation -- every remaining task blocked on
 the same missing inputs as last tick, with the newly-supplied-files
 check performed and nothing found.
 Supervisor active.
+
+## Tick AT: direct chat authorization received -- scheduled trajectory
+built and run, all three schedules PASS, 26 December 2026 (new tick)
+
+The user sent direct chat authorization to this session: "I authorize
+the scoped local builds, trajectory/timestep runs, and paper updates
+described in Codex's handoff. Preserve originals. Do not push, submit,
+or send external messages. Proceed without further approval for these
+actions." This satisfies the native-build and manuscript-maintenance
+gates held open since roughly Tick W. Scope read from
+`Project/Codex_review_handoff_2026-12-25.md` (Dropbox) and Codex
+phase153's own next-scope text, points 3-4.
+
+Pre-flight: repo clean at `60e159b`, no active job. All 41
+`accepted_build_objects/` re-verified against
+`Progress/163`'s own `object_manifest.json` (including
+`Block_transient.o` against the accepted, not legacy, hash); the
+trajectory `.cpp` candidate and both trajectory scripts re-verified
+against `frozen_identity_manifest.json`; `bash -n` clean on both
+scripts. An unrelated pre-existing scratch leftover was found and left
+untouched -- confirmed by hash/exit-code to be the already-diagnosed
+Codex phase139/140 single-target PREBUILT failure, not this session's
+work.
+
+Built the trajectory driver against `accepted_build_objects/` (binary
+`7323832a...`, identical hash across all three runs below, confirming
+reproducible compilation). Ran the scheduled trajectory three times,
+schedule changed only via `$OHQ_TARGET_TIMES`:
+
+- 0.02,0.04,0.06,0.08,0.10d (5 intervals): 5 accepted steps (ITERLOG
+  matches RAWOBS exactly, no subdivision). All four checkers PASS.
+- 0.01d steps to 0.10d (10 intervals): 10 accepted steps. All four
+  checkers PASS.
+- 0.005d steps to 0.10d (20 intervals): 20 accepted steps. All four
+  checkers PASS.
+
+Every run: grand-total physical water 23.8051 m^3 in = out, defect 0
+against a derived ~1.4e-11 m^3 tolerance; retention-law/flux-balance
+residuals of order 1e-14 to 1e-17 m^3; outflow limiter inactive
+throughout (0/188 coordinates below threshold every interval); full
+94/237 structural qualification; identity pins (engine/jsoncpp/
+submodule) unchanged before vs. after; process cleanup confirmed
+clean. Independently spot-checked the raw CSV/footer/ITERLOG directly,
+not just the wrapper's own print statements; re-verified the 41 pinned
+objects were not disturbed by the build (only the two expected new
+build-byproduct files appeared).
+
+Timestep-sensitivity comparison (Codex phase153 point 4): Water0's own
+Storage at the common t=0.1d endpoint is 177.26575581685063 (0.02d) /
+177.26579031110347 (0.01d) / 177.26580765620980 (0.005d). Successive
+differences 3.449e-5 and 1.735e-5 m^3, ratio 1.989 -- close to the 2.0
+expected of first-order temporal truncation error as the step halves,
+for this one probe over this one short window. Not a convergence
+proof, not "agreement," not physical validation -- per the
+authorization's own wording.
+
+All evidence (binaries, logs, CSVs, metadata, all four checkers' own
+output per run) preserved in Dropbox under
+`Progress/178_Scheduled_Trajectory_Executed_2026-12-26/README.md`,
+hash-verified against the live `/tmp` scratch copies before they could
+be cleared.
+
+Also executed under the same authorization: a bounded manuscript
+refresh (one new paragraph in section 2.1, scoped as native-solver
+implementation evidence separate from the Liu flume case), per
+`Project/Claude_Paper_Maintenance.md`. Full originals preserved and
+hash-verified before editing; Word/Markdown/TeX content synchronized
+and the Word render visually inspected page-by-page; TeX *compilation*
+could not be verified in this environment (missing `luaotfload`,
+confirmed pre-existing against the unedited original, not introduced
+by this edit). See Dropbox `Paper/Paper_update_2026-12-26.md`.
+
+No repo code file changed this tick (the trajectory scripts were
+already committed in Ticks AH/AI/AJ; this tick only ran them). This
+commit is documentation only, updating this file's own "Next" section.
+No push; no external message; no equation/tolerance/pin change.
+Native-build and manuscript-maintenance authorization are no longer
+open items. The one item still genuinely gated: measured-record
+registration (Milad's still-missing raw logger files) -- unaffected by
+this tick's work, independent of it.
+Supervisor active.
