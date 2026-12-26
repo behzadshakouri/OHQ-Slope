@@ -3229,8 +3229,31 @@ passing (17/17 now, up from 15). No solver/fixture setting touched;
 no build or run. Full detail: Progress/123's ACCEPTANCE_BANDS.md and
 revision history.
 
-Next: this tick deferred, as before -- accepted-step/node-link-order
-capture enhancement (phase135 point 1's remainder) and compiler/
-library version-identity enforcement (point 3's remainder). Pick up
-one of those, or wait for Codex's review of this tick's work. Do not
-build or execute before that review. Supervisor active.
+New tick: picked up the other item deferred above -- compiler/linked-
+library version-identity enforcement (phase135 point 3's remainder).
+Captured the actual toolchain on this machine directly (not invented):
+g++ 11.4.0's own driver binary and cc1plus backend, hashed; every
+linked library (-lgomp/-larmadillo/-llapack/-lblas/-lgsl/-lsuperlu,
+the explicit Qt6Core path) resolved the same way gcc itself resolves a
+-l flag (gcc -print-file-name, canonicalized with realpath) and
+hashed; -ldl/-lpthread resolve to nothing separate on this glibc
+(>=2.34) so libc.so.6 itself is hashed instead, recorded as such
+rather than silently skipped. Added this as frozen_identity_manifest.json's
+new toolchain_identity block, and added an enforced, fail-closed
+verification of it (same pattern as the existing source-hash check) to
+BOTH build_transient.sh and build_capture_limiter_states.sh, run
+before anything compiles. Verified directly: the real check passes
+against this machine (both scripts' blocks run standalone), and a
+deliberately tampered library hash correctly aborts with the mismatch
+reported. Existing source-hash check and both Python test suites
+confirmed unaffected by the manifest edit. No solver/fixture setting
+touched; no build or run. Full detail: Progress/123's revision history.
+
+Next: this tick closes phase135 point 3 in full (object hashes,
+before/after pins, process cleanup, and now compiler/library
+identity are all enforced). Point 1's remainder (accepted-step/
+node-link-order capture enhancement, RAWOBS-vs-interpreter
+accepted-step cross-check) is the one phase135 item still open. Pick
+that up next, or wait for Codex's review of this tick's and recent
+prior ticks' work. Do not build or execute before that review.
+Supervisor active.
