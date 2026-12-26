@@ -4366,4 +4366,65 @@ pass. Re-hashed both files in the manifest, both confirmed to match disk.
 Next: awaiting the user's own decision on both open authorization
 questions, unaffected either way by this tick's work or by Codex's own
 course-correction. Measured-record registration remains blocked on
-missing Milad input, unrelated to any of the above. Supervisor active.
+missing Milad input, unrelated to any of the above.
+
+## Tick AA: interval-0 full physical-criteria checking; a confirmed build-identity bug fixed
+
+Part 1: check_trajectory_vs_rawobs.py only does direct Storage/alias
+binding, not check_transient.py's own retention/cap/flux/ledger criteria.
+Tick Z found the obvious shortcut (reuse check_transient.py's frozen
+main() via initial_view_override) fails on its t0==0.0 gate for any
+interval after the first; this tick found that even interval 0 (which
+does satisfy t0==0.0) separately fails the dt-vs-nominal gate, since a
+sub-interval's own target time (0.02d) essentially never equals the
+fixture's single declared simulation_end_time (0.1d) -- confirmed
+empirically against the real fixture and the trajectory tests' own first
+target, not assumed. Fixed with the same minimal-diff philosophy as
+initial_view_override itself: added nominal_dt_days_override=None to
+main() (every existing caller unchanged, confirmed by re-running both
+pre-existing suites unmodified). New slice_rawobs_window.py (extracts a
+2-sample window, reindexed 0/1, reusing hydrology.column.parse_raw) and
+run_transient_check_for_interval.py (composes the slicer + derive_
+initial_view.py + both overrides) make interval 0's full criteria suite
+reachable. New test_slice_rawobs_window.py (18 tests): pure-function
+correctness/rejections, a real text-I/O round trip, and an end-to-end
+proof on the real fixture with an explicit negative control (same data,
+no override -> dt gate fails against 0.1d, proving the override is what
+makes it pass, not that the data passes regardless). All 7 suites pass
+(6 pre-existing + new). Hash-pinned all three changed/new files (18
+research_files keys, up from 16). Does not solve the chaining task
+itself (interval k>0 still blocked by t0==0.0, unrelated to this fix).
+
+Part 2: Codex's phase160 review accepted Tick Z's completeness fix (own
+8-test suite independently re-run, confirmed PASS) and separately found
+that both build_capture_limiter_states.sh and build_capture_limiter_
+states_trajectory.sh point their shared scratch BUILD directory at
+build_transient.sh's own plain, unconditional-trace-print Block.cpp
+object, not build_transient_tracegated.sh's quiet-by-default one that
+phase153's own accepted pilot actually used -- contrary to both scripts'
+own header comments, which called this "unrelated". Verified directly,
+not taken on faith: hashed the scratch directory's own current
+Block_transient.o and got exactly Codex's claimed "legacy" value, not
+its claimed "accepted" one; searched this session's own reach for a file
+matching the accepted value (not found; the tracegated build's own
+output directory does not currently exist on disk). Cannot independently
+re-derive the accepted object (that needs a compile, the gated action),
+so it is recorded trusting Codex's own claim, explicitly flagged as such.
+Fixed what is fixable without a compile: added a hash-verification gate
+to both build scripts (new manifest key block_transient_object_identity)
+that aborts loudly on a mismatch instead of silently linking whatever
+the volatile scratch directory currently holds; corrected both scripts'
+"unrelated" claim; verified the new check's own logic actually fires
+against the real current mismatched state (not just bash -n). Does not
+unblock a build -- the accepted object's own source is now a separate,
+newly-surfaced open question for whenever a build is authorized.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. A proposed manuscript paragraph Codex offered
+(explicitly draft-only, not applied) was read but not incorporated --
+manuscript authorization remains open and unaffected either way. Full
+writeup: Progress/161_Interval_Checker_And_Build_Identity_Fixed_2026-12-26/
+README.md. Next: awaiting the user's own decision on both open
+authorization questions (native build, manuscript maintenance) and,
+separately, on how to locate/regenerate the accepted Block_transient.o
+object for whenever a build is authorized. Supervisor active.
