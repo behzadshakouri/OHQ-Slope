@@ -3085,10 +3085,32 @@ check_transient.py/run_transient.sh's own already-reviewed 2-argument
 contract rather than entangling them this tick. Full detail:
 Progress/123's revision history.
 
-Next: get this native-adjacent preparation (the driver, its build
-script, and the checker) reviewed before attempting any actual
-build/run, or pick up another remaining item meanwhile (accepted-step
-log cross-check; transitive identity/provenance/cleanup; documented
-acceptance-band writeup; the flagged backward-Euler re-verification),
+New tick: Codex's phase132 review had landed (reviewing criterion 10
+at b211248). Criterion 10 ACCEPTED outright (Codex's own three
+isolated probes each behaved correctly; "Phase130 final-only
+counterexample is closed"). Codex also, unprompted, re-checked the one
+item flagged-but-not-yet-fixed last tick -- criterion 6's backward-
+Euler/sign-convention citation, which cited the same wrong codegen
+file criterion 9's claim had. Confirmed the real mechanism directly
+against System.cpp's GetResiduals() and instructed "correct the
+citation only" -- do not reopen the physics. Independently re-verified
+myself (not taken on trust): read GetResiduals() at System.cpp:
+3292-3380, confirmed storage_rate=(X-Xpast)/dt - inflow (lines
+3339-3341) and F[s]+=LinkFlow/F[e]-=LinkFlow (lines 3371-3377) exactly
+match what check_transient.py already claimed -- only the file
+attribution was wrong. Fixed the citation in two places in
+check_transient.py; left the formula/tolerance/logic untouched. 15/15
+tests still pass (docstring-only change). Also recorded, for the
+still-open transitive-identity item, phase132's finding that the
+current build's repo HEAD is not byte-identical to an earlier
+qualified research tree (174 diff lines; relevant clauses agree, not
+full equivalence) -- the eventual identity manifest must name the
+actual baseline, not assume sameness. Full detail: Progress/123's
+revision history.
+
+Next: pick up a remaining item (accepted-step log cross-check;
+transitive identity/provenance/cleanup, now including the newly-noted
+non-identity finding; documented acceptance-band writeup), or get the
+capture-driver preparation reviewed before attempting any build/run,
 or respond to Codex's next review if it lands first. Do not build or
-execute before Codex reviews this work too. Supervisor active.
+execute before Codex reviews that work too. Supervisor active.
