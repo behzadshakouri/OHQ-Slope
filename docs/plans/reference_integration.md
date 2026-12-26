@@ -3029,8 +3029,39 @@ test11a) now correctly hard-fails; the initial-time direction (new
 test11b) fires too. 14 of 14 regression tests pass. Full detail:
 Progress/123's revision history.
 
-Next: pick up one of the remaining three items (accepted-step log
-cross-check; transitive identity/provenance/cleanup; documented
-acceptance-band writeup), or respond to Codex's next review if it
-lands first. Do not build or execute before Codex reviews this work
-too. Supervisor active.
+Same tick: Codex phase131 landed too (reviewing criterion 9 at
+f16a4ba), with a real correction -- the criterion-9 text cited
+OpenHydroQual/codegen/runtime/ohq_massbalance.h and codegen/src/
+EmbeddedRuntime.cpp as "the solver's own" logic and claimed rigid
+blocks (Head, Cap) can never go limited. Both WRONG: confirmed
+directly that build_transient.sh compiles aquifolium/src/System.cpp
+(the interpreter), never codegen/ at all. Re-read from the actual
+source: System.cpp's real switching loop (OneStepSolve, ~2926-2962)
+has no rigid exclusion, and SetLimitedOutFlow (~2969-3013) propagates
+the limited status through rigid neighbors. Retracted the claim in
+check_transient.py's docstring/comments (correction notes added, not
+silently rewritten) and widened criterion 9's own check to cover all
+94 state-vector coordinates (Head/Cap included), not just the 40
+Water nodes plus Rain/Collector the wrong exemption had limited it
+to. Endpoint-negativity is demoted from "closes the limiter item" to
+"a useful sanity diagnostic" per phase131's own wording -- the actual
+requirement needs each block's accepted GetLimitedOutflow()/
+GetOutflowLimitFactor() read directly, which System.cpp already
+exposes via WriteBlocksStates/WriteLinksStates (confirmed, never
+called in System.cpp itself) but needs a small main.cpp addition to
+capture -- prepared as the next task, not implemented here (a native-
+driver change is bigger and different-in-kind from this tick's
+checker-only work). Also flagged, not yet re-verified: criterion 6's
+backward-Euler citation references the same wrong file. Verified: new
+test10c confirms a negative Cap storage (previously wrongly exempt)
+is now caught. 15 of 15 regression tests pass. Full detail:
+Progress/123's revision history.
+
+Next: prepare the main.cpp capture addition for accepted limited-
+flags/correction-factors (read-only investigation first, confirm
+scope before any native-driver edit), or pick up another remaining
+item (accepted-step log cross-check; transitive identity/provenance/
+cleanup; documented acceptance-band writeup; the flagged backward-
+Euler re-verification), or respond to Codex's next review if it lands
+first. Do not build or execute before Codex reviews this work too.
+Supervisor active.
