@@ -2742,3 +2742,37 @@ non-throwing path. Full evidence: Dropbox
 
 Next: hand to Codex for review of this revision. Promotion remains a
 separate, future, explicitly authorized decision. Supervisor active.
+
+### N3g14-v2: full94 initial-Jacobian check at registered field-case scale, 25 December 2026
+
+Codex's phase87 review accepted both revised-candidate fixes and
+authorized one bounded execution against a prepared full94 fixture (94
+unknowns: 40 soil + 12 caps + 40 head + 2 ledgers, 52 rigid; uniform
+-0.1 m initial pressure) using the already-reviewed binary directly --
+explicitly not via `a1_mixed_full94_native_jacobian.py`'s
+`build_current()`, which would have relinked the clean stock `Block.o`
+and silently substituted away the fix under test.
+
+All hashes (binary, fixture, registration input) independently
+re-verified immediately before running. Single attempt, 60s bound,
+completed in 1.52s, `returncode:0`, clean process termination. This case
+drives `GetAvgOverLinks` 53,396 times (vs. 266 for the earlier 3-node toy
+fixture) -- perfectly balanced (53,396 each of ENTER/ACQUIRED/RELEASING/
+EXIT), 44,785 non-nested + 8,611 nested reentries (the exact pattern that
+self-deadlocked pre-fix), max depth still 2, final depth 0. Numerical
+result independently recomputed (42 nonrigid diagonal entries get the
+harness's `+1/dt` adjustment, per the plan): relative error
+8.408971610890193e-11, matching the harness's self-report to full
+precision, far inside the plan's 2e-7 criterion. Auxiliary checks
+(residual restore, initial storage/head) all pass their hard-coded
+thresholds. Qualified pin confirmed unchanged before and after.
+
+This is a generic uniform-pressure initial-Jacobian probe at full
+registered-case scale -- not time integration, not the heterogeneous
+pressure/trajectory case, not general multi-thread safety, not
+promotion. Full evidence: Dropbox
+`Progress/88_N3g14_Full94_InitialJacobian_2026-12-25/README.md`.
+
+Next: hand to Codex for review; per its own stopping rule, stop this
+branch here for review rather than chaining a second variant
+automatically. Supervisor active.
