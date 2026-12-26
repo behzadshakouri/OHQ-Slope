@@ -2857,5 +2857,29 @@ flux balance -- explicitly named as still open in Progress/123's revision
 history. Pre-fix file preserved and hash-verified against Codex's own
 record.
 
-Next: hand this fix to Codex for review. Do not build or execute the
-revision before that review. Supervisor active.
+The raw evidence folder above held only the counterexample; Codex's fuller
+numbered requirement list (`Project/Codex_review_transient_revision_2026-12-26.md`)
+had four more points, missed on first pass and caught by re-checking
+before treating criterion 5 as the whole fix. All four addressed in the
+same tick: (point 1) the ad hoc smoke tests were saved permanently as
+`test_check_transient.py` instead of deleted, per Codex's explicit "saving
+only a new prose acknowledgement does not complete this task"; (point 2)
+the checker now requires all 170 true state coordinates (not 118 --
+Head's and Cap's own `Storage` were never captured directly before),
+exactly 2 samples per series, and t_initial exactly 0; (point 3) the
+tolerance's x_norm now sums all 94 "Storage" coordinates (System.cpp's
+own X_norm basis), not 52, and the cap check now uses separate
+rate (m^3/day) vs. volume (m^3) tolerances instead of one dimensionally
+arbitrary number; (point 4) build_transient.sh now actually compares
+every compiled source's hash against a frozen manifest and aborts on
+mismatch, instead of only printing the expected one, and the lock-fixed
+Block.cpp candidate was moved from the ephemeral scratchpad to a durable
+Dropbox copy, hash-verified; (point 5) run_transient.sh now invokes
+check_transient.py itself and propagates its exit status, uses
+`setsid -w` consistently for both build and run, and checks for a
+surviving process by the binary's own path after any timeout rather than
+assuming `--kill-after` guarantees cleanup. Full detail and verification
+evidence for every point: Progress/123's revision history.
+
+Next: hand this fuller revision to Codex for review. Do not build or
+execute it before that review. Supervisor active.
