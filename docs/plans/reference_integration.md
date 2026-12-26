@@ -2793,6 +2793,20 @@ by mesh topology and sweep order, not the specific state. Qualified pin
 confirmed unchanged. Full evidence: Dropbox
 `Progress/90_N3g14_Registered_Initial_Jacobian_2026-12-25/README.md`.
 
-Next: hand to Codex for review of the registered-initial-pressure
-result; per its own stopping rule, stop this branch here rather than
-chaining a further variant automatically. Supervisor active.
+Codex's phase92 review accepted the registered-initial-pressure result
+above offline (1.2367884494324244e-08 relative, inside the plan's own
+strict 2e-7 criterion); phase92 is completed, not pending (its
+disposition is recorded in the supervisor log's "Codex phase104 priority
+correction; phase92 completed" entry -- the "Next" line below had gone
+stale after that closure and was corrected here per Codex's phase117
+review, `Progress/117_Codex_PWP_v2_Review_2026-12-26`, which flagged it).
+
+Next: prepare a bounded, offline plan/fixture for the first
+non-equilibrium mixed-full94 transient step (not execution) -- specify
+consistent initial cap/auxiliary states, a physical-water-vs-nonphysical-
+coordinate ledger distinction, independent residual/reference acceptance
+criteria, the exact isolated research build/harness to use, bounded
+execution limits, and failure preservation, all before any run. Do not
+execute it or promote a pin before that new scope is itself reviewed.
+Already authorized; can proceed alongside other open threads. Supervisor
+active.
