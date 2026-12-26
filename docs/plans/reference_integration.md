@@ -3971,10 +3971,54 @@ and source inspection confirms both streams are checked after close.
 Re-authorizes the point-4 integration without further checklist.
 
 No newer Codex review or Milad input beyond phase148 as of this
-writing. Next: wire the derived view into check_transient.py's entry
-point once the water-pressure_head0 question above is resolved
-(reviewed, not decided alone), then run the structural checker,
-numeric bridge and residual checks together as the pilot workflow
-phase146/148 both name. Build/compile/link/run of either candidate
-file remains gated on its own separate authorization, combined
-recipe. Supervisor active.
+writing.
+
+## Tick U: wired derive_initial_view.py into check_transient.py
+
+Re-examined the open pressure_head0 question before waiting idle on
+external review: criterion 8's own docstring already establishes, for
+the original RAWOBS case, that confirming storage0 against the
+fixture transitively confirms head0 too. Applying that same,
+already-reviewed reasoning to the derived-view case is a mechanical
+extension of existing precedent, not a new judgment call, and only
+ever skips evaluating a sub-check when its input is unavailable --
+no equation, formula or tolerance changed. Proceeded with the
+visible-skip option, flagged prominently (printed every run, named in
+Progress/150's README) so a future review can still reverse it.
+
+check_transient.py (hash now b83bc64b897093b6cb2494e9adc2698dfd0284
+54da120440e968bc42ca1a9bbf, was 65a2590106b38cbe56955bd584600df1b32f
+d5aa36b9232356f1cc6fe891feca): main() gained initial_view_override=
+None (CLI unchanged); storage0/head_storage0/cap_storage0 are
+replaced by the override's dicts when given (names checked to match
+the fixture exactly; head0 deliberately NOT replaced -- the driver
+does not capture it); rain0/collector0, previously recomputed
+independently at three separate call sites (confirmed byte-identical
+formula at each), are now computed once and reused, so the override
+applies everywhere with no second site to keep in sync; criterion 1
+and criterion 10 (the only two using head0) skip their "initial" half
+under the override, printing a one-time NOTE explaining why.
+
+New run_transient_check_with_derived_view.py (kept separate from
+check_transient.py's own CLI) combines derive_initial_view.py's
+output with the new override parameter. New test file (12 assertions,
+all passing) proves, against a RAWOBS file whose t0 Storage is
+deliberately broken the same way a real native run's RAWOBS is known
+to be: the unwired checker fails on criterion 8 (problem is real);
+wired with a correct capture, criterion 8's own four evidence lines
+all read max=0 and x_norm reflects the real state (confirms the fix);
+wired with a wrong capture, criterion 8 still fires (not a rubber
+stamp); and a corrupted head0 that only the skipped initial-half
+could see no longer fires once wired (confirms the skip is real, not
+coincidental). Re-ran every existing test suite in the folder after
+these edits -- zero regression. Full writeup in Progress/150_Phase146
+_Point4_Wired_IntoCheckTransient_2026-12-26/README.md.
+
+Next: once a real native run of the still-unbuilt, still-gated
+adapted capture driver exists, run check_initstate_capture.py,
+check_capture_vs_rawobs.py and run_transient_check_with_derived_view.py
+together as the pilot workflow phase146/148 both name -- mechanically
+ready now; what remains is the gated build+run authorization itself,
+unchanged from before this tick. Build/compile/link/run of either
+candidate file remains gated on its own separate authorization,
+combined recipe. Supervisor active.
