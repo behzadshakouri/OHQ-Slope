@@ -3574,3 +3574,47 @@ actionable found. Next: unchanged. Supervisor active.
 
 Same checks, still nothing new (no Codex review past phase139, no
 Milad input, no active job). Next: unchanged. Supervisor active.
+
+## Tick N: Codex phase140 -- two prior overclaims corrected, three offline preparation tasks done, 26 December 2026 (new tick)
+
+Codex phase140 reviewed last tick's failed-transient diagnosis. It
+found two of my own claims overstated: (1) the RAWOBS t=0 value I
+cited as "Water evolving 0 -> 177..." is a cache-read placeholder
+(`PopulateOutputs`/`Observation::Value()`, confirmed from ENGINE_SRC
+source), not a measurement; (2) "NOT a physics/numerics failure" went
+beyond what the 38s logging-overhead benchmark actually proves
+(material overhead, not sole or proven-exclusive cause -- the run's
+own first-step rejection at dt=0.1 is not fully excluded as a
+convergence signal). Both corrected as visible, dated additions (not
+silently edited) in the evidence folder's own README and
+TRANSITIVE_IDENTITY_MANIFEST.md.
+
+Phase140 also confirmed the phase139 attempt is consumed (no retry)
+and authorized three OFFLINE preparation tasks, done this tick, none
+built or run:
+1. A trace-gating diff (`Block_lockfixed_n3g14v2_tracegated.cpp`):
+   gates only the four `[N3G14]` fprintf/fflush pairs behind a new
+   default-OFF `OHQ_N3G14_TRACE` env var; `diff -u` confirms nothing
+   else changed (same lock, RAII guard, loops, sum/count, OpenMP
+   structure). Recorded in the manifest as a new candidate key,
+   separate from the still-accurate record of what was actually
+   built. Not compiled, not syntax-checked, not run.
+2. An initialized-state capture design: audited `BeginStepping`/
+   `AdvanceTo`/`EndStepping` from source, confirmed the placeholder
+   mechanism, and designed (not implemented) a minimal driver using
+   the engine's own existing public `GetStateVariables`/`GetVal` APIs
+   to capture the TRUE initial 94-coordinate state without a second
+   solve, keeping the original placeholder labeled and unmodified.
+3. A revised pilot plan: compared a smaller-scope fixed 0.02d step
+   against a bounded adaptive run to the original 0.1d target with
+   per-step residual checks; recommended the latter (preserves the
+   registered target, smallest *addition* not smallest *target*); named
+   the staged authorization it would seek next without seeking it here.
+
+Both existing offline test suites re-run after the manifest edit:
+still pass. Full write-up:
+Progress/141_Phase140_Response_Offline_Preparation_2026-12-26/README.md.
+Next: await review of this response (or the user's own authorization)
+before seeking the pilot plan's staged step 1 (build-only
+qualification of the trace-gated variant). No build, no run, no
+retry, nothing promoted. Supervisor active.
