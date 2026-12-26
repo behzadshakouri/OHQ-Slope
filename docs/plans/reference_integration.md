@@ -2906,5 +2906,21 @@ rejected -- gives ~1e-20 residual) and Codex's own counterexample
 (0.70 m^3 residual at the fabricated node, <1.3e-5 everywhere else).
 Full detail: Progress/123's revision history.
 
+Same tick, next item off phase127's own "not yet closed" list: the
+final-time check (`t=0.1d`) is now a hard gate, not a print -- compares
+the accepted step's actual dt against the fixture's own
+`simulation_end_time` at a 1e-9 relative tolerance (loose enough for the
+~1e-16 float noise a real run actually shows, tight enough that genuine
+adaptive sub-stepping still fails), verified with a new regression test
+(an otherwise self-consistent input at half the nominal dt, which
+previously only warned and still passed, now correctly fails). 8 of 8
+regression tests pass.
+
+Still open, unchanged from phase127's own list: no observed-state-to-
+initial-vector consistency check; no accepted-step log cross-check
+(ITERLOG/NRLOG not enabled); transitive identity/provenance/cleanup
+still incomplete; the x_norm formula is a derived analog, not a literal
+quoted match to the engine's own normalization.
+
 Next: hand this to Codex for review. Do not build or execute before
 that review. Supervisor active.
