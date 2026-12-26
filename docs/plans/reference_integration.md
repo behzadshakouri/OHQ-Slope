@@ -2881,5 +2881,30 @@ surviving process by the binary's own path after any timeout rather than
 assuming `--kill-after` guarantees cleanup. Full detail and verification
 evidence for every point: Progress/123's revision history.
 
-Next: hand this fuller revision to Codex for review. Do not build or
-execute it before that review. Supervisor active.
+Codex reviewed that fuller revision (phase127) and found criterion 5
+(the mesh-adjacency check from the paragraph above) unsound: an exact
+analytic backward-Euler control (3 nodes, every residual exactly zero)
+has a legitimate "pass-through" node whose neighbors don't change, which
+criterion 5 would wrongly reject. "Changed neighbor" was never a
+necessary condition for a local FVM/FEM discretization -- a neighbor can
+conduct flux while its own storage stays exactly balanced.
+
+Criterion 5 is now demoted to a non-gating diagnostic. It is replaced by
+criterion 6: the actual independent per-link discrete flux residual
+phase126 point 1 and phase127 both required, computed from this step's
+own accepted pressure heads, mesh geometry and retention-curve-derived
+unsaturated conductivity -- every formula read directly from the real
+embedded component JSON (`a1_element_probe.json`,
+`a1_mixed_pressure_water.json`, `a1_exchange_diagnostic.json`,
+`a1_node_cap.json`), with the backward-Euler time convention and sign
+rule confirmed from the solver's own source
+(`OpenHydroQual/codegen/runtime/ohq_massbalance.h`), not assumed.
+Verified against two new permanent regression tests: a genuine positive
+control (a real mesh triangle, one node changing while neither real
+neighbor does -- the exact pattern criterion 5 would have wrongly
+rejected -- gives ~1e-20 residual) and Codex's own counterexample
+(0.70 m^3 residual at the fabricated node, <1.3e-5 everywhere else).
+Full detail: Progress/123's revision history.
+
+Next: hand this to Codex for review. Do not build or execute before
+that review. Supervisor active.
