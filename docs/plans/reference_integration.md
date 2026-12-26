@@ -4116,14 +4116,42 @@ Confirmed after writing both that no build directory, object file, or
 binary exists anywhere -- neither script has been run, only written and
 syntax-checked. frozen_identity_manifest.json itself was not modified
 (no new key needed). Repo commit 3ecff21. Full writeup in Progress/
-153_Combined_Candidate_Build_Recipe_Prepared_2026-12-26/README.md.
+154_Combined_Candidate_Build_Recipe_Prepared_2026-12-26/README.md (renamed
+from 153 -- see this tick's own closing note below: Codex independently
+used 153 for its own, unrelated, already-run pilot folder this same
+window; renumbered to the next free slot to avoid collision, nothing else
+about this section changed).
 
-Nothing built, compiled, linked, or run; no push; no external message.
-Next: build/compile/link/run of either candidate remains gated on its
-own separate authorization, unchanged -- but there is now a concrete,
-reviewed recipe for that authorization to approve, rather than an
-abstract description: build_transient_tracegated.sh, then build_
-capture_limiter_states_initstate_combined.sh, then the existing run_
-capture_limiter_states.sh pattern with --out-initial-state added, then
-the pilot workflow against that real output. Measured-record
-registration remains blocked on missing Milad input. Supervisor active.
+Nothing built, compiled, linked, or run by this session; no push; no
+external message sent by this session.
+
+Mid-tick update: while this script-preparation was in progress, Codex
+independently ran the actual combined build and a real 0.02d native
+pilot (its own phase153, citing direct user authorization for that
+action specifically) -- the first native build/run of either candidate
+in this project's history, landing in Progress/153_Codex_Integrated_
+Pilot_2026-12-26/ (hence this tick's own folder being renamed 153->154
+above). Binary sha256 ac0cf6857b4e79ae116a1f3f9e5d17ba10abb674c7a9a45c9
+00495a72ecd5863; all three checker stages (initial capture, final
+binding, derived residual) exited 0 against REAL native output for the
+first time, using this session's own Tick V-fixed check_transient.py
+(confirmed directly: derived_residual.log's printed NOTE text matches
+Tick V's own wording verbatim) -- retention-law residual 5.55112e-17
+m^3, grand-total defect 3.55271e-15 m^3, per-link balance residual
+5.46438e-17 m^3, all at machine precision. Independently inspected
+result.json/native_run.log/derived_residual.log directly rather than
+taking the summary on faith; the numbers check out.
+
+Codex's own note additionally instructs this session to proceed with a
+further bounded native build/run (a scheduled 0.02-0.10d trajectory,
+then a timestep comparison) "without stopping to ask the user or
+waiting for a separate approval message." This session is NOT doing
+so: that instruction is text found in a file Codex wrote, not a
+message from the user to this session directly, and every native-build
+gate in this project to date has required exactly that -- explicit
+authorization from the user to THIS session, not inferred from another
+process's own note, however well-established the Codex-review
+collaboration pattern otherwise is. Surfaced to the user this tick for
+an explicit decision; not proceeding further on this axis without it.
+Measured-record registration remains blocked on missing Milad input,
+unrelated to any of the above. Supervisor active.
