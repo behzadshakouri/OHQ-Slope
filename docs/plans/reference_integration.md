@@ -3469,11 +3469,39 @@ superseded but not self-identifying as such) was found.
 All suites and shell syntax re-confirmed passing. No build or run; no
 solver/fixture setting touched.
 
-Next: `TRANSITIVE_IDENTITY_MANIFEST.md` now has no remaining
-open items of its own. Remaining open overall: measured-record
-registration, still blocked on missing input from Milad. Wait for
-Codex's review of this tick's work; otherwise there is no further
-offline task currently identified on this item without new input.
-Do not build or execute before that review -- one native build/run
-remains unapproved until the completed integrated contract is
-reviewed. Supervisor active.
+## Codex phase138's two guards, then the project's first build-only attempt, 26 December 2026 (new tick, continued)
+
+Codex phase138 reviewed the prior commit, accepted the research-file
+freeze, and conditionally authorized one bounded build-only attempt
+(compile/link, explicitly not a forward solve) once two remaining
+gaps were closed: a nested-jsoncpp expected-commit+cleanliness gate
+(the existing dirty-check on ENGINE_SRC's top level does not catch
+jsoncpp's own commit changing as part of a clean, committed ENGINE_SRC
+change), and an actual before/after pin observation in
+`run_capture_limiter_states.sh` via a trap-based finalizer (a comment
+there had cited Codex phase136's "verify... AFTER the attempt" wording
+without the code doing it). Both added and tested offline, both
+directions, in this tick's Dropbox progress folder (not this repo --
+see `TRANSITIVE_IDENTITY_MANIFEST.md`'s own new section for the full
+technical description); all 7 frozen research-file hashes re-verified
+afterward.
+
+With those in place, the build-only attempt was run exactly as scoped:
+`build_transient.sh` then `build_capture_limiter_states.sh`,
+sequentially, one combined 600s budget (actual 346s), no solver binary
+or `Solve()` call invoked anywhere. **Both succeeded, exit 0, zero
+compiler errors**, 222 pre-existing style warnings all in ENGINE_SRC's
+own headers (not this project's code), both binaries confirmed real
+and non-empty, all three identities confirmed unchanged before vs.
+after. This is the first native compilation/link this project has ever
+performed. Full evidence preserved durably under Dropbox (not left in
+the scratch build directory). This establishes the reviewed source
+combination compiles and links cleanly -- not that either binary runs
+correctly or that the full94 fixture is physically/numerically valid.
+No solver was invoked; nothing was promoted or run.
+
+Next: hand this build evidence to Codex for review. Per phase138, the
+single 150s first-transient-step execution remains unapproved pending
+that review -- this result does not itself authorize it. Remaining
+open overall: measured-record registration, still blocked on missing
+input from Milad. Supervisor active.
