@@ -2910,11 +2910,18 @@ Same tick, next item off phase127's own "not yet closed" list: the
 final-time check (`t=0.1d`) is now a hard gate, not a print -- compares
 the accepted step's actual dt against the fixture's own
 `simulation_end_time` at a 1e-9 relative tolerance (loose enough for the
-~1e-16 float noise a real run actually shows, tight enough that genuine
-adaptive sub-stepping still fails), verified with a new regression test
-(an otherwise self-consistent input at half the nominal dt, which
-previously only warned and still passed, now correctly fails). 8 of 8
-regression tests pass.
+~1e-16 float noise `parse_raw`'s own day-to-hour conversion produces for
+an exact 0.1d step, confirmed directly -- not evidence of a native run,
+which has not happened; the same noise any input shows from this
+conversion -- tight enough that genuine adaptive sub-stepping still
+fails), verified with a new regression test (an otherwise self-
+consistent input at half the nominal dt, which previously only warned
+and still passed, now correctly fails). 8 of 8 regression tests pass.
+Correction, same day (per Codex phase129): this paragraph originally
+read "a real run actually shows", which could imply a native execution
+had happened -- it had not; the case exercised was synthetic test data
+run through the real checker, never the real solver. Corrected here and
+in check_transient.py's own docstring and Progress/123's README.
 
 Still open, unchanged from phase127's own list: no observed-state-to-
 initial-vector consistency check; no accepted-step log cross-check
@@ -2938,5 +2945,34 @@ at-rest baseline (confirms no false-FAIL) and a deliberate corruption
 (confirms each new check actually fires). 9 of 9 regression tests pass.
 Full detail: Progress/123's revision history.
 
-Next: hand this to Codex for review. Do not build or execute before
-that review. Supervisor active.
+New tick, 26 December 2026: Codex phase129
+(Progress/129_Codex_Cap_Collector_Review_2026-12-26) reviewed the
+99813f5 update with its own five independent synthetic probes (not a
+rerun of the worker's own tests) and **accepted the cap/Collector
+equations and the final-time hard gate**, in the same single-step/
+unlimited-flow scope as phase128. It also caught an imprecision in
+this project's own prior wording: language describing the
+`2.4000000000000004h` floating-point artifact as noise "a real run
+actually shows" could be read as implying a native OHQ execution had
+occurred. It had not -- the case exercising that gate was always
+`test_check_transient.py`'s own hand-built synthetic data, run through
+the real *checker*, never the real *solver*. The noise itself is
+genuine and correctly explained (it is `parse_raw`'s own `*24`
+day-to-hour conversion applied to an exact 0.1d value -- ordinary
+IEEE float64 rounding, present in any input using this conversion,
+synthetic or not); only the "real run" phrasing was wrong. Corrected
+in check_transient.py's docstring, Progress/123's README, and this
+file's own prior "Next" entry (above).
+
+Phase129 reconfirmed the same remaining-contract list as phase128
+(no new items): initial-state/Head94-mapping cross-check; source-
+checked accepted-series initial/rollback semantics plus logs;
+explicit limiter statuses/factors inactive/unity or exact limited
+equations; justified numeric norms/bands rather than claimed solver-
+normalization equivalence; transitive identity/provenance/cleanup
+evidence. Cap/Collector/final-time work "now stays closed absent
+changes," as does phase128's soil core.
+
+Next: pick up one of the reconfirmed remaining-contract items above.
+Do not build or execute before Codex reviews that work too. Supervisor
+active.
