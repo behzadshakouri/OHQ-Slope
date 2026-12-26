@@ -3159,8 +3159,29 @@ headers to match. Both Python test suites re-run as a sanity check
 (no .py logic touched): still 15/15 and 11/11 passing. Full detail:
 Progress/123's revision history.
 
-Next: this restructuring has not yet been reviewed by Codex -- wait
-for that review, or pick up another remaining item meanwhile
-(accepted-step log cross-check; transitive identity/provenance/
-cleanup; documented acceptance-band writeup). Do not build or execute
-before Codex reviews this work too. Supervisor active.
+New tick, no new Codex review had landed (still phase134): picked up
+the transitive identity/provenance item instead of waiting idle. Wrote
+a new TRANSITIVE_IDENTITY_MANIFEST.md (Progress/123) naming the actual
+build composition explicitly -- "the 262a66d+N3g14v2-lockfix baseline"
+-- rather than the ambiguous "unchanged earlier research binary"
+phase132 flagged: OpenHydroQual submodule pinned at 262a66d (confirmed
+via git ls-tree HEAD) for every source except Block.cpp, which is
+deliberately replaced by the durable lock-fix candidate from the
+Progress/79-90 investigation, both already hash-verified by
+build_transient.sh. Checked, not assumed, that frozen_identity_manifest.json's
+recorded freeze point (32fb4c6, 13 commits behind HEAD) still holds --
+the OpenHydroQual submodule pointer hasn't moved across that gap.
+Documents, without resolving, the still-open 262a66d-vs-15f2cd3
+non-identity, and records Codex's own suggested alternative (use the
+isolated 15f2cd3 source instead) as an open question for the human
+operator, not decided here -- that would be an engine-level source
+change outside this worker's authorization. No build, run, or
+verification-code change made. Full detail: Progress/123's revision
+history.
+
+Next: wait for Codex's review of the sole-executable restructuring
+(still pending), or pick up another remaining item meanwhile
+(accepted-step log cross-check; the dependency/toolchain and cleanup
+half of the identity item just started; documented acceptance-band
+writeup). Do not build or execute before Codex reviews this work too.
+Supervisor active.
