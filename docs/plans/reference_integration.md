@@ -4285,4 +4285,57 @@ Nothing built, compiled, linked, or run; no push; no external message.
 Next: awaiting the user's own decision on the native-build authorization
 question -- still open since Tick W, unchanged by Codex's phase156
 claim. Measured-record registration remains blocked on missing Milad
-input, unrelated to any of the above. Supervisor active.
+input, unrelated to any of the above.
+
+## Tick Z: wrote the trajectory driver's missing build script; confirmed the per-interval chaining shortcut does not work
+
+Both open authorization questions (native build since Tick W, manuscript
+maintenance new in Tick Y) remained unanswered at this tick's start, and
+the repo/tracking docs were unchanged since Tick Y's close. Looked for
+genuinely different unblocked work rather than repeating a status check.
+
+Investigated whether Codex's phase156 "complete the consumer" chaining
+ask could be realized cheaply by calling check_transient.py's own
+existing, frozen main() once per interval via its already-exposed
+initial_view_override parameter, avoiding any refactor of that 1565-line
+file. Confirmed by reading the function directly that this does not
+work: main() hard-gates t0==0.0 exactly and checks elapsed dt against
+the fixture's own single declared simulation_end_time, both independent
+of the override and both baked into control flow. A slice for any
+interval after the first would fail immediately, for reasons unrelated
+to the override. This confirms Tick Y's deferral was for the right
+reason, now with the concrete mechanism identified rather than a general
+size estimate.
+
+capture_limiter_states_trajectory.cpp has never had its own build
+script -- only its single-target sibling's exists. Wrote
+build_capture_limiter_states_trajectory.sh: the existing script with
+four enumerated changes (candidate hash-check added, source/binary names
+swapped, same stock objects and link list otherwise). The external-SDK-
+header check reuses the existing manifest key rather than inventing one:
+confirmed by direct g++ -M scan (a dependency scan producing no object
+code, not a compile -- the same distinction already drawn and acted on,
+by a prior tick of this session, for the initstate-combined build
+recipe) that the trajectory candidate's extra #include lines are all
+libstdc++/libc headers the check's own grouping already excludes, and
+that all four tracked groups come back byte-identical (157/642/55/2
+files) to the existing recorded hashes. Verified by hand: bash -n clean;
+diff against the sibling script with names normalized shows no
+unintended difference in any compile/link flag or object list.
+
+Hash-pinned the new script into frozen_identity_manifest.json (15
+research_files keys now). All 6 existing test suites still pass
+(unaffected). A full run-script companion (execution harness, RAWOBS-
+window slicer for interval-0 physical validation via check_transient.py,
+metadata binding for N accepted steps) was scoped and explicitly
+deferred to its own later tick, same reasoning as the chaining task:
+genuinely separable, not rushed in alongside this tick's own smaller,
+complete deliverable. Full writeup in Progress/
+158_Trajectory_Build_Script_Prepared_2026-12-26/README.md.
+
+No compile, link, or run of anything -- g++ -M was the only compiler
+invocation, a read-only dependency scan, not the gated action. No push;
+no external message. Next: awaiting the user's own decision on both open
+authorization questions, unaffected either way by this tick's work.
+Measured-record registration remains blocked on missing Milad input,
+unrelated to any of the above. Supervisor active.
