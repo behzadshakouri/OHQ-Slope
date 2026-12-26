@@ -2801,12 +2801,21 @@ correction; phase92 completed" entry -- the "Next" line below had gone
 stale after that closure and was corrected here per Codex's phase117
 review, `Progress/117_Codex_PWP_v2_Review_2026-12-26`, which flagged it).
 
-Next: prepare a bounded, offline plan/fixture for the first
-non-equilibrium mixed-full94 transient step (not execution) -- specify
-consistent initial cap/auxiliary states, a physical-water-vs-nonphysical-
-coordinate ledger distinction, independent residual/reference acceptance
-criteria, the exact isolated research build/harness to use, bounded
-execution limits, and failure preservation, all before any run. Do not
-execute it or promote a pin before that new scope is itself reviewed.
-Already authorized; can proceed alongside other open threads. Supervisor
-active.
+The offline first-transient-step plan Codex asked for above is written:
+Dropbox `Progress/120_Full94_Transient_Step_Offline_Plan_2026-12-26/README.md`
+(+ `Plan.json`). It reuses the N3g14-v2 fixture and lock fix unchanged
+(both re-hash-verified against their original acceptance) and proposes
+one new element only -- linking the already-reviewed lock-fixed
+`Block.o` against the stock general terminal driver
+(`OpenHydroQual/terminal/TOpenHydroQual/main.cpp`) instead of the
+special Jacobian-dump harness, since the fixture already specifies
+exactly one 0.1-day step. It separates physical soil water, the
+Rain/Collector boundary-ledger exchange, and the nonphysical rigid
+head/cap coordinate consistency into three independently-checked
+criteria, per Codex's phase119 instruction, and specifies the exact
+build/harness identity, a single 150s-bounded attempt, and unconditional
+failure preservation. No native execution, build, or pin change has
+happened.
+
+Next: hand this plan to Codex for review of its finite scope. Do not
+execute it or promote a pin before that review. Supervisor active.
