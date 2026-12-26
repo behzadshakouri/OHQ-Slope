@@ -3336,3 +3336,97 @@ external SDK compile-time headers. Pick that up next, or wait for
 Codex's review of this tick's work. Do not build or execute before
 that review -- one native build/run remains unapproved until the
 completed integrated contract is reviewed. Supervisor active.
+
+## Phase136's last open item closed, then Codex phase137's five corrections made, 26 December 2026 (new tick)
+
+Two pieces this tick, the second landing mid-tick in response to a
+new review of the previous tick's own work.
+
+**Piece 1 -- phase136's own last-named open item**, closed:
+1. External SDK compile-time headers: `g++ -M` (not `-MM`, confirmed
+   directly to silently omit headers found via the compiler's own
+   implicit search path rather than an explicit `-I` -- a first
+   attempt with `-MM` found zero armadillo/gsl/superlu headers even
+   though `Matrix_arma.h` includes `<armadillo>` directly) against the
+   real compile invocation in both build scripts, grouped by SDK
+   (qt/armadillo/gsl/superlu) and aggregate-hashed (one SHA-256 per
+   group), verified fail-closed before compiling in both scripts.
+   Confirmed armadillo is effectively header-only (`nm -D` on its own
+   `.so`: ~110KB, 772 symbols -- the real numerical logic lives in its
+   642 header files), so this closes a real gap, not a formality.
+   Deliberately not covered: ~363 libstdc++/libc/gcc-internal headers,
+   already covered in effect by the existing `toolchain_identity` pins.
+2. Nested jsoncpp revision/cleanliness: confirmed directly (not by
+   analogy) that the existing `git -C "$ENGINE_SRC" status --short`
+   check already catches this -- added one harmless untracked file
+   inside the real `ENGINE_SRC/jsoncpp/`, confirmed it is reported,
+   then removed it and reconfirmed clean. No new mechanism needed;
+   written up in `TRANSITIVE_IDENTITY_MANIFEST.md`.
+
+**Piece 2 -- Codex phase137's five corrections**, all applied:
+1. A real NaN-bypass bug in the ITERLOG/RAWOBS time comparison
+   (`nan > tolerance` is False in IEEE754, same class of bug this
+   project already fixed once in `check_limiter_states.py`) -- fixed,
+   `math.isfinite()` checked first.
+2. A false claim retracted, not softened: RAWOBS and ITERLOG do NOT
+   read "the same `SolverTempVars.t` with no reassignment in between"
+   -- confirmed directly (`System.cpp:1619,1657-1658,1768`) that
+   `SolverTempVars.t` IS reassigned between the two reads. They still
+   agree, for the narrower reason Codex gave: RAWOBS reads a
+   separately-computed `t_end` from the pre-increment `t`, and nothing
+   reassigns `t` or `dt` between that computation and the reassignment.
+3. The cross-check's scope limitation (single accepted step, no
+   `ResetBasedOnRestorePoint` rewind during the solve) is now stated
+   explicitly -- confirmed a rewind knocks out RAWOBS samples but
+   cannot un-print an already-flushed ITERLOG line, so a rewind would
+   correctly fail this check rather than silently misreport.
+4. `ACCEPTANCE_BANDS.md`'s own English paraphrase of the Newton
+   stopping predicate had the AND/OR backwards (said both
+   relative-residual and state-update tests must be small; the source
+   is an OR of the two, combined with AND on `blocks_balanced()`).
+   Replaced with the literal source line, quoted verbatim, to remove
+   the risk of a second paraphrase error.
+5. `research_files` hashing (added last tick) was check-after-Solve
+   only, not a before-use gate. Added a `research_files` block to
+   `frozen_identity_manifest.json` with frozen expected hashes for all
+   7 research files, verified by a new step 0/5 in
+   `run_capture_limiter_states.sh` before any build/compile/run,
+   failing closed on mismatch -- same pattern as every compiled source
+   and every external SDK header. The after-Solve recording is kept
+   as a secondary, same-execution record, not removed.
+
+Also confirmed, not changed: `per=[...]` is indexed by named solver
+state variables, not a per-block/94-coordinate map (per Codex's own
+clarification; no new mapping required). Confirmed directly from the
+registered static fixture file (`Progress/89.../full94_water.ohq`, no
+build/run needed) that `BlockCount()=94`, decomposed 40 Water + 40
+Head + 12 Cap + 1 Collector + 1 Rain -- the same 94 coordinates the
+Newton solver's "Storage" state vector uses. The limiter CSV's row
+order is confirmed to be exactly System's own `block(i)`/`link(i)`
+iteration, self-identified by its own `name` column already (no
+separate order file needed). Both written into
+`capture_limiter_states.cpp`'s own header.
+
+All pre-existing test suites (`test_check_transient.py` 17/17,
+`test_check_limiter_states.py` 11/11) and all three scripts' shell
+syntax, plus every embedded Python heredoc's own syntax and the
+manifest's JSON validity, re-confirmed passing after every edit.
+Every new check verified fail-closed both directions (real values
+pass; a tampered copy aborts with the exact mismatch) on the real
+files before being trusted, including a bug this process caught in
+itself: step 0/5's first draft did not skip the manifest's own
+`_note` field, which would have crashed with an unhandled exception
+instead of aborting cleanly -- caught by running the real extracted
+code end-to-end, not assumed correct from inspection, then fixed and
+re-verified. No solver/fixture setting touched; no build or run.
+
+Next: phase136's last open item and all five of phase137's
+corrections are closed. Remaining open, unchanged: a cleanup pass
+over which Progress/79-90/123 scratch artifacts are retained vs.
+disposable (`TRANSITIVE_IDENTITY_MANIFEST.md`'s own last item, not
+addressed this tick). Measured-record registration remains blocked on
+missing input from Milad. Wait for Codex's review of this tick's
+work, or continue with the cleanup-pass item next. Do not build or
+execute before that review -- one native build/run remains unapproved
+until the completed integrated contract is reviewed. Supervisor
+active.
