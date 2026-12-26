@@ -2580,3 +2580,44 @@ evidence crop: Dropbox
 
 Next: not yet reviewed by Codex. Sensor/time registration against raw
 logger files remains blocked on external delivery. Supervisor active.
+
+### Lock-interaction audit (gate for the shared-recursive-lock candidate), 25 December 2026
+
+Per Codex's phase80 instruction, audited both required items before
+attempting the shared-recursive-lock candidate, read-only, qualified pin
+confirmed unchanged throughout. (1) Every unnamed `#pragma omp critical` in
+the source tree: `MCMC.cpp` and all six sites in `MCMC.hpp` are not part of
+the full94/water-Jacobian harness build at all (`MCMC.o` absent from its
+Makefile; `CMCMC<T>` never instantiated) -- dead code for this binary. `GA.hpp`
+(2 sites) and `LM.hpp` (1 site) *are* compiled in (`CGA<System>`/`CLM<System>`
+instantiated via `Command.cpp`'s `new CGA<System>(sys)`/`new CLM<System>(sys)`,
+behind script commands the harness never issues), but every one of their
+critical bodies protects only a log file (`detail_GA.txt`) or Qt GUI progress
+text -- nothing touching `Block`/`Link`/`Quan` state. No load-bearing
+synchronization would be lost by giving `GetAvgOverLinks` its own dedicated
+lock. (2) `Quan::_val_lock` (a per-Quan-object `omp_lock_t`, not the unnamed
+critical section) genuinely nests with the global critical lock in *both*
+directions, confirmed by direct line-level tracing: `Quan::GetVal` holds
+`_val_lock` while calling `CalcVal`, which reaches `GetAvgOverLinks` for the
+same `.v`-suffixed pattern N3g13 already found; and `GetAvgOverLinks`'s own
+body calls `Object::GetVal`->`Quan::GetVal`, taking a (different) quan's
+`_val_lock` while the global lock is already held. This is a real,
+previously-undocumented multi-thread lock-order-inversion hazard, pre-existing
+in the qualified pin today, untouched by any single-thread test run so far
+(`OMP_NUM_THREADS=1` throughout) and not fixed by making `GetAvgOverLinks`'s
+own lock recursive (recursive locking only helps one thread re-enter a lock
+it already holds, not two threads each wanting the other's different lock).
+
+Conclusion: audit clears the shared-recursive-lock candidate for its stated,
+narrow purpose (fixing N3g13's single-thread self-deadlock under the same
+`OMP_NUM_THREADS=1` regime already used throughout), with the `_val_lock`
+hazard reported as an explicit residual limitation rather than implied away
+-- consistent with Codex's own protocol, which separately asked for exactly
+this limitation to be stated. Full evidence: Dropbox
+`Progress/82_Lock_Interaction_Audit_2026-12-25/README.md`.
+
+Next: implement and test the shared-recursive-lock candidate itself, per
+Codex's four-point protocol, with the two-thread lock-order control
+specifically exercising the `_val_lock`/global-lock crossing found here (not
+only a same-lock same-thread case). Scoped as its own bounded task. Supervisor
+active.
