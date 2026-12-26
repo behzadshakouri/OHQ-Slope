@@ -4335,7 +4335,35 @@ complete deliverable. Full writeup in Progress/
 
 No compile, link, or run of anything -- g++ -M was the only compiler
 invocation, a read-only dependency scan, not the gated action. No push;
-no external message. Next: awaiting the user's own decision on both open
-authorization questions, unaffected either way by this tick's work.
-Measured-record registration remains blocked on missing Milad input,
-unrelated to any of the above. Supervisor active.
+no external message.
+
+Mid-tick, Codex's phase158 review landed (own folder collision, this
+tick's own Progress folder renamed 158->159): independently ran the
+Tick Y 7-test suite, accepted the streaming/footer fix, and explicitly
+withdrew phase156's own pressure to bypass this session's native-build
+gate -- acknowledging it as session-local and proposing instead to ask
+the user, in a separate conversation, whether to relay authorization;
+nothing in THIS session's own messages has changed, so the gate's status
+is unaffected. Phase158 also found a real, confirmed gap: the claim that
+a killed trajectory run "never" leaves a half-written interval block was
+an overclaim (a SIGKILL can land mid-write of the CURRENT interval, not
+only cleanly between two). Checked directly: check_trajectory_vs_
+rawobs.py's own per-interval binding loop had no check that a block's
+full expected row set was present, so a truncated final block would
+have been silently bound and reported clean. Fixed: added a per-interval
+completeness check against the fixture's own real block names (via
+load_fixture_initial_params, which correctly includes ledgers as blocks,
+not links); corrected the overclaiming wording in both the checker's
+docstring and the driver's own still-unbuilt header comment; added
+test8 (a 47-of-94-block truncated last interval), confirmed non-vacuous
+by direct inspection (real missing names reported). Deliberately scoped
+to block completeness only, not links -- the existing test helper has
+never constructed a link row in any of its 6 prior tests, so covering
+links would need a materially larger rewrite, not a bounded fix to the
+one gap actually found. All 8 tests in this suite, all 5 other suites,
+pass. Re-hashed both files in the manifest, both confirmed to match disk.
+
+Next: awaiting the user's own decision on both open authorization
+questions, unaffected either way by this tick's work or by Codex's own
+course-correction. Measured-record registration remains blocked on
+missing Milad input, unrelated to any of the above. Supervisor active.
