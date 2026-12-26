@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import csv
 import hashlib
+import io
 import json
 import numpy as np
 
@@ -189,7 +190,15 @@ def _read_canonical_csv(path):
     return rows
 
 
-def export_canonical_design(path=CANONICAL_DESIGN_PATH, n_scenarios=N_SCENARIOS, seed=SEED):
+def _rows_to_csv_text(rows):
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=_csv_fieldnames())
+    writer.writeheader()
+    writer.writerows(rows)
+    return buf.getvalue()
+
+
+def export_canonical_design(path=CANONICAL_DESIGN_PATH, n_scenarios=N_SCENARIOS, seed=SEED, overwrite=False):
     """Writes the canonical scenario design (stable scenario_id, every
     parameter, split label) to a CSV, so the frozen study design can be
     checked against a persisted, human-readable export -- not only ever
@@ -197,18 +206,42 @@ def export_canonical_design(path=CANONICAL_DESIGN_PATH, n_scenarios=N_SCENARIOS,
     Progress/117_Codex_PWP_v2_Review_2026-12-26: "complete the
     actual-design export/verify ... exact rows/membership"). Returns the
     written file's sha256.
+
+    Refuses to overwrite an existing file whose content differs from what
+    would be written (a genuinely different design), unless overwrite=True
+    is passed explicitly: a generic export call must not be able to
+    silently replace the frozen canonical reference with a different
+    design at the same path. Re-exporting the SAME design is always a
+    harmless no-op, proven identical byte-for-byte, not merely assumed.
+    Nothing is written to disk when refused -- the content is compared
+    before any write is attempted (Codex review,
+    Progress/118_Codex_Canonical_Manifest_Review_2026-12-26: "Refuse
+    conflicting existing outputs by default, or permit only a proven
+    byte-identical idempotent no-op").
     """
     scenario_set = build_scenario_set(n_scenarios=n_scenarios, seed=seed)
     rows = _canonical_rows(scenario_set)
+    # Compared and written as bytes throughout, never via text-mode
+    # read_text/write_text: csv.DictWriter's default '\r\n' line
+    # terminator survives a raw write unchanged, but read_text()'s
+    # universal-newline translation silently collapses it to '\n' on
+    # read, which would make a byte-identical re-export of the SAME
+    # design look "different" by line-ending alone and wrongly refuse.
+    data = _rows_to_csv_text(rows).encode('utf-8')
     path = Path(path)
-    with open(path, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=_csv_fieldnames())
-        writer.writeheader()
-        writer.writerows(rows)
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    if path.exists():
+        existing = path.read_bytes()
+        if existing != data and not overwrite:
+            raise FileExistsError(
+                f'{path} already exists with different content (a different '
+                f'design); refusing to silently overwrite it. Pass overwrite=True '
+                f'if replacing it with the n_scenarios={n_scenarios}, seed={seed} '
+                f'design is intended.')
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
 
 
-def assert_canonical_design_unchanged(path=CANONICAL_DESIGN_PATH, manifest_path=FROZEN_MANIFEST_PATH):
+def assert_canonical_design_unchanged(manifest_path=FROZEN_MANIFEST_PATH, path=None):
     """Verifies the persisted canonical scenario design two ways: (a)
     against its own recorded digest in the frozen manifest, catching
     direct tampering of the exported file, and (b) against a fresh
@@ -218,12 +251,28 @@ def assert_canonical_design_unchanged(path=CANONICAL_DESIGN_PATH, manifest_path=
     regeneration comparison cannot (Codex review,
     Progress/117_Codex_PWP_v2_Review_2026-12-26: "generator
     identity/digest ... roundtrip/drift tests").
+
+    Validates the configuration of the GIVEN manifest_path (forwarding it
+    to assert_configuration_matches_frozen_manifest), not always the
+    repository's default manifest; when path is not given explicitly, the
+    CSV location is resolved relative to that SAME given manifest_path
+    (from its own canonical_design_path field), not a separately-defaulted
+    path. Without both of these, a caller supplying its own manifest_path
+    would have its configuration silently checked against the default
+    manifest instead, and its design file silently checked against the
+    default CSV instead -- an older version of this function did exactly
+    that (Codex review, Progress/118_Codex_Canonical_Manifest_Review_2026-12-26:
+    "Propagate the supplied manifest and its resolved design path ...
+    Do not silently consult a second reference").
     """
-    assert_configuration_matches_frozen_manifest()
+    assert_configuration_matches_frozen_manifest(manifest_path=manifest_path)
+    manifest_path = Path(manifest_path)
+    manifest = json.loads(manifest_path.read_text())
+    if path is None:
+        path = manifest_path.parent / manifest['canonical_design_path']
     path = Path(path)
     if not path.exists():
         raise AssertionError(f'canonical scenario design not found at {path}')
-    manifest = json.loads(Path(manifest_path).read_text())
     recorded_digest = manifest['canonical_design_sha256']
     actual_digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual_digest != recorded_digest:

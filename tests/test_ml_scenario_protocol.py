@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,25 +121,69 @@ class CanonicalStudyDesignTests(unittest.TestCase):
 
     def test_tampering_with_the_persisted_csv_is_rejected_by_digest(self):
         # Uses a throwaway manifest+CSV pair, never the real project files.
+        # assert_configuration_matches_frozen_manifest always checks
+        # against the live code's actual configuration (Codex review,
+        # Progress/118_Codex_Canonical_Manifest_Review_2026-12-26: "Validate
+        # the actual supplied configuration"), so a custom manifest can only
+        # pass that layer by recording the real configuration -- this test
+        # isolates the CSV-digest check, not the configuration check.
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = Path(tmp) / 'canonical.csv'
             manifest_path = Path(tmp) / 'manifest.json'
-            digest = export_canonical_design(path=csv_path, n_scenarios=30, seed=7)
-            cfg = dict(protocol._current_configuration())
-            cfg['n_scenarios'] = 30
-            cfg['seed'] = 7
+            digest = export_canonical_design(
+                path=csv_path, n_scenarios=protocol.N_SCENARIOS, seed=protocol.SEED)
             manifest_path.write_text(protocol.json.dumps(dict(
                 canonical_design_path=csv_path.name,
                 canonical_design_sha256=digest,
-                configuration=cfg,
+                configuration=protocol._current_configuration(),
             )))
-            self.assertTrue(assert_canonical_design_unchanged(path=csv_path, manifest_path=manifest_path))
+            self.assertTrue(assert_canonical_design_unchanged(manifest_path=manifest_path))
             text = csv_path.read_text()
             tampered = text.replace('train', 'calibration', 1)
             self.assertNotEqual(text, tampered)
             csv_path.write_text(tampered)
             with self.assertRaises(AssertionError):
-                assert_canonical_design_unchanged(path=csv_path, manifest_path=manifest_path)
+                assert_canonical_design_unchanged(manifest_path=manifest_path)
+
+    def test_custom_manifest_with_wrong_version_or_units_is_rejected_not_silently_passed(self):
+        # Codex's exact phase118 probe: copy the real manifest+CSV, mutate
+        # only protocol_version and one parameter's unit, and confirm this
+        # is REJECTED -- an earlier version of assert_canonical_design_unchanged
+        # validated the repository's default configuration instead of the
+        # supplied manifest_path, so this wrongly passed.
+        real_manifest = json.loads(protocol.FROZEN_MANIFEST_PATH.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            csv_name = real_manifest['canonical_design_path']
+            (t / csv_name).write_bytes(protocol.CANONICAL_DESIGN_PATH.read_bytes())
+            cfg = dict(real_manifest)
+            cfg['configuration'] = dict(cfg['configuration'])
+            cfg['configuration']['parameter_units'] = dict(cfg['configuration']['parameter_units'])
+            cfg['configuration']['parameter_units']['ksat_m_day'] = 'incorrect unit'
+            cfg['configuration']['protocol_version'] = 'incorrect-version'
+            manifest_path = t / 'manifest.json'
+            manifest_path.write_text(json.dumps(cfg))
+            canonical = build_scenario_set(n_scenarios=500, seed=20261226)
+            with self.assertRaises(AssertionError):
+                assert_is_canonical_study_design(canonical, manifest_path=manifest_path)
+
+    def test_export_refuses_to_silently_overwrite_a_different_existing_design(self):
+        # Codex's exact phase118 probe: exporting a different design to an
+        # existing path must not silently replace it.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'design.csv'
+            original_digest = export_canonical_design(path=path, n_scenarios=25, seed=11)
+            original_bytes = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                export_canonical_design(path=path, n_scenarios=40, seed=17)
+            self.assertEqual(path.read_bytes(), original_bytes)  # refusal must not mutate the file
+            # re-exporting the SAME design is a harmless, proven no-op
+            same_digest = export_canonical_design(path=path, n_scenarios=25, seed=11)
+            self.assertEqual(same_digest, original_digest)
+            # an explicit overwrite=True still allows a genuine replacement
+            new_digest = export_canonical_design(path=path, n_scenarios=40, seed=17, overwrite=True)
+            self.assertNotEqual(new_digest, original_digest)
+            self.assertEqual(len(protocol._read_canonical_csv(path)), 40)
 
     def test_silent_algorithm_change_is_rejected_even_with_configuration_unchanged(self):
         # A change to latin_hypercube itself, not to any configuration

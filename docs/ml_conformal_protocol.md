@@ -93,6 +93,37 @@ on any scenario_set (tests included); use `assert_is_canonical_study_design`
 only when the claim being made is that a given set IS the paper's frozen
 study design.
 
+**Supplying a custom manifest_path is validated at every layer, not
+assumed.** (Codex follow-up review,
+`Progress/118_Codex_Canonical_Manifest_Review_2026-12-26`.) An earlier
+version of `assert_canonical_design_unchanged(path=..., manifest_path=...)`
+called `assert_configuration_matches_frozen_manifest()` with no argument,
+so it always validated the repository's *default* manifest regardless of
+what `manifest_path` the caller supplied -- a copied manifest with a
+deliberately wrong `protocol_version`/`parameter_units` was wrongly
+accepted, because that mismatch was never actually checked against. It
+also defaulted its CSV `path` independently of `manifest_path`, rather
+than resolving it from the given manifest's own `canonical_design_path`
+field. Both are fixed: `manifest_path` is forwarded to
+`assert_configuration_matches_frozen_manifest`, and when `path` is not
+given explicitly it is resolved relative to `manifest_path` -- so a
+caller validating a custom manifest gets that manifest's configuration
+and that manifest's design file checked, not the repository's default
+pair by accident.
+
+**`export_canonical_design` refuses to silently clobber a different
+existing design.** The same review found that calling it twice at the
+same path with different `n_scenarios`/`seed` silently replaced the
+first export with the second, mode `'w'` giving no warning. It now reads
+any existing file first and raises `FileExistsError` if the content
+would change, unless `overwrite=True` is passed explicitly; re-exporting
+the identical design is still a silent no-op, proven byte-identical
+before any write -- not a textual comparison, since `csv.DictWriter`'s
+`\r\n` line terminator does not survive a `read_text()` round-trip
+(`read_text()`'s universal-newline translation collapses it to `\n` on
+read even though the bytes on disk are untouched), which would otherwise
+make every re-export of the same design look spuriously different.
+
 **Scope.** The scaffold currently carries one scalar target per
 four-parameter scenario row -- adequate for this synthetic placeholder, but
 it does not yet enforce a rainfall-history/trajectory/family grouping or a
