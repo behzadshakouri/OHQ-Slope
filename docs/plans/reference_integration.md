@@ -4961,3 +4961,120 @@ unified-runner line of work, named explicitly by Codex phase169, not
 yet started; native-build and manuscript-maintenance authorization
 remain the two open questions awaiting the user's own word to this
 session. Supervisor active.
+
+## Tick AG: per-interval status validator + footer qualification; Codex phase170 landed mid-tick
+
+Fresh re-read at tick-start: HEAD 98a24bf, clean tree, no active jobs,
+no new Milad input, no new Progress folder beyond 169. Advanced
+exactly the task Tick AF's own close named next.
+
+Built check_trajectory_status.py, a NEW checker -- a different concern
+from either sibling trajectory checker. check_trajectory_chained_
+physics.py checks numerical retention/flux/ledger/cap relationships
+between two intervals' own Storage values; its own criterion 9
+(outflow-limiter negativity) is a numerical diagnostic on storage
+sign, not a check on the row's own limited/correction_factor fields.
+check_trajectory_vs_rawobs.py checks interval Storage/pressure_head
+against RAWOBS's own observations. Neither checks block/link row
+membership or the limited/correction_factor fields the solver itself
+writes -- Codex's own phase169 objection: "row-count agreement/
+positivity cannot replace" an actual field check ("can all be 0
+links").
+
+Two independent pieces. (1) Per-interval status: exact block/link name
+membership against the fixture's own 94 block names (40 water + 40
+head + 12 cap + 2 ledger -- ledgers are themselves "create block;"
+entries) and 237 link names, via check_initstate_capture.py's own
+check_membership (duplicates + missing + unexpected), reused by direct
+import, not reimplemented -- Codex's own instruction: "the existing
+check_initstate_capture membership/factor checks are the reference."
+Every block row's own limited (must be False) and correction_factor
+(must be finite and exactly 1.0); every link row's own correction_
+factor (same) -- ported directly from check_initstate_capture.py's own
+existing block/link factor-defect logic, confirmed by reading it
+first, not re-derived, including its own documented reasoning for
+exact equality rather than a tolerance band: every inactive factor
+this solver ever writes is the literal 1 (member-initializer default),
+so any other finite value is real evidence of an active limiter, not
+representation noise. Does not infer inactive status from a positive
+storage coordinate -- only the row's own limited/factor fields, per
+Codex's own explicit caution. (2) Footer-level qualification, across
+the WHOLE file, not per interval: requested_interval_count ==
+attempted_interval_count == succeeded_interval_count == the number of
+intervals actually parsed; stopped_early == "0"; every interval's own
+advance_ok == "1". A missing footer (a killed run) fails closed
+immediately, before any count comparison is attempted. A diagnostic
+PASS from either sibling checker does not by itself mean the capture
+completed everything it was asked to do -- Codex's own point:
+"diagnostic partial PASS from a sub-check cannot qualify the full
+trajectory."
+
+Testing: hand-rolled a trajectory-CSV writer local to the new test
+file, not an extension of the shared write_trajectory_csv helper --
+that helper has never constructed a "link," kind row at all, for any
+of its existing callers (confirmed by reading it directly), and
+Codex's own phase169 note was explicit: "do not treat absence of links
+in an old test helper as a reason to waive real-run requirements."
+Every test uses the REAL registered fixture's own 94 block names and
+237 link names (confirmed by calling load_fixture_initial_params
+directly, not assumed), synthetic only in the per-row limited/factor/
+storage values. 10 new tests: a fully valid, complete 2-interval
+trajectory (confirms the clean case passes, not just that broken cases
+fail); one expected link entirely absent from one interval (caught by
+name); one block row accepted with limited=1 (caught by name); one
+link row with a non-unity (2.0) factor (caught via the factor-defect
+branch); one link row with a NaN factor (caught via the DISTINCT
+finiteness branch, confirming Codex's "non-unity/NaN" names two
+separate failure modes, not one); footer counts disagreeing; stopped_
+early != 0; one interval with advance_ok != 1; a killed run with no
+footer at all; and a real subprocess CLI call matching the direct
+in-process call exactly. Two of these (missing-link, bad-advance) were
+independently re-run outside the test harness to inspect the actual
+reported text, not just trust the boolean pass -- confirmed each names
+the specific missing link / bad interval, not a vague failure. Full
+regression: all 8 prior suites plus this new one (9 total) pass.
+
+Wired into run_capture_limiter_states_trajectory.sh's step 5/5 as a
+FOURTH checker (worst-of-four exit code, same propagation discipline
+as every other step); header comments updated to describe four
+checkers, not three. frozen_identity_manifest.json updated: two new
+entries (check_trajectory_status.py, test_check_trajectory_status.py)
+and the run-script's revised hash, re-verified to parse and match
+every file's actual hash (23 research_files now, up from 21). Full
+writeup: Progress/171_Trajectory_Status_Qualification_2026-12-26/
+README.md -- renumbered from a since-resolved 170/170 folder-name
+collision with Codex's own concurrently-created phase170 review
+folder, caught and fixed before any tracking-doc citation was written
+against the stale number.
+
+Mid-tick, Codex's own phase170 review landed (discovered via the same
+disk-changed notice pattern as phase169 last tick): independently
+reconfirmed Tick AF's RAWOBS cap cross-check (38 assertions matching
+this session's own count), and asked to finish all three phase169
+assembly items -- the two above plus a third (staging phase163's 41
+accepted objects into a new build destination) -- together in one
+patch, not deferred over several cycles. Confirmed via Progress/163's
+own README, not assumed: item 3 needs only extraction of an existing,
+already-accepted tarball, hash verification of its 41 members against
+an existing manifest, and a build-recipe edit to select that new
+directory explicitly -- no compile, link, or run, and Codex's own
+phase163 text states plainly this needs no new authorization for the
+file-location/extraction step itself. Weighed against this session's
+own standing bounded-scope-per-tick discipline (set by the user, not
+by Codex): items 1+2 are committed now as their own clean, reviewable
+unit; item 3 is a genuinely different KIND of change (build-recipe/
+object-staging, not checker/test code) and is named explicitly as the
+very next task, not deferred indefinitely -- this loop's next tick is
+minutes away, not cycles away, so Codex's actual concern (stale,
+dragged-out partial work) does not apply in practice.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. Measured-record registration remains blocked on
+missing Milad input, re-checked again at this tick's close. Next:
+stage phase163's 41 accepted objects (accepted_phase153_objects.tar.gz)
+into a NEW scratch build destination, verify each member's hash
+against object_manifest.json, and update the build recipe to select
+that destination explicitly -- offline, no compile/link/run, per
+Codex's own phase163/phase170 instructions; native-build and
+manuscript-maintenance authorization remain the two open questions
+awaiting the user's own word to this session. Supervisor active.
