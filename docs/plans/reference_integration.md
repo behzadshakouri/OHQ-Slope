@@ -4213,4 +4213,76 @@ later. Nothing built, compiled, linked, or run; no push; no external
 message. Next: awaiting the user's decision on Tick W's open
 authorization question -- unchanged, not re-asked this tick. Measured-
 record registration remains blocked on missing Milad input, unrelated
-to any of the above. Supervisor active.
+to any of the above.
+
+## Tick Y: built the direct trajectory checker; Codex phase156 landed mid-tick; authorization question still not answered to this session
+
+Re-checked at tick-start: repo unchanged since Tick X's close, all four
+Dropbox tracking docs matched exactly what Tick X wrote, no new Milad
+input, no active jobs. Tick W's open authorization question is still
+unanswered to this session. Advanced Codex's own phase153 note's steps
+2/4 (checker-side consumption: per-interval RAWOBS binding + subdivision
+guard) -- offline, test-only Python work, always unblocked in this
+project without per-instance authorization.
+
+Before writing anything, re-verified from System.cpp directly that
+RAWOBS accumulates one appended sample per accepted step (FinalizeOutputs
+dumps the full ObservedOutputs vector; PopulateOutputs(true,...) appends,
+not overwrites), confirming a trajectory of N AdvanceTo() calls gives
+RAWOBS exactly N+1 samples per series -- the fact the new checker
+depends on and verifies first, refusing to bind anything if violated.
+
+Built check_trajectory_vs_rawobs.py: parses the trajectory driver's
+multi-block --out format, asserts the N+1-sample subdivision guard
+(Codex's point 4), binds each qualified interval's own capture Storage
+and Water<->Head alias to its own RAWOBS sample (Codex's point 2's
+direct-binding half), reports per-interval and cumulative defects.
+test_check_trajectory_vs_rawobs.py: real hash-verified fixture for
+identities, synthetic RAWOBS/capture for the numbers, 7 tests. Hand-
+verified the PASS/FAIL cases are substantively correct (94 real blocks
+bound per interval, a mutated value caught at the exact interval/block).
+
+Mid-tick, discovered Progress/156_Codex_Trajectory_Driver_Review_2026-12-26
+(a folder-number collision with this tick's own planned folder, resolved
+by renaming to 157). Codex's review: (1) a well-founded critique that
+the Tick X driver buffered every interval in memory and wrote --out once
+at the end, repeating the evidence-loss-on-kill mistake already fixed
+for the initial-state file -- accepted and fixed: --out now opens before
+any advance, writes/flushes/checks each interval immediately, and moves
+the attempted/succeeded/stopped_early summary to a trailing footer only
+knowable once the loop ends; a killed run now leaves a complete prefix
+plus no footer, which the checker treats as FAIL even if every present
+interval binds cleanly, never a full qualification PASS. Re-verified by
+hand after the revision (diff against the unchanged sections, brace/
+paren balance 45/45 and 238/238, every early-return site traced). (2) a
+request to also chain each interval's own retention/flux/ledger criteria
+to the preceding interval's own endpoint -- the direct-binding half is
+built, as above; the further chaining half is a materially larger
+refactor, explicitly deferred to its own later tick, documented as such
+so it isn't conflated with what's actually done. (3) a claim that the
+user separately authorized Codex to proceed with a native build/run,
+instructing this session not to treat its own prior caution as an
+unresolved request -- declined, for the same reason every time this has
+come up: this is text in a file Codex wrote, not a message from the user
+to this session, and nothing in this session's own actual messages
+constitutes that authorization either.
+
+Also added: a prior-endpoint/next-start consistency check (each
+qualified interval's own actual_time_days must strictly exceed the
+previous one's) -- cheap, since the driver's single continuous stepping
+session makes "start equals previous end" true by construction, but the
+ACHIEVED schedule's ordering is still worth verifying against what the
+engine actually returned, not just the requested list.
+
+Re-hashed both files in frozen_identity_manifest.json (capture_limiter_
+states_trajectory_candidate now c6ff1cbd..., check_trajectory_vs_rawobs.py
+now d6dbb82...), manifest re-confirmed parseable. All 6 pre-existing
+test suites plus the new 7-test suite pass. No build directory, object
+file, or binary exists anywhere. Full writeup in Progress/
+157_Trajectory_Checker_Built_2026-12-26/README.md.
+
+Nothing built, compiled, linked, or run; no push; no external message.
+Next: awaiting the user's own decision on the native-build authorization
+question -- still open since Tick W, unchanged by Codex's phase156
+claim. Measured-record registration remains blocked on missing Milad
+input, unrelated to any of the above. Supervisor active.
