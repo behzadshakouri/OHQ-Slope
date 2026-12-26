@@ -3871,3 +3871,54 @@ in Tick Q's OWN check_initstate_capture.py, with its own supplied
 synthetic controls -- both independently reproduced (not taken on
 trust) before this tick closes; see the next entry for the fix. Still
 nothing built, compiled, linked, or run. Supervisor active.
+
+## Tick S: closed phase145's two checker gaps and one driver gap; phase146 accepted the bridge
+
+Both phase145 gaps independently reproduced first (ran the pre-fix
+checker directly against Codex's own both_initial_times_wrong/ and
+failed_advance_short/ synthetic CSVs with the real pilot-with-
+observations fixture: both confirmed RESULT: PASS, matching Codex's
+claim) before fixing. (1) advance_ok=0 is now an unconditional,
+separate overall FAIL ("native qualification requires successful
+advancement"), layered on top of the existing structural/consistency
+checks, which stay informational about the preserved partial record.
+(2) Both capture files' own initial-time metadata is now also checked
+against the fixture's own simulation_start_time (confirmed a real,
+explicitly-set fixture quantity, read fresh, not assumed 0), with a new
+tight absolute tolerance, independent of the existing cross-file
+agreement check -- agreeing with each other was never enough if both
+agree on the wrong value. Plus the matching driver gap: both output
+files now check stream status after close(), not just flush() (a
+deferred close-time I/O failure could otherwise be silently reported as
+successful output); softened the adjacent RAII-guard comment so it no
+longer overclaims nothing can throw, per phase145's own caution.
+
+Full suite (19 existing + 2 new: test1c reproduces Codex's own control
+exactly, test1d is a non-zero-start-time positive control guarding
+against a hardcoded-zero shortcut) passes; bridge's own 4 tests
+unaffected and still pass; re-ran all 9 of Codex's phase145 synthetic
+controls, not just the 2 being fixed -- no regression in any previously
+-correct case. Both research-files hashes re-verified/updated in the
+manifest. Full writeup in Progress/147_Phase145_Qualification_
+StartTime_CloseCheck_Fixes_2026-12-26/README.md.
+
+Also found, mid-tick, Codex's phase146 review (Progress/146_Codex_
+Numeric_Bridge_Review_2026-12-26/): independently ran the bridge's own
+four tests against commit 9de6cf2, confirmed the same hashes, and
+accepted the final-value bridge offline -- explicitly noting agreement
+between two representations is internal consistency, not physical
+ground truth, and that this bridge alone does not prove advance
+success, fixture clock correctness, ITERLOG count, or first-interval
+balances (each is a separate, already-built or still-deferred check).
+Explicitly deferred judgment on this tick's three fixes until now
+(not a new requirement). Restates phase143/145 point 4 (the derived-
+initial-view/residual-reuse refactor) in more concrete terms for a
+FUTURE tick, still not started, still out of this tick's scope.
+
+No newer Codex review or Milad input beyond phase146 as of this
+writing. Next: phase143/145/146's point 4 (the derived-initial-view
+refactor of check_transient.py's own residual/time/series gates to
+accept the real captured initial94 vector, plus its positive/negative
+first-interval-balance controls) is the next named, bounded task.
+Build/compile/link/run of either candidate file remains gated on its
+own separate authorization, combined recipe. Supervisor active.
