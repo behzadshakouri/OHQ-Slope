@@ -2435,8 +2435,11 @@ partners, mirroring the already-qualified `a1_mixed_pair.py` pattern.
 Also fixed the identical Head-material omission in the sibling
 `hydrology/a1_mixed_full94_element.py` (not named by Codex; same bug,
 found by checking for the pattern elsewhere; currently dead code, zero
-callers/tests). New tests, `tests/test_a1_mixed_full94_water.py` (3
-tests), use a material deliberately different from both
+callers, but has its own dedicated test,
+`Full94ElementHeadMaterialTests`). New tests,
+`tests/test_a1_mixed_full94_water.py` (3 tests covering both renderers:
+two for `a1_mixed_full94_water.py`, one for the sibling), use a material
+deliberately different from both
 `a1_material.DEFAULT` and the Head type's own hardcoded schema defaults
 (the two are identical, which is why the bug produced plausible-looking
 numbers and went unnoticed) so the tests cannot pass by coincidence;
@@ -2452,3 +2455,25 @@ identity) -- now unblocked by the renderer fixes, but not yet scoped;
 needs its own careful bounded-scope design before any native call,
 consistent with how every other native attempt in this thread has been
 scoped. Supervisor active.
+
+### Codex independently accepted the renderer fix, 25 December 2026
+
+`Project/Codex_review_renderer_fixes_2026-12-25.md`: both defects
+confirmed cleared at offline-preflight scope (4 rendered fixtures, both
+renderers, 40 paired nodes each, 160 checked pairs; max retention
+mismatch 1.111e-16 m^3; all Edge flows confirmed using
+`algebraic_flux/water_scale.s`, 1/day). Explicit: this does not qualify
+native assembly, coupling, convergence or physical accuracy -- offline
+preflight only. One handoff-doc correction made: the sibling file's fix
+does have a dedicated test (`Full94ElementHeadMaterialTests`); an
+earlier note calling it untested was wrong and has been corrected in
+both this doc and the Dropbox handoff.
+
+Next, per Codex's explicit instruction: the bounded `GetAvgOverLinks`
+locking-diagnosis experiment, using a *correct* small fixture (not
+mini_native5's, which remains preserved as liveness-only), with an
+instrumented entry/acquisition/exit trace distinguishing "entering a
+second average" from "acquiring its critical region," full evidence
+retention, and the qualified candidate/production pin left unchanged
+(instrument a separate research copy). Not yet scoped. Supervisor
+active.
