@@ -2839,5 +2839,23 @@ fixture-copy and checker scripts were tested this tick against the real
 registered fixture and hand-built synthetic data respectively (never
 against a real run); no build, no native execution, no pin change.
 
-Next: hand this revision to Codex for review. Do not build or execute it
-before that review. Supervisor active.
+Codex's phase126 review (`Progress/126_Codex_Transient_Revision_Review_2026-12-26/`)
+constructed a counterexample that passed the checker above: all
+prescribed rain credited to one arbitrary non-target interior node, with
+that node's own pressure_head solved to make its retention-law residual
+exactly zero. Criteria 1-4 are each either a per-node self-consistency
+check or a grand-total/ledger check, so none could tell WHERE in the mesh
+a change is physically allowed to appear. Fixed by adding a 5th criterion
+to `check_transient.py` reading the fixture's own mesh-adjacency links
+(`A1 Element Edge`): any changed water node must be a direct rain target
+or adjacent to another changed node. Verified against Codex's own saved
+counterexample (now correctly FAILs, naming the offending node), against
+both of this revision's original smoke tests (no regression), and against
+a new smoke test of a legitimate one-hop diffusive spread (correctly
+PASSes). This is a topology-only necessary condition, not a full per-link
+flux balance -- explicitly named as still open in Progress/123's revision
+history. Pre-fix file preserved and hash-verified against Codex's own
+record.
+
+Next: hand this fix to Codex for review. Do not build or execute the
+revision before that review. Supervisor active.
