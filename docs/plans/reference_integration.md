@@ -4614,3 +4614,123 @@ native-build and manuscript-maintenance authorization (awaiting the
 user's own word to this session), the measured-record registration
 (blocked on Milad input), and the full run-script companion for the
 trajectory driver (deferred to its own future tick). Supervisor active.
+
+## Tick AD: trajectory driver's run-script companion written
+
+capture_limiter_states_trajectory.cpp's own header comment (Tick X/Y/Z)
+named this exact task: "analogous to run_capture_limiter_states.sh,
+which this would need its own companion script for, not written yet:
+that script still has nothing finished on the checker side to invoke
+end-to-end, since the deferred retention/flux/ledger chaining above is
+not built." That precondition changed with Tick AB/AC's chaining module
+and Tick AA's interval-0 full-criteria path (run_transient_check_for_
+interval.py). This tick writes the companion script. Still NOT built,
+compiled, linked, or run, at any point -- gated exactly like
+run_capture_limiter_states.sh and run_transient.sh before it.
+
+Added a thin CLI wrapper (main(), if __name__ == "__main__") to
+check_trajectory_chained_physics.py: that file had none, unlike every
+sibling checker, which run_capture_limiter_states.sh's own step 5/5
+convention needs (a subprocess with a captured log and exit code).
+chain_physics already returns (ok, lines), the identical convention
+check_trajectory_vs_rawobs.py's own main() uses, so this mirrors that
+exactly. Verified via a real subprocess call against the registered
+fixture, not just py_compile: exit code 1, RESULT: FAIL, and the exact
+known Rain-ledger-decrement defect line, matching the direct-import
+result exactly.
+
+Wrote run_capture_limiter_states_trajectory.sh: run_capture_limiter_
+states.sh (787 lines, built across many Codex review rounds) with
+enumerated changes, not a rewrite -- the identity-pin tracking, resource
+re-verification, fail-closed helpers, and process-cleanup logic are
+copied verbatim, since none of that depends on single- vs. multi-target
+operation. Enumerated in the script's own header:
+  1. Builds via build_capture_limiter_states_trajectory.sh, producing
+     capture_limiter_states_trajectory_binary. Step 0 additionally
+     verifies capture_limiter_states_trajectory.cpp against the
+     manifest's own capture_limiter_states_trajectory_candidate key (a
+     gated candidate, not a research_files entry).
+  2. No OHQ_PREBUILT_BINARY fast path: that existed for one specific,
+     already-reviewed single-target digest (phase139); no trajectory
+     binary has ever been built or reviewed, so there is no accepted
+     digest to pin against. Omitted, not silently dropped.
+  3. Run invocation takes --out, --out-initial-state, and --target-times
+     (default 0.02,0.04,0.06,0.08,0.10, the driver's own header's
+     documented example, overridable via $OHQ_TARGET_TIMES) instead of
+     an implicit default -- the driver's own usage message says all
+     arguments are required, with no fallback schedule.
+  4. Three output files, not two: raw_observations.txt, trajectory_
+     states.csv, initial_state.csv. Mechanically verified safe by
+     reading capture_limiter_states_trajectory.cpp's own header:
+     FinalizeOutputs runs once inside EndStepping regardless of how
+     many AdvanceTo() calls preceded it; PopulateOutputs accumulates one
+     sample per accepted step across all of them.
+  5. Metadata binding reuses check_trajectory_vs_rawobs.py's own
+     parse_trajectory_csv (tested, Tick Y/AA) instead of reimplementing
+     CSV parsing a third time. The ITERLOG-vs-RAWOBS cross-check
+     (phase135/137) is ported UNCHANGED: confirmed generic, since it
+     only compares a total accepted-step count and one final time,
+     neither of which depends on how many separate AdvanceTo() calls
+     produced them. research_files hashed into this run's own metadata
+     is this script's own dependency set, not the single-target
+     script's list (which names files this script never invokes).
+  6. Step 5/5 invokes three checkers, not two: check_trajectory_vs_
+     rawobs.py (direct binding, every interval), check_trajectory_
+     chained_physics.py (chained criteria, interval 1 onward, via its
+     new CLI), and run_transient_check_for_interval.py for interval 1
+     specifically (check_transient.py's full criteria set, including 5,
+     8, 10, which the chained module does not and, for 10, structurally
+     cannot cover).
+
+Explicitly NOT addressed, named rather than silently dropped: per-
+interval accepted-step subdivision attribution (the driver's own header
+says this belongs on the checker side and is not built -- this script's
+ITERLOG cross-check confirms only the total count and final time, not
+which interval subdivided if the total exceeds the requested count);
+any check_transient.py criterion for interval 2 onward beyond what the
+chained module already covers.
+
+Verification performed, no native build/run at any point: bash -n
+passes. Step 0's own research-files/candidate check was run for real
+against the live manifest and real files, not simulated -- this caught
+a genuine, pre-existing gap: build_capture_limiter_states.sh and
+build_capture_limiter_states_trajectory.sh were edited by Tick AA
+(commit 31b356d's own documented "fix build-script object identity
+gap") but their manifest hashes were never updated at the time, simply
+because nothing had ever exercised this specific check against those
+two files until now (neither run script has ever run). Confirmed benign
+-- both pass bash -n, both carry Tick AA's own phase160 references,
+their mtimes sit ~2 minutes before that commit's own timestamp -- and
+fixed: both re-hashed, plus check_trajectory_chained_physics.py's
+revised hash and a new entry for this run script itself (21
+research_files keys now, up from 20). Re-ran the check after the fix:
+clean.
+
+Step 4's metadata-binding Python block was extracted VERBATIM from the
+real script file (via awk, not retyped) and run standalone against a
+synthetic but format-faithful 2-interval dataset: a real trajectory_
+states.csv (via the already-tested write_trajectory_csv), a hand-built
+3-sample raw_observations.txt (1 initial + 2 accepted, matching
+FinalizeOutputs's own format), and a matching 2-line run.log. The
+emitted run_metadata.json was checked field by field: accepted step
+count (2, from 3-1), ITERLOG cross-check (passed), interval/footer
+fields correctly cast to real int/bool (not left as the parser's own
+raw strings), and per-interval block/link counts (94/0, consistent with
+this fixture's own 40+40+12+2 block-kind nodes and zero link-kind
+nodes). Every checker invocation's argument count was cross-checked
+directly against that checker's own len(sys.argv) != N gate: check_
+trajectory_vs_rawobs.py (4), check_trajectory_chained_physics.py (3,
+new), run_transient_check_for_interval.py (6) -- all match.
+
+Full regression: all 8 existing test suites still pass, unaffected.
+frozen_identity_manifest.json re-verified to parse after every edit.
+Full writeup: Progress/165_Trajectory_Run_Script_Companion_2026-12-26/
+README.md.
+
+No compile, link, or run of anything, at any point this tick. No push;
+no external message. Next: the run-script companion is now written and
+reviewable -- once native-build authorization is given, this script is
+ready for its own first attempt. Native-build and manuscript-
+maintenance authorization remain the two open questions awaiting the
+user's own word to this session; the measured-record registration
+remains blocked on Milad input. Supervisor active.
