@@ -3179,9 +3179,38 @@ change outside this worker's authorization. No build, run, or
 verification-code change made. Full detail: Progress/123's revision
 history.
 
-Next: wait for Codex's review of the sole-executable restructuring
-(still pending), or pick up another remaining item meanwhile
-(accepted-step log cross-check; the dependency/toolchain and cleanup
-half of the identity item just started; documented acceptance-band
-writeup). Do not build or execute before Codex reviews this work too.
-Supervisor active.
+New tick, Codex phase135 landed: accepted the sole-executable
+restructuring structurally ("the second-replay workflow defect is
+closed structurally... do not rework this one-solve structure") and
+decided the baseline question left open last tick -- use the isolated
+15f2cd3-derived source with the same already-reviewed N3g14v2
+Block.cpp, "no further user permission is required to write the
+build/manifest changes. Do not execute/build yet." Verified this
+directly (262a66d is an ancestor of 15f2cd3; a pre-existing worktree
+at /mnt/3rd900/Projects/OHQ-water-state-tolerance is already at
+exactly 15f2cd3, clean; Progress/86's own provenance.json already
+used this exact commit+Block.cpp combination, Codex-reviewed then).
+Hashed all 41 compiled files under both baselines: only System.cpp
+differs. Rewrote build_transient.sh/build_capture_limiter_states.sh
+to read from that worktree instead of this repo's own submodule
+checkout, with a commit+cleanliness check that aborts if it ever
+moves; rewrote frozen_identity_manifest.json and
+TRANSITIVE_IDENTITY_MANIFEST.md accordingly; preserved every old
+version as *_262a66d_superseded_2026-12-26.*, not deleted. Also fixed
+two concrete bugs phase135 flagged in run_capture_limiter_states.sh:
+the two build steps now share one combined 600s budget instead of
+600s each, and a surviving process is now actually terminated and
+forces a failed outcome rather than only producing a warning; plus
+checked copy/hash command failures explicitly and switched to
+mktemp -d for the output directory. Everything tested directly before
+trusting it (the verification block against real files and against a
+deliberately tampered manifest; the bash quoting pattern against a
+path with spaces/parens; mktemp's atomicity). No build or run. Full
+detail: Progress/123's revision history.
+
+Next: this tick deferred, explicitly, the rest of phase135's list --
+accepted-step/node-link-order capture enhancement; the acceptance-
+bands/units document; compiler/library version-identity enforcement
+-- rather than bundling everything into one tick. Pick up one of
+those, or wait for Codex's review of this tick's work. Do not build
+or execute before that review. Supervisor active.
