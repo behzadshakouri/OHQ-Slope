@@ -3677,3 +3677,46 @@ rounds before being trusted, and a new checker for a new two-file
 format deserves the same care rather than being rushed at the tail of
 an already-large tick. Both existing offline test suites re-verified
 passing after every change this tick. Supervisor active.
+
+## Tick O: the checker and six focused test cases deferred from Tick N, done
+
+New check_initstate_capture.py validates both of the adapted driver's
+output files (the initial-state CSV and the extended final-state CSV),
+against the fixture's own per-family initial-value contract (reused
+from check_transient.py's criterion 8 formulas, not re-derived
+independently) plus structural, cross-file-identity and provenance
+checks. Covers all six items phase142 named: real initialized values
+vs. placeholders; wrong initial family (a Head block's value
+deliberately set to Cap's own uniform 1.0 still fails, since family is
+decided by fixture membership, not by which formula happens to fit);
+final-only Head mismatch, via cross-file block-name identity between
+the two output files; missing/order/time mismatch, including a
+non-finite time field and a missing metadata key; one-step/end-time
+checks (the requested target must match the fixture actually passed
+in, and a successful advance must actually reach it); and fixture
+diff limited to the declared window, by re-running
+prepare_pilot_fixture_0p02d.py itself as a regression check rather
+than re-deriving its diff logic a second time.
+
+test_check_initstate_capture.py: 14 cases, all passing. Two of them
+(limited-flag-set, non-finite correction factor) were added after an
+initial self-review of my own first draft found a real gap: the
+limited/correction_factor columns were parsed but never actually
+validated -- check_limiter_states.py's own equivalent checks can't be
+reused directly, since its parser asserts exactly 4 fields and cannot
+read this 6-column format, so that business logic (finite; exactly
+1.0 unless flagged) was ported in explicitly rather than left silent.
+Caught and fixed before being called done, not after. All three
+offline suites (check_transient.py's, check_limiter_states.py's, and
+this new one's) pass together.
+
+check_initstate_capture.py added to the manifest's research_files (now
+9), re-verified via the exact snippet run_capture_limiter_states.sh
+uses. Its own test file deliberately excluded from the frozen set,
+matching the existing convention for the other two checkers' tests.
+
+Still nothing built, compiled, linked, or run -- this is a checker for
+a driver that does not exist in built form yet. Next: await review (or
+the user's own authorization) before seeking the pilot plan's staged
+step 1 (build-only qualification of the trace-gated and adapted-driver
+candidates together). Supervisor active.
