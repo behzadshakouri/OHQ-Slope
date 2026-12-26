@@ -3009,7 +3009,28 @@ hard-fails, a near-zero-but-non-negative one is reported but does not
 gate. 12 of 12 regression tests pass. Full detail: Progress/123's
 revision history.
 
+Same tick: Codex phase130 landed (reviewing criterion 8, repo_head
+6c4d248), accepting it but answering the worker's own open question --
+"does 'Head Storage->pressure mapping... independently' mean more
+than the initial vector" -- with "yes: at the accepted final state
+too," then demonstrating the gap directly: changing only final
+Obs_Head0_Storage by +100 left the checker's output byte-identical,
+since head_storage1 was parsed but never used in any check. Added
+criterion 10: for each actual Water<->Head A1 Mixed Probe pair (read
+from the fixture's own link lines, asserted a clean bijection over
+all 40, not assumed from naming), at both t0 and t1, compares Water's
+own observed pressure_head against head_scale*(Head.Storage-
+head_origin) from Head's own independently-solved coordinate. Also
+added the "mirrored material/volume/scales" check phase130 asked for
+(each pair's retention-law/geometry params identical, confirmed
+against the real fixture). Verified: baseline shows zero residual
+across all 40 pairs/both times; Codex's own exact counterexample (new
+test11a) now correctly hard-fails; the initial-time direction (new
+test11b) fires too. 14 of 14 regression tests pass. Full detail:
+Progress/123's revision history.
+
 Next: pick up one of the remaining three items (accepted-step log
 cross-check; transitive identity/provenance/cleanup; documented
-acceptance-band writeup). Do not build or execute before Codex
-reviews this work too. Supervisor active.
+acceptance-band writeup), or respond to Codex's next review if it
+lands first. Do not build or execute before Codex reviews this work
+too. Supervisor active.
