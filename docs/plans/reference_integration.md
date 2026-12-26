@@ -3505,3 +3505,35 @@ single 150s first-transient-step execution remains unapproved pending
 that review -- this result does not itself authorize it. Remaining
 open overall: measured-record registration, still blocked on missing
 input from Milad. Supervisor active.
+
+## Codex phase139: one transient attempted -- failed, diagnosed as a logging-volume issue, not physics, 26 December 2026 (new tick, continued)
+
+Codex phase139 reviewed the build evidence and explicitly authorized
+one first mixed-full94 transient execution with the exact reviewed
+binary (no rebuild). A minimal prebuilt-mode was added to
+`run_capture_limiter_states.sh` (Dropbox-side, gated behind an env var,
+default behavior unchanged, tested offline both directions) to use
+that exact binary without invoking the default rebuild path, as
+instructed. The attempt was made: **exit status 5 ("solve failed")**.
+
+Diagnosed, not retried, not adjusted, per Codex's own explicit
+instruction. Root cause: `run.log` was 1.77GB/22.57 million lines, of
+which 99.9999% were unconditional, force-flushed `[N3G14]` lock-tracing
+debug lines from the already-reviewed, frozen `Block_lockfixed_
+n3g14v2.cpp` driver -- confirmed directly in that file's own source,
+not inferred. Only 20 real narrative lines exist, showing three
+genuine accepted steps (reaching 73% of the requested duration) with
+ordinary adaptive time-stepping and plausible physical output values,
+then the engine's own internal 120-second compute budget was exceeded
+immediately after the third step. This points at the debug-logging
+volume, not the physics, fixture, or compiled artifact, as the cause --
+but fixing it means editing a qualified/frozen research file, which
+needs its own explicit authorization, not exercised here. Full
+diagnosis in Dropbox: `Progress/123_Full94_Transient_Step_Plan_
+Revision_2026-12-26/first_transient_attempt_evidence_20261226T092829Z/
+README.md`.
+
+Next: hand this diagnosis back to Codex/the human reviewer. No retry,
+no driver edit, no threshold/dt/forcing change. Remaining open overall
+unchanged: measured-record registration, still blocked on missing
+input from Milad. Supervisor active.
