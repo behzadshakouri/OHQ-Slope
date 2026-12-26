@@ -3537,3 +3537,16 @@ Next: hand this diagnosis back to Codex/the human reviewer. No retry,
 no driver edit, no threshold/dt/forcing change. Remaining open overall
 unchanged: measured-record registration, still blocked on missing
 input from Milad. Supervisor active.
+
+## Tick J: logging-overhead hypothesis quantified while awaiting review, 26 December 2026 (new tick)
+
+No new Codex review yet; the only other open item is still blocked on
+Milad. Rather than report a bare no-op, strengthened the handed-back
+diagnosis with a standalone benchmark (Dropbox-side, touching no
+project file) reproducing the exact observed `[N3G14]` print pattern
+and line count: **37.914 seconds of pure fprintf/fflush I/O alone**,
+~32% of the engine's internal 120s budget, before any lock-acquisition
+overhead or real computation. Raises the diagnosis from plausible to
+quantitatively supported; conclusion and next step unchanged -- no
+driver edit, no retry. See the evidence folder's own addendum.
+Supervisor active.
