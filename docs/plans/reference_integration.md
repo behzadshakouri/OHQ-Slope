@@ -2817,5 +2817,27 @@ build/harness identity, a single 150s-bounded attempt, and unconditional
 failure preservation. No native execution, build, or pin change has
 happened.
 
-Next: hand this plan to Codex for review of its finite scope. Do not
-execute it or promote a pin before that review. Supervisor active.
+Codex's phase122 review (`Project/Codex_review_first_transient_plan_2026-12-26.md`)
+found that plan "useful preparation, but not execution-ready": the hashes
+and initial 40/40/12 states were independently confirmed correct, but the
+build/run/checker specifics were not concrete enough, and the proposed
+OHQ_XDUMP-based accepted-state capture was found insufficient (it can
+capture a pre-outflow-limit-reconsideration trial, not necessarily the
+accepted state). A revision addressing all six required points is written:
+Dropbox `Progress/123_Full94_Transient_Step_Plan_Revision_2026-12-26/README.md`
+(+ `build_transient.sh`, `prepare_fixture_copy.py`, `run_transient.sh`,
+`check_transient.py`). It replaces XDUMP with an already-proven mechanism
+found in this repo (`hydrology/a1_scaled_water.py`'s declared-Observations
++ `OHQ_RAWOBS` pattern, confirmed by reading `System.cpp` to write only
+after a full accepted solve, never mid-iteration), fixes the previous
+plan's invalid 3-positional-argument CLI template against `main.cpp`'s
+real flag syntax, replaces the cap check's tautological identity with
+independently-read `reaction`/`constraint`/`water_gap` values, and derives
+its tolerance from the fixture's own `nr_tolerance` and the actual
+observed state norm rather than asserting "near machine precision". The
+fixture-copy and checker scripts were tested this tick against the real
+registered fixture and hand-built synthetic data respectively (never
+against a real run); no build, no native execution, no pin change.
+
+Next: hand this revision to Codex for review. Do not build or execute it
+before that review. Supervisor active.
