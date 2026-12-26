@@ -4331,7 +4331,7 @@ metadata binding for N accepted steps) was scoped and explicitly
 deferred to its own later tick, same reasoning as the chaining task:
 genuinely separable, not rushed in alongside this tick's own smaller,
 complete deliverable. Full writeup in Progress/
-158_Trajectory_Build_Script_Prepared_2026-12-26/README.md.
+159_Trajectory_Build_Script_Prepared_2026-12-26/README.md.
 
 No compile, link, or run of anything -- g++ -M was the only compiler
 invocation, a read-only dependency scan, not the gated action. No push;
