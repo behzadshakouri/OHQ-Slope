@@ -3720,3 +3720,31 @@ a driver that does not exist in built form yet. Next: await review (or
 the user's own authorization) before seeking the pilot plan's staged
 step 1 (build-only qualification of the trace-gated and adapted-driver
 candidates together). Supervisor active.
+
+## Tick P: layered the Observation declarations onto the 0.02d pilot fixture
+
+No newer Codex review (still phase142), no new Milad input, no active
+job -- advanced the one remaining named-but-deferred item in the pilot
+plan's staged list instead of idling. prepare_pilot_fixture_0p02d.py's
+own header named this: it only ever reads the hash-pinned registered
+original, so it cannot be pointed at an already-produced copy to layer
+observations on after the fact.
+
+New prepare_pilot_fixture_0p02d_with_obs.py applies BOTH changes (the
+two 0.02d setvalue replacements and the same 170 observation
+declarations prepare_fixture_copy.py already makes) to the registered
+original in one pass. Reproduces, rather than imports, the
+observation-building logic, so neither existing frozen file needs to
+change. Verified twice: its own internal difflib assertion (2 removed,
+173 added, nothing else), and independently, by composing the two
+existing already-reviewed scripts separately (prepare_fixture_copy.py's
+output, then a plain sed 0.1->0.02 substitution on it) and diffing the
+result against the new script's own output -- byte-identical. Evidence
+in Progress/141's pilot_fixture_with_observations_verification/.
+
+Added to the manifest's research_files (now 10), re-verified. Still
+nothing built, compiled, linked, or run. Next: await review (or the
+user's own authorization) before seeking the pilot plan's staged step 1
+(build-only qualification of the trace-gated and adapted-driver
+candidates together) -- unchanged from last tick, this tick's work does
+not change what that step needs. Supervisor active.
