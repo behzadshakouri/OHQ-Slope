@@ -4021,4 +4021,69 @@ together as the pilot workflow phase146/148 both name -- mechanically
 ready now; what remains is the gated build+run authorization itself,
 unchanged from before this tick. Build/compile/link/run of either
 candidate file remains gated on its own separate authorization,
-combined recipe. Supervisor active.
+combined recipe.
+
+## Codex phase151 -- 26 December 2026, initial-view integration review
+
+Independent synthetic control (all 170 RAWOBS t0 samples zero, not just
+Storage-suffixed ones) found two remaining integration defects in Tick
+U's wiring: criterion 2's cap-check still read constraint/reaction/
+water_gap raw at t0, and criterion 3's grand-total re-read Rain/
+Collector's raw t0 directly, bypassing the override and silently
+dropping 20 m^3. Proposed a better resolution to the pressure-head0
+question too: derive it from the independently captured Head
+coordinate (criterion 10's own mapping formula) rather than skip
+criterion 1 entirely -- verified not a tautology for criterion 1
+specifically. Also requested a positive balance-only construction test
+for independent_edge_balance. Offline implementation pre-authorized.
+
+## Tick V: closed phase151's two gaps, upgraded criterion 1
+
+Reproduced both named defects independently before fixing (confirmed
+real, hashes matched). check_transient.py (hash now 5aa26527a62d184
+11d7f63cc7bfcb3bf84dab781dd09aec6d143c78058d3d5f7, was b83bc64b897093
+b6cb2494e9adc2698dfd028454da120440e968bc42ca1a9bbf): criterion 1 now
+uses head0_derived = head_scale*(head_storage0[paired head]-
+head_origin) instead of a blanket skip (not a tautology for this
+criterion -- two separate captured coordinates, verified by hand and by
+an 8.3e-17 m^3 retention defect on the matching-capture control,
+matching Codex's own number); criterion 10's initial half alone stays
+skipped (it tests that same mapping directly). Criterion 2's initial
+half now uses the already-independently-recomputed reaction/gap/
+constraint instead of a raw placeholder (feasibility checks run on real
+values; the recompute-defect check is trivially zero for "initial"
+specifically, documented as such). Criterion 3's total0 now uses the
+already-selected rain0/collector0 instead of re-reading RAWOBS raw.
+Also fixed one more instance of the same bug class in the limiter
+diagnostic, found while checking for others. Byte-identical on the
+default (no-override) path throughout.
+
+derive_initial_view.py's docstring updated to describe the resolved
+design (hash now de582305cd51e703cb2ec9dcbc68c39401ff7ceecdbb6bab8a17
+69beecf7771c, was 80d7fb26223498be80c7c07e9c0b1ae4acbfe08a316f7ac5d2a
+8dd043981fcb6) -- no logic change, both fixes live entirely in check_
+transient.py using data already in scope.
+
+test_run_transient_check_with_derived_view.py extended to 22 assertions
+(was 12): new testE reproduces phase151's own more-realistic all-170-
+zero corruption as a permanent regression guard for the cap-check fix
+(testA-D's own narrower corruption never exercised it); testB gained an
+explicit grand-total assertion (this defect was present but unasserted
+in Tick U's own output); testD's stale text assertion fixed; new
+testF/testG implement Codex's own requested positive balance-only
+construction for independent_edge_balance directly (algebra verified by
+hand: residual=0 when storage1 is back-solved from storage0 via a
+zero-storage probe of the same helper; mutating one node's storage0
+produces exactly the expected -water_scale*delta residual at that node
+only). Re-ran all five test suites after every edit -- zero regression
+throughout. Repo commit (pending). Full writeup in Progress/152_
+Phase151_Response_IntegrationGaps_Closed_2026-12-26/README.md.
+
+No newer Codex review or Milad input beyond phase151 as of this
+writing. Nothing built, compiled, linked, or run; no push; no external
+message. Next: per phase151's own closing paragraph, run the structural
+checker, numeric bridge and now-fixed derived residual criteria
+together as the pilot workflow, with coherent hashes and a bounded
+combined build recipe, once the gated build+run authorization for the
+actual native capture is given -- unchanged from before this tick; the
+checking chain itself is now believed complete. Supervisor active.
