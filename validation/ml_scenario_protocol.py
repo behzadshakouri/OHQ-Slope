@@ -34,6 +34,21 @@ def latin_hypercube(n, d, rng):
 
 
 def build_scenario_set(n_scenarios=N_SCENARIOS, seed=SEED):
+    """Builds one fixed Latin-hypercube scenario design and a uniformly
+    random train/calibration/test label assignment over it.
+
+    The scenarios themselves are a space-filling LHS design, not an i.i.d.
+    sample -- LHS stratifies each parameter dimension on purpose, so draws
+    are dependent by construction. What split-CQR's marginal-coverage
+    guarantee actually needs is that calibration and test SCORES be
+    exchangeable; that holds here because, conditional on this one fixed
+    design, `rng.shuffle` assigns labels uniformly at random, so every
+    equal-size calibration/test partition of these particular scenarios is
+    equally likely. This says nothing about robustness to a shifted design
+    (a different rainfall/moisture regime, say) or about conditional
+    (rather than marginal) coverage -- see docs/ml_conformal_protocol.md
+    (Codex phase113 review).
+    """
     rng = np.random.default_rng(seed)
     d = len(PARAMETER_ORDER)
     unit = latin_hypercube(n_scenarios, d, rng)
@@ -51,9 +66,19 @@ def build_scenario_set(n_scenarios=N_SCENARIOS, seed=SEED):
 
 
 def assert_frozen_protocol_unchanged(scenario_set):
+    """Re-derives the scenario set from its own seed and checks it matches.
+
+    Compares split assignment by exact per-scenario membership
+    (np.array_equal on the label array itself), not merely by category
+    counts: swapping one 'train' and one 'calibration' label preserves
+    every count but changes which scenario is in which split, and must be
+    caught here (Codex phase113 review).
+    """
     fresh = build_scenario_set(n_scenarios=len(scenario_set.params), seed=scenario_set.seed)
     if not np.array_equal(fresh.params, scenario_set.params):
         raise AssertionError('scenario params changed -- protocol is not frozen')
+    if not np.array_equal(fresh.split, scenario_set.split):
+        raise AssertionError('scenario split assignment changed -- protocol is not frozen')
     counts = {k: int((scenario_set.split == k).sum()) for k in ('train', 'calibration', 'test')}
     if not (counts['train'] > 0 and counts['calibration'] > 0 and counts['test'] > 0):
         raise AssertionError('a split is empty')

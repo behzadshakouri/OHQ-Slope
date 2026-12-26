@@ -37,6 +37,19 @@ class ScenarioProtocolTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             assert_frozen_protocol_unchanged(s)
 
+    def test_split_membership_swap_is_rejected_even_though_counts_match(self):
+        # Codex phase113 review: swapping one 'train' and one 'calibration'
+        # label preserves every category count, so a counts-only check
+        # passes it undetected. Membership must be compared directly.
+        s = build_scenario_set(n_scenarios=40, seed=17)
+        i = np.flatnonzero(s.split == 'train')[0]
+        j = np.flatnonzero(s.split == 'calibration')[0]
+        original = s.split.copy()
+        s.split[i], s.split[j] = s.split[j], s.split[i]
+        self.assertFalse(np.array_equal(s.split, original))  # the swap did something
+        with self.assertRaises(AssertionError):
+            assert_frozen_protocol_unchanged(s)
+
 
 if __name__ == '__main__':
     unittest.main()
