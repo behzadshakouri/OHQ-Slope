@@ -3605,16 +3605,40 @@ built or run:
    the engine's own existing public `GetStateVariables`/`GetVal` APIs
    to capture the TRUE initial 94-coordinate state without a second
    solve, keeping the original placeholder labeled and unmodified.
-3. A revised pilot plan: compared a smaller-scope fixed 0.02d step
-   against a bounded adaptive run to the original 0.1d target with
-   per-step residual checks; recommended the latter (preserves the
-   registered target, smallest *addition* not smallest *target*); named
-   the staged authorization it would seek next without seeking it here.
+3. A revised pilot plan comparing a smaller-scope fixed 0.02d step
+   against a bounded adaptive run to the original 0.1d target.
 
-Both existing offline test suites re-run after the manifest edit:
-still pass. Full write-up:
+A more specific follow-on, Project/Claude_Implementation_Brief_
+2026-12-26.md, then turned task 2 into real code and gave a firm
+answer for task 3, both incorporated as visible realignments (not
+silent rewrites) rather than left standing against newer guidance:
+- Task 1 revised once more: the thread-id read is now also gated, per
+  the brief's explicit "guard ... their timestamp/thread-id work."
+  Since this can't be verified without compiling the real frozen
+  file, I verified the gate *logic* in isolation instead -- a
+  standalone, non-engine test confirms unset/"0" stay silent, "1"
+  reproduces the original format, and the env var is read exactly
+  once. Never touched the real file or any build script.
+- Task 2 became an actual adapted driver,
+  capture_limiter_states_initstate.cpp (new candidate, original
+  untouched): replaces that driver's one Solve() call with
+  BeginStepping()/an immediate initial94-Storage capture via the
+  corrected GetVal call (3rd argument is an outflow-limiting option,
+  not a "refresh" switch -- left at its default)/AdvanceTo/
+  EndStepping(false), writing the initial snapshot and the final
+  state + limiter data to two separate, explicitly provenance-labeled
+  files. Checker changes and focused tests for this new format are an
+  explicitly deferred follow-on task, not rushed into this tick.
+- Task 3 realigned: the brief names the 0.02d one-step pilot as the
+  actual next recommendation (a deliberate new scope, not a retry),
+  with the 0.1d bounded-adaptive option pushed to a later, separate
+  scope -- superseding my own earlier comparison's recommendation.
+
+Both existing offline test suites re-run after every manifest edit:
+still pass throughout. Full write-up:
 Progress/141_Phase140_Response_Offline_Preparation_2026-12-26/README.md.
-Next: await review of this response (or the user's own authorization)
-before seeking the pilot plan's staged step 1 (build-only
-qualification of the trace-gated variant). No build, no run, no
-retry, nothing promoted. Supervisor active.
+Next: await review of this fuller response (or the user's own
+authorization) before seeking the pilot plan's staged step 1
+(build-only qualification of both prepared candidates together). No
+build, no compile, no link, no run, no retry, nothing promoted.
+Supervisor active.
