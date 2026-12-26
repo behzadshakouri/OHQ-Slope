@@ -8,7 +8,9 @@ at 67.5 mm/h. The simulated rainfall followed an intermittent pattern of 3h
 rainfall followed by 1h pause, starting at 10:00 a.m. and continuing for a total
 of 20h." Cross-checked visually against Figure 8's bar chart (5 identical 3-on/
 1-off cycles, cumulative rainfall step-rising to ~1000mm) -- see
-Progress/80_Rainfall_Interpretation_2026-12-25/README.md for the evidence.
+Progress/81_Rainfall_Interpretation_2026-12-25/README.md for the evidence
+(corrected from an earlier draft's wrong "80" per Codex's independent review,
+Progress/83_Codex_Rainfall_And_Lock_Audit_Review_2026-12-25/README.md).
 
 No renderer currently accepts a time-varying rain rate: hydrology.a1_mixed_
 full94_water.render() (and every other renderer in this repo) takes one constant
@@ -16,6 +18,15 @@ rate_m3_day per node for the whole run. schedule_m3_day() below returns the
 correct intermittent step schedule regardless, ready for whenever a time-varying
 forcing link/renderer exists; apply_area_m3_per_h() exposes the area-conversion
 choice explicitly rather than hiding it behind a default.
+
+SLOPE_BODY_PLAN_AREA_M2 and MODEL_BOX_PLAN_AREA_M2 are explicit *assumed*
+rain-catching areas the source paper's dimensions support, not independently
+established effective-infiltration boundaries (Codex's review, same source as
+above): rainfall delivery is not automatically infiltration, and choosing a
+footprint here says nothing about surface geometry, runoff/collector losses or
+node/column footprint registration for an eventual case. Treat either constant
+as an arbitrary, swappable area for unit conversion, never as a verified
+physical boundary.
 """
 INTENSITY_MM_H=67.5
 ON_HOURS=3.
