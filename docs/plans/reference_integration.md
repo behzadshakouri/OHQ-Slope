@@ -5181,3 +5181,109 @@ docs/plans/reference_integration.md's own broader plan, or a new Codex
 review, at the following tick's fresh read. Native-build and
 manuscript-maintenance authorization remain the two open questions
 awaiting the user's own word to this session. Supervisor active.
+
+## Tick AI: corrected a gap left by Tick AH's own staging fix; Codex phase174 landed mid-tick with the identical fix
+
+Fresh re-read at tick-start: HEAD ec0f556, clean tree, no active jobs,
+no new Milad input, no new Progress folder beyond 173. No new Codex
+review or Milad input at that point. With the phase169/phase170
+three-item list fully closed (Ticks AG/AH), searched the broader plan
+for the next unblocked item per this session's own standing practice:
+N2's and N3's own remaining gates (transient-front/skew; applied
+operator/Jacobian, sampling, boundary/transient) all require either an
+actual native run or missing GeoStudio inputs, confirmed by reading the
+top task table and tracing "sampling" specifically to a1_sampling.md
+(already passed 48 manufactured cases, explicitly NOT the transient/
+physical-validation gate the table still lists as open -- i.e. full
+integration, not the isolated utility, remains gated). FS integration
+and reporting/ML are explicitly deferred by the project's own stated
+sequencing (Codex phase153's own text: "FS uncertainty comes after
+hydrologic representation is assessed"), not a parallel opening.
+Measured-record registration re-confirmed still blocked on the same
+missing Milad input (no newer file under the lab-delivery folder).
+
+Rather than settle for a no-op, advanced a self-identified task named
+in Tick AH's own close: build_capture_limiter_states.sh (the sibling,
+already-accepted, non-candidate script) has the identical stale-
+scratch-directory exposure Tick AH fixed in the trajectory candidate.
+While reading that script to scope the fix, traced whether run_
+capture_limiter_states_trajectory.sh -- the orchestrator that actually
+invokes build_capture_limiter_states_trajectory.sh and copies out its
+binary -- had itself been kept consistent with Tick AH's own edit. It
+had not. Pivoted to fix this instead, a correction to already-committed
+work, and explicitly deferred the originally planned sibling-pair task
+to next.
+
+The gap, confirmed by tracing forward, not assumed: that orchestrator's
+own step 1/5 still ran build_transient.sh first, then looked for the
+resulting binary in the OLD scratch `$BUILD` (`$WORK/build`), unchanged
+by Tick AH's edit to the build script's own separate internal variable
+(a different shell process -- editing one script's local variable does
+not touch another script's own copy of a same-named one). Had this
+ever run as committed: build_transient.sh's own fresh stock-object
+compile would have been pure wasted work, since its output is no
+longer what build_capture_limiter_states_trajectory.sh's own link step
+reads (that script now reads accepted_build_objects/, per Tick AH);
+and the orchestrator's own `copy_or_fail` would have failed outright,
+since the binary now lands in accepted_build_objects/, not the old
+scratch directory the orchestrator was still looking in.
+
+Fixed: `BUILD` now points at `"$HERE/accepted_build_objects"`; step
+1/5 runs ONLY build_capture_limiter_states_trajectory.sh (that script's
+own `set -euo pipefail`, confirmed present at its own top, makes the
+extra `bash -c` wrapper this replaces unnecessary); the stale
+build_provenance.sha256/.txt/build_commands.log copy (build_
+transient.sh's own trace of ITS fresh compile) is dropped, not
+replaced, since there is no fresh stock-object compile left for it to
+describe. A second, smaller gap found while tracing the same edit: the
+research-files dependency list this script hashes into its own run
+metadata (separate from frozen_identity_manifest.json) still listed
+build_transient.sh (no longer a true dependency) and was missing
+check_trajectory_status.py (a real dependency since Tick AG's own
+fourth-checker addition, apparently missed at the time) -- both
+corrected in the same pass, since already open and directly adjacent.
+
+Verified: `bash -n` syntax OK; the edited Python heredoc (the
+metadata-binding block) extracted and `py_compile`-checked
+independently, since `bash -n` alone does not parse heredoc content;
+the edited research-files tuple re-run standalone against the real
+directory, confirming all 10 entries resolve with no
+FileNotFoundError, build_transient.sh absent, check_trajectory_
+status.py present; all 10 existing test suites in the folder (none of
+whose checker .py files were touched this tick) re-run individually,
+all pass -- a confirmation, not an expectation of new failures;
+frozen_identity_manifest.json re-verified after the edit: parses, all
+23 research_files hashes match, the trajectory run-script's own hash
+updated, and the accepted_build_objects_destination entry's own note
+extended with a Tick AI addendum.
+
+Mid-tick, Codex's own phase174 review landed: independently verified
+Tick AH's staging work, then separately found this exact same gap and
+proposed the identical fix (`BUILD="$HERE/accepted_build_objects"`,
+drop build_transient.sh from step 1, keep the existing copy_or_fail).
+Cross-confirmation, not new direction. One addition taken from that
+review: rather than just omitting the stale provenance copy, the
+script now writes an explicit `$OUTDIR/stock_objects_provenance.txt`
+each run, stating plainly that the stock objects are reused/
+historical, not compiled this run, and pointing at the manifest's own
+accepted_build_objects_destination entry for full provenance -- so a
+reader of $OUTDIR alone is not left assuming a missing file by
+accident. Re-verified after this addition: syntax OK, manifest hash
+updated and re-checked. Full writeup: Progress/175_Trajectory_
+Runscript_Build_Path_Fixed_2026-12-26/README.md (renumbered from a
+174/174 folder-name collision with Codex's own concurrently-created
+phase174 review folder, caught and fixed before any tracking-doc
+citation was written against the stale number).
+
+No compile, link, or run of anything, at any point this tick. No
+push; no external message. Measured-record registration remains
+blocked on missing Milad input, re-checked again at this tick's close.
+Next: apply the identical BUILD-path fix pattern to the build_capture_
+limiter_states.sh/run_capture_limiter_states.sh sibling pair --
+confirmed this tick, by inspection, to have the same latent scratch-
+directory dependency (same `BUILD=.../scratchpad/.../build`, same
+hash-guard pattern) -- explicitly deferred, not started, to keep this
+tick's own scope to exactly the gap found and verified above.
+Native-build and manuscript-maintenance authorization remain the two
+open questions awaiting the user's own word to this session.
+Supervisor active.
