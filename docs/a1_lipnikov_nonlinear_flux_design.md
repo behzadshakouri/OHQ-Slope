@@ -512,3 +512,31 @@ interpretive extension of Section 2.2, not attempted here or by Codex);
 the one existence gap; still stationary not transient; then matrix
 assembly/sign/spectrum/boundary-law design. Full writeup:
 `Progress/195_N3_Lipnikov_Unified_324_Face_Check_2026-12-26/README.md`.
+
+## Update: a real bug in the interface branch's degenerate-case coefficient, found by Codex's review, fixed (Tick BJ)
+
+Codex's `Progress/195_Codex_Interface_Branch_Review` found that the
+interface branch's degenerate (same-sign) case reused the homogeneous
+construction's "shared" coefficient (`a_i`, `a_j`) verbatim, when it
+should use the effective, alpha-rescaled coefficients `A_i=a_i*(1-alpha)`,
+`A_j=a_j*alpha` -- since `C_i-C_e=(1-alpha)*(C_i-C_j)` and
+`C_j-C_e=-alpha*(C_i-C_j)`, not `(C_i-C_j)`/`(C_j-C_i)` directly as in
+the homogeneous case. Independently re-derived this identity by hand and
+independently reproduced Codex's own exact numbers (1.03327/0.700780
+broken with the raw coefficient and only an exact-zero guard; 1.34e-14/
+7.67e-15 fixed) before adopting anything.
+
+The committed Tick BH/BI numbers were not themselves wrong: direct
+branch classification confirms `layer_vertical`/`mixed` never entered
+the degenerate branch on any of the 34 real interface faces (always the
+opposite-sign case), and `constant`/`horizontal` always hit the
+amplitude-relative noise floor Progress/194 added -- which happened to
+produce the right number for the wrong reason, exactly what Codex's
+review flagged. The fix replaces that floor with a principled
+exact-zero-only guard, needs no amplitude threshold, and is adopted on
+the strength of the hand-derived algebra itself, which does not depend
+on finding an example. An honest search (all 34 interface faces, both
+fits, a wide synthetic affine-gradient sweep) found no genuinely-large
+same-sign case to test the fix against on real data -- reported as a
+limitation of this tick's testing, not hidden, not fabricated. Full
+writeup: `Progress/196_N3_Lipnikov_Interface_Coefficient_Fix_2026-12-26/README.md`.
