@@ -1177,3 +1177,33 @@ constant (valid only in the inactive regime, where `qB=-R`); in the
 active branch `qB=G*(B-cap)` depends on `delta` through `B`, breaking
 that assumption. Full writeup: `Progress/
 218_N3_Crest_Cap_Branch_Independently_Verified_2026-12-27/README.md`.
+
+## Update: a unified crest-cap + seepage branch helper, with two corrections credited to Codex (Tick CC)
+
+Codex's Progress/219 derived the seepage admissibility law -- the same
+frozen scalar law as crest-cap, specialized to `R=0`, `cap=zB`:
+`HB=min(B,zB)`, `qB=max(G*(B-zB),0)`, admissible inactive only if
+`B-zB<=0`. It also flagged two real issues with Tick CB's own
+Progress/218: (1) its rejection demo substituted a crest-cap example
+where the literal seepage test ("inferred boundary pressure<=0") had
+been asked for -- 218's own README had explicitly flagged this
+ambiguity rather than silently guessing, and Codex confirmed the
+literal reading; (2) its "naive inactive" value used `HP+R/G`,
+dropping the `(a'/b')*delta` cross-term, invisible only because that
+test face has `a'~0`.
+
+Both corrected in one unified helper, `boundary_branch(HP,HQ,R,a_prime,
+b_prime,AB,cap)`, covering both boundaries with input validation.
+Verified: exact reproduction of Codex's 12 crest + 45 seepage
+records/fit from fresh geometry (crest exact, seepage max 2.1e-15,
+`AB`/`G` reconstruction exact); the corrected rejection test on a
+genuinely nonzero-`a'` face (crest 322 split, `a'~0.21`) with a
+deliberately large `delta` so the cross-term is unmistakable (`0.31`);
+invalid-input rejection (negative/zero conductance, non-finite inputs)
+all correctly raise.
+
+Also recorded, credited from Codex directly: Tick CA's qB!=0 DMP
+result is a single-pair, Picard-frozen matrix-entry observation, not
+a whole-system or Newton-Jacobian claim -- consistent with how it was
+always scoped, now stated explicitly. Full writeup: `Progress/
+220_N3_Unified_Boundary_Branch_Helper_2026-12-27/README.md`.
