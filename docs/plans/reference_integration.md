@@ -5619,3 +5619,40 @@ external message, no equation/tolerance/pin change. Measured-record
 registration remains the one item gated purely on missing input
 (Milad's raw logger files).
 Supervisor active.
+
+## Tick AW: second correction round from Codex's follow-up review,
+held position on the 0.0025d authorization question, 26/27 December
+2026 (new tick)
+
+Codex phase182 reviewed Tick AV's correction and found it genuine
+progress, plus five further items, each independently verified before
+acting: (1) Codex argued its own phase181 execution was already
+"under this chat's authorization" -- not adopted; the direct-chat
+authorization is read as bounded to the scope described in Codex's
+handoff as it stood when written, not a standing license for Codex's
+own later decisions; still an open question for the user, not settled
+by restating it. (2) Three real wording errors, confirmed against raw
+data: the opening sentence misattributed the multi-interval "chained"
+checker to phase153's own single-step pilot (which only ever ran
+three single-step checks); "exact grand-total physical water
+conservation" overstated a floating-point bookkeeping defect, reworded
+to "water inventory closed within the declared audit bands"; the
+first-interval criteria description omitted two documented
+derived-initial-view exclusions. (3) A precision fix: only blocks
+carry a `limited` flag, not links (confirmed from the raw CSV); split
+into correct separate counts. (4) A stray LaTeX artifact (`11{,}585`)
+in the Markdown. (5) A real gap in the prior VWC reconciliation: it
+searched only for the literal string "VWC" and missed the Abstract's
+spelled-out "volumetric water content still requires digitization" in
+6 locations (manuscript + standalone abstract, each in Markdown/TeX/
+Word); fixed all six. (6) A stale "Updated 11 December 2026" dateline.
+
+All applied to Markdown/TeX/Word (both documents), rendered and
+visually inspected page-by-page; paragraph counts unchanged (111/111
+manuscript; 11/11 abstract), confirming pure text corrections. A
+second fresh Archive backup was taken first. Full detail: Dropbox
+`Paper/Paper_update_2026-12-26.md`'s "Second correction" section.
+
+One commit this tick (this file only, documentation). No push, no
+external message, no equation/tolerance/pin change, no native run.
+Supervisor active.
