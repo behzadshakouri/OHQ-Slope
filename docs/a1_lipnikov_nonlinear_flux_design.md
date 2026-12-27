@@ -1350,3 +1350,66 @@ Clears a real, previously-unchecked precondition for the eventual
 324-face evaluator Codex named; does not build that evaluator. Full
 writeup: `Progress/
 226_N3_Interface_Support_Sign_Verified_2026-12-27/README.md`.
+
+## Update: Tick CI -- two corrections to the above, and the integrated
+## evaluator itself built and run (2026-12-27)
+
+Codex's `Progress/227_Codex_Evaluator_Implementation_Order` delivered
+two corrections to the Tick CH update directly above, then an
+explicit, insistent request to build the evaluator now rather than
+do another premise-only tick.
+
+**Correction 1 (cell-136/232 cause).** The speculation above ("likely
+a matrix-conditioning/assembly issue") was wrong. Cell 136's side
+lacks an admissible primary harmonic cone at all -- a geometry/cone-
+feasibility failure, the same cause face 232 has -- not a downstream
+matrix issue, since no matrix exists in this project yet. The cell-
+137 side checked above does not resolve the cell-136 side; they
+remain two distinct unresolved faces.
+
+**Correction 2 (sealed-normal fix framing).** The framing above
+("sealed boundaries need a hardcoded, fit-independent normal, not
+per-segment geometry") also overclaimed. An outward normal can be
+computed from any segment when endpoint orientation is handled
+correctly; sealed boundaries do not mathematically require a
+hardcoded rounded normal merely because they are straight -- sealed
+and seepage segments may need opposite orientation signs. Verified
+directly: the seepage-style per-segment normal computed on the actual
+sealed segment at face 106/owner 60 is `(-0.31958988, 0.94755597)` --
+the exact negation of the fixed `(0.31959,-0.947556)` used above. This
+confirms the real issue was an orientation-sign convention difference
+between sealed and seepage segments' own endpoint ordering, not a
+geometric necessity for a hardcoded constant.
+
+**The integrated evaluator.** Built and run per Codex's explicit
+scope: one script, both fits, the fixed boundary_branch helper and
+beta/He-basis equations above, all 324 face IDs traversed, the full
+unsplit `q1`/`q2` decomposed per-side as `A1*delta+bar1` for every
+structural case (ordinary cell, other-crossing homogeneous, sealed,
+seepage, crest) -- `zB` read directly from boundary-face geometry
+(`point[1]`), not fabricated; crest's `R`/`cap` read from Progress
+217's result.json. Four predeclared deterministic states (deep-
+negative, positive, mixed, a local switch fixture solved so one real
+seepage occurrence's own `B` sits exactly at its own `zB`) -- not a
+random sweep. `balanced_flux`'s antisymmetry (proved by hand: exactly
+antisymmetric under the full swap `(q1,bar1,A1,delta)<->
+(q2,bar2,A2,-delta)` in all three branches) checked as an
+implementation-correctness test: max error `8.9e-16` across every
+pairable face, both fits, all 4 states -- floating-point noise only.
+Active/inactive counts for seepage/crest/sealed all self-consistent
+and both switch-bearing roles exercise both regimes across the 4
+states. The 11 physical boundary segments used by two different
+owning cells were checked for reconstruction agreement: 74/88
+comparisons show a nonzero difference, max `0.114` against a state
+head range of ~10 (~1.1%) -- reported factually as an open question
+for the matrix-assembly stage (two different cells' own local
+one-sided estimates of the same distant point, not necessarily an
+error), not resolved here. Full writeup, script and output:
+`Progress/228_N3_Integrated_Evaluator_2026-12-27/`.
+
+Still open, unchanged: the matrix-assembly step itself (still does
+not exist anywhere in this project); how `balanced_flux` is invoked
+across the active/inactive switch within one Newton/Picard iteration;
+the Newton/chord Jacobian risk; the full-fit cell 136/232 gap itself
+(cause now understood, not resolved); which closure to assign a
+shared segment's differing local reconstructions.
