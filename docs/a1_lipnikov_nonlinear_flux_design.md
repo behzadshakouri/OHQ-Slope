@@ -1776,3 +1776,55 @@ and source terms, its own tick; boundary id 1's own closure; the
 cross-material segments' status unchanged, promising geometry, not
 physical validation; no native run or physical-validation claim made.
 (`Progress/241_N3_Full_80ID_Boundary_Supply_Four_States_2026-12-27`)
+
+## Tick CS: cell-interior flux wired for cell-only and canonical-boundary-supported faces; sealed-boundary support explicitly deferred
+
+Advanced Codex's own next-deliverable ask (Progress/241_Codex_Physical_
+Wiring_Acceptance), closing the piece Tick CR deferred. First verified
+Codex's own claimed rainfall figures from first principles rather than
+copying them: called Progress/20's own `assign()` against this
+project's registered `registration.json` rainfall block directly, got
+6.912/0.108/7.02 m3/day and corner owner 181, matching exactly. Also
+checked that Tick CR's own uniform CREST_R/CREST_CAP constants were not
+wrong despite being uniform, all 15 crest faces share the same
+horizontal projection and zB, so the constant and the real per-face
+assignment coincide here, then switched to calling assign() directly
+regardless, per Codex's own correctness-first instruction.
+
+Classified all 322 (full) / 324 (split) already-resolved interior faces
+by what their own decomposition borrows as support, reusing
+pure_geometry_loader's exposed helpers rather than re-deriving the
+geometry: 270 cell-only (both fits), 21 occurrences borrowing a
+canonical seepage/crest boundary (resolved via this project's own
+Progress/240 registry and boundary_branch, never a second choice for
+the same physical id), 1 newly-found face whose own canonical boundary
+choice is boundary id 1 itself (correctly unresolved, not previously
+catalogued), 31/33 occurrences borrowing a sealed boundary (the old
+per-side evaluator's own ap_bp_AB/eval_side has a formula for this, not
+yet independently exercised against the new evaluator's own
+bookkeeping, so deferred rather than grafted in under time pressure),
+and the pre-existing 232/249 infeasible pair (full only, unchanged).
+
+Wired qB for all 39 non-sealed boundary ids and integrated Q=q_dif*
+face_area (not density, verified necessary from unified_face_check's
+own target_flux convention) for the 290 resolved interior faces into
+assemble_storage_rate_validated, with cell_source={181: 0.108} under
+source_reference, at the same 3 synthetic states, both fits. 142/182
+cells resolve every state (resolution depends only on geometry); the
+40 unresolved cells are exactly the union of cells touching a deferred
+sealed-supported face and cells touching a truly-unresolved face, no
+cell slipped through unchecked. Spot-checked cell 71 by hand: sign and
+magnitude correct in all 3 states.
+
+Built a small, fully-known 2-cell toy fixture, independent of mesh
+geometry, to verify Codex's own requested global bookkeeping identity:
+summing every reservoir's change (soil dW, Rain loses R, crest Excess
+gains E, seepage exterior gains qB, corner source) gives exactly 0 to
+machine precision in both the active and inactive branch. Did not sum
+the real mesh's own partial result and call it conservation, per
+Codex's own caution.
+
+No repo code changed this tick (no new reusable function was clean and
+settled enough to promote without the sealed-HB piece first); no
+native run, manuscript change, push, or external message.
+(`Progress/242_N3_Cell_Interior_Boundary_Residual_Partial_2026-12-27`)
