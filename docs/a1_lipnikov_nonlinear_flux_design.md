@@ -1234,3 +1234,22 @@ Clarifies, for matrix assembly: the active branch needs one exchange-
 type contribution plus one separate sink-type contribution, not a
 single two-point pair. Full writeup: `Progress/
 221_N3_Active_Branch_Exchange_Sink_Split_2026-12-27/README.md`.
+
+## Update: two real defensive-programming gaps in the unified helper, fixed and credited to Codex (Tick CE)
+
+Codex's Progress/221_Codex confirmed the unified helper reproduces the
+real 217/219 records, then found two real gaps with exact reproducing
+probes: per-input finiteness checks never re-checked intermediate/
+output values, so finite inputs could still overflow `G` or `delta`
+and silently return `inf`/`nan`; negative `R` was accepted despite
+being outside the documented nonnegative-rain scope.
+
+Fixed: `R>=0` rejection; `G`, `B`, the free head `B+R/G`, and all of
+`HB`/`E`/`qB` checked for finiteness, raising `ValueError` rather than
+clipping or adding a tolerance. Verified against Codex's exact three
+probes (one needed `1e308`, not `1e200`/`1e300`, to genuinely overflow
+a Python `float64` -- caught by checking the test's own output before
+trusting it), a full regression pass confirming all real 217/219
+records still reproduce exactly as before, and an ordinary valid input
+still accepted. Full writeup: `Progress/
+222_N3_Boundary_Branch_Finite_Contract_Fixed_2026-12-27/README.md`.
