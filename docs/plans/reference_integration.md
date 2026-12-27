@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); a nonlinear-flux first prototype run on real registered data (182-cell original finest grid, both fits): sign/spectrum/conservation PASS, exact-field consistency FAILS (0.587/0.363 m³/day vs 1e-8 target) -- partial result, graduated-weighting refinement proposed next (a1_spatial_candidate.md, Progress/184) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency (~0.59/0.36 m³/day vs 1e-8 target) at essentially the same cost either way -- local reweighting of the existing correction term appears capped; the literature's actual one-sided-conormal nonlinear construction (not yet attempted) is now the better-motivated next candidate (a1_spatial_candidate.md, Progress/184-185) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5804,3 +5804,66 @@ read, not modified. One commit this tick (this file and the design
 doc; the prototype script and numeric evidence live in Dropbox's
 Progress folder, not the repo). No push, no external message, no
 native run beyond this offline Python prototype. Supervisor active.
+
+## Tick AZ: ran the predeclared graduated-weighting refinement; its
+predicted improvement did not materialize, 26 December 2026 (new tick)
+
+Clean state at start: no new commits, no active jobs, no new Codex/
+Milad activity since Tick AY (git log, Dropbox sweep, Progress folder
+listing all re-checked). Before the substantive work, found and fixed
+a self-introduced dating error: Tick AX/AY's own headings read bare
+"27 December 2026", wrongly implying a calendar day had passed between
+two ticks that were ~13 minutes apart by commit timestamp (`date` and
+`git log --format='%ci'` both confirm one continuous local-EST evening
+that happened to cross UTC midnight, exactly the situation Tick AW had
+already handled correctly with a "26/27 December 2026" label). Corrected
+to that same convention across this file, the design doc, and the three
+Dropbox tracking docs; no evidence, ordering or scientific content
+changed. Repo commit `54ebc15`.
+
+Advanced exactly the bounded step predeclared at the end of Tick AY: a
+graduated version of the per-face flux-suppression candidate, scaling
+each face's tangential correction by a solved factor in [0,1] instead
+of dropping it to exactly 0. Getting this to converge required finding
+and fixing two genuine numerical cycling issues (float noise around an
+already-near-0 lambda; landing exactly on a sign threshold that itself
+drifts slightly each round as other faces change) -- both preserved in
+the prototype script's own comments, not silently patched over.
+
+**Honest result: the predicted improvement did not hold.** The
+graduated scheme converges cleanly and passes the same three criteria
+as the binary prototype (sign, spectrum, conservation). But its
+exact-field consistency is, for practical purposes, unchanged from
+simple binary suppression: the worst-case error is bit-identical on
+both fits (the single worst-offending face needs full suppression
+under either construction), and the RMS error across all 324 faces x 4
+manufactured fields differs only from the 8th significant figure.
+Traced to cause: of the 118 faces needing any reduction, 53 landed at
+a nominally "intermediate" lambda, but every one of those 53 rounds to
+0.0000 at four decimal places -- clearing a violation on this mesh
+takes giving up nearly all of a face's correction, not a modest
+fraction of it. Reported as found, not reframed. Full evidence:
+Progress/185_N3_Graduated_Flux_Prototype_2026-12-26.
+
+This narrows rather than confirms the open question: a *local*
+reweighting of the existing linear correction term -- binary or
+continuously graduated -- caps out at essentially the same consistency
+cost on this mesh. The literature's actual nonlinear MPFA/Le-Potier
+construction (named as the target family since this track started)
+does not reweight this correction term at all; it builds the flux from
+one-sided conormal decompositions. That larger, not-yet-attempted
+implementation is now the better-motivated next step, rather than a
+further local variant of the reweighting idea tried in both prototypes
+so far -- not started this tick; a from-scratch nonlinear-flux
+construction needs its own careful, separately bounded design (mesh
+stencil/API changes, a specific cited formula checked against its
+primary source) before being run, consistent with this project's
+standing practice of not implementing a nontrivial numerical method in
+the same sitting it is first scoped.
+
+No native code, JSON, engine, pin, or scientific threshold touched;
+the existing module read (`hydrology/a1_tensor_frozen.py`) was not
+modified. One commit this tick for the substantive work (this file +
+design doc; prototype script and evidence in Dropbox). No push, no
+external message, no native run beyond this offline Python prototype.
+Supervisor active.

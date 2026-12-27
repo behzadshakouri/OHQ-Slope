@@ -163,3 +163,33 @@ coarse to also hold consistency. The natural next bounded step — not yet
 started — is a graduated version: scale each face's correction by the
 largest factor in [0,1] that keeps every entry it touches sign-safe, instead
 of dropping it to exactly 0, reusing the same four criteria.
+
+## Result of the graduated-weighting second step (2026-12-26; Tick AZ) —
+predicted improvement not observed
+
+The graduated version above was implemented and run against the same real
+registered grid, both fits. It converges cleanly (2–3 rounds, after fixing
+two numerical cycling issues preserved in the script's own comments) and
+passes the same three criteria as the binary prototype (sign, spectrum,
+conservation). **The predicted consistency improvement did not materialize**:
+the worst-case exact-field error is bit-identical to the binary prototype's
+own figure on both fits (the single worst-offending face genuinely needs
+full suppression, λ=0, under either construction), and the RMS error across
+all 324 faces × 4 manufactured fields differs from the binary result only
+from the 8th significant figure — not a meaningful difference. Of the 118
+faces needing any reduction, 53 landed at a nominally intermediate λ, but
+every one of those 53 rounds to 0.0000 at four decimal places: on this mesh,
+clearing a violation apparently requires giving up nearly all of a touched
+face's correction, not a modest fraction of it. Full evidence: Dropbox
+`Progress/185_N3_Graduated_Flux_Prototype_2026-12-26/README.md`.
+
+This narrows the open question rather than confirming the earlier
+prediction: a *local* reweighting of the existing linear correction term —
+binary or continuously graduated — caps out at essentially the same
+consistency cost on this mesh. The literature's actual nonlinear MPFA/
+Le-Potier construction (named as the target family from this document's
+first version) does not work by reweighting this shared correction term at
+all; it builds the flux from one-sided conormal decompositions instead. That
+larger, not-yet-attempted implementation is now the better-motivated next
+candidate, rather than a further local variant of the reweighting idea
+tried in this and the prior step.
