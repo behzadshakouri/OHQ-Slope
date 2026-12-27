@@ -868,3 +868,42 @@ complementarity, not attempted); this has not yet been wired into the
 324-face classification or any matrix-assembly script. Full writeup:
 `Progress/207_N3_Sealed_Boundary_Exact_Elimination_Verified_2026-12-26/
 README.md`.
+
+## Update: sealed elimination wired into the classification as a single effective two-point coefficient; two wording corrections from Codex's independent review (Tick BU)
+
+Codex's own independent review of the above (`Progress/208`, built by
+AST-loading this session's committed code, not rerunning it)
+confirmed the machine-precision numbers from a separately-coded
+analytic-gradient check, and found that substituting the Csup
+elimination directly into the original flux formula collapses the
+whole sealed side into one effective two-point coefficient:
+`a_eff = a - b*a'/b'`, confirmed positive on all 30 sides on both fits.
+It also correctly flagged that this doc's own prior wording ("any
+field consistent with the boundary law") overclaims -- only affine-exact,
+not general -- and that the Tick BS test field was mislabeled
+(geometrically tangent, not actually zero-flux, given anisotropy); both
+corrected in place in `Progress/206` and `207`'s own READMEs, credited
+to Codex's review.
+
+Built the `a_eff` classification pass this independent review named as
+the next step: identical to the existing classification on all 580
+homogeneous sides per fit except the 30 sealed ones, where `a_eff`
+replaces the separate support term entirely. Verified beyond the
+affine special case: the substitution holds as an exact algebraic
+identity at a **generic, non-affine** state (not just the special test
+fields), max error 1.42e-14/7.11e-15 (full/split) -- since the
+one-sided flux value itself is unchanged by the substitution, whatever
+conservation property the existing nonlinear pairing already has is
+automatically preserved at this level. `a_eff` range matches Codex's
+own independently-computed range exactly (full [0.582,10.252], split
+[0.792,5.659]), cross-validating both implementations.
+
+Not attempted: wiring `a_eff` into `flux_algebra.balanced_flux`
+(`Progress/196_Codex`), the project's actual nonlinear pair-weighting
+helper -- its docstring already names `A_i`/`A_j` as "effective
+coefficients after eliminating the shared point," anticipating this
+result, but its `bar1`/`bar2`/`delta` inputs depend on
+`unified_corrected_candidate.py`, not yet read in full; named as the
+next step rather than guessed at. Full writeup: `Progress/
+210_N3_Sealed_Elimination_Wired_Into_Classification_2026-12-27/
+README.md`.
