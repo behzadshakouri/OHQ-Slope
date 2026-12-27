@@ -406,3 +406,46 @@ the boundary-condition design decision needed for matrix assembly, then
 run sign/conservation/spectrum; (3) only then Picard/Anderson iteration
 and the stationary-to-transient adaptation this project's existing audits
 need.
+
+## Update: Section 2.2 attempt is a negative result; root cause identified, correct fix is bigger than expected (Tick BG)
+
+Read Section 2.2 directly (eqs 2.10-2.11: a harmonic averaging point
+`y_e` and coefficient `alpha_e` on each interface face, eliminating the
+extra unknown `C_e` via a convex combination of the two cells' values).
+Implemented two different readings of how to apply it to the 34 genuine
+material-interface faces among the 82 crossing-stencil cases. **Both are
+disproven by the same regression check**: `horizontal` has exactly zero
+true flux at every interface face in this mesh, and Progress/191's
+unmodified homogeneous construction already reproduces that to ~1e-14
+with no interface treatment at all; neither reading preserves it
+(errors 0.17-0.39), and neither improves `layer_vertical` either.
+
+Root cause, confirmed by hand on one face: Progress/186/190's cone
+decomposition solves `target = a_ij*t_ij + a_ik*t_ik` using `t_ij =
+x_Tj - x_Ti`, the vector to the neighbour's own centroid. Eq 2.3's
+finite-difference identity is only exact because `C_Tj` is evaluated at
+the far end of *that specific vector*. Substituting `C_e` (the field's
+value at a *different* point, `y_e`) while keeping the same `a_ij` --
+derived from a vector that doesn't end at `y_e` -- is a geometric
+mismatch, not a value swap: on the worst `horizontal` face checked by
+hand, `q1` jumps from -2.75e-14 (correct) to +2.48 (wrong) purely from
+this substitution. The paper's own text anticipates this on a closer
+re-read: "the additional vectors t_ie ... can be used to find the
+expansion" -- the cone decomposition itself needs re-solving with
+`t_ie = y_e - x_Ti` as a direction, separately for each side of each
+interface face, each needing its own existence/sign check before any
+value can be trusted -- comparable in size to Progress/186/188/190's
+original work on the non-interface question, not a quick patch.
+
+Nothing incorrect is treated as resolved: Progress/192's script and
+results are kept as a preserved diagnostic artifact (its own docstring
+and README say so explicitly), not presented as a working
+implementation. Full writeup:
+`Progress/192_N3_Lipnikov_Harmonic_Interface_Check_2026-12-26/README.md`.
+
+Next step, not started: re-derive the cone decomposition for the 34
+interface faces' two sides each (68 one-sided estimates) using
+`t_ie = y_e - x_Ti` (candidate `y_e`: the face's own midpoint), verify
+existence/sign before trusting any value, then re-attempt the
+exact-field check. The other 48 crossing-stencil faces (homogeneous
+face, cross-material support direction) remain separately unscoped.
