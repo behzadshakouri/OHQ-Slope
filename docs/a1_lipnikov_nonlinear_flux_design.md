@@ -989,3 +989,34 @@ hold for any valid input regardless of representation. The cell-136 gap
 and the 15 seepage + 3 cap supports remain untouched. Full writeup:
 `Progress/212_N3_Pairing_Contract_Sameside_Branch_Confirmed_2026-12-27/
 README.md`.
+
+## Update: the same-sign-branch DMP question answered, with a clean analytic reason (Tick BX)
+
+Worked out analytically why the same-sign-branch effect, confirmed in
+Tick BW, should still preserve the correct sign pattern: when `bar1=0`
+(sealed side) and `bar2 != 0`, `mu1 = |bar2|/(0+|bar2|) = 1` **exactly**,
+regardless of `bar2`'s value, collapsing `q_dif` to `a_eff*delta` with
+no dependence on the other side at all. Derivative: `d(q_dif)/dC_p =
+a_eff > 0`, `d(q_dif)/dC_q = -a_eff < 0` -- exactly the M-matrix sign
+pattern the DMP argument needs, given `a_eff` already confirmed
+positive everywhere. A second consequence: since `a_eff` is never
+zero, `q1=0` iff `delta=0` on the reduced side, where both branch
+formulas trivially agree -- so that particular crossing is continuous,
+an improvement in character over the generic case.
+
+Verified numerically: random per-cell noise across 20 seeds per fit
+reached the same-sign branch 61 (full) / 53 (split) times; finite-
+difference derivative check against `+a_eff`/`-a_eff`: **zero
+sign-pattern failures on either fit.** The *other* boundary (`q2=0`,
+the non-sealed side's own crossing) is a property of `balanced_flux`
+itself, not introduced by `a_eff` -- measured only informally here (a
+small jump, ~1e-3) and explicitly left to Codex's own active
+Progress/209 thread rather than duplicated, per Progress/211_Codex's
+own note that analysis "may proceed separately without competing
+candidate edits."
+
+Resolves Tick BW's named question for the case that actually matters
+to this project's Picard-frozen matrix assembly (away from the exact
+branch boundary), with a derivation of *why*, not just a clean test
+run. Full writeup: `Progress/
+213_N3_Sameside_DMP_SignPattern_Confirmed_2026-12-27/README.md`.
