@@ -944,3 +944,48 @@ external value; they coincide only when the field itself satisfies
 that law. Full writeup: `Progress/
 211_N3_Sealed_Elimination_Full_Pair_Check_Rescoped_2026-12-27/
 README.md`.
+
+## Update: Codex's pairing-contract point confirmed and isolated -- a real, not cosmetic, effect on the same-sign branch (Tick BW)
+
+Codex's independent review (`Progress/211_Codex_Pairing_Contract_Review`)
+cross-checked Progress/210 against its own 208 (IDs and `a_eff`
+coefficients match exactly) but made a sharper point: identical `q1`,
+`q2` alone do not establish identical nonlinear paired flux, since
+`balanced_flux`'s same-sign branch uses `bar1`/`bar2`/`A1`/`A2`
+separately. Checked directly: audited which branch Tick BV's own two
+fields hit on all 30 sealed faces, both fits -- **all landed on the
+opposite-sign branch**, where only `q1`,`q2` are used, the one branch
+where this distinction cannot appear. Tick BV's "verified through the
+full combination" was correct as far as it went, but never actually
+exercised the branch where Codex's point applies.
+
+Found the same-sign branch requires genuinely discontinuous (not
+smooth-affine) states to fire -- random per-cell noise produced 2-4/30
+same-sign cases per seed; every smooth field tried, including a
+deliberately steep one, stayed opposite-sign on all 30. Isolated the
+effect cleanly: held `Csup` to the *exact derived value* for each
+trial pair (guaranteeing `q1_raw==q1_eff` identically -- an earlier,
+wrong version of this test pinned `Csup` to a fixed field value instead
+and was caught by its own assertion failing, not silently accepted),
+then forced the same-sign branch via the other side alone. **Even with
+`q1` identical by construction, the full paired flux still differs**
+-- max 16.6 (full) / 6.7 (split) -- confirming the effect traces to the
+`bar`/`A` split itself, exactly as Codex's abstract counterexample
+predicted.
+
+Why: `bar1=0` is the only value consistent with `a_eff`'s own
+construction (no remaining independent support term to report), which
+forces `mu1->1` on the same-sign branch -- full trust in the sealed
+side's own (now-exact) estimate rather than blending it with the other
+side's. Defensible, but **not settled**: whether this preserves the
+DMP/monotonicity properties this project cares about under the
+same-sign branch has not been checked, named as the next step rather
+than asserted. Re-ran the full 30-side inventory on both fits through
+the actual `flux_algebra.balanced_flux` import (not a reimplementation):
+membership and `a_eff` range unchanged, antisymmetry under orientation
+reversal exact (max 1.42e-14) at a state including same-sign cases,
+proven algebraically beforehand from the function's own definition to
+hold for any valid input regardless of representation. The cell-136 gap
+and the 15 seepage + 3 cap supports remain untouched. Full writeup:
+`Progress/212_N3_Pairing_Contract_Sameside_Branch_Confirmed_2026-12-27/
+README.md`.
