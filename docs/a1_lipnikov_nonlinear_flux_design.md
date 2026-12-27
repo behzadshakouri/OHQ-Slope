@@ -607,3 +607,29 @@ interface's own harmonic point, fixed-z convention, with coefficient
 feasibility checked like any other cone. Not yet integrated into the
 committed unified 324-face check -- named as next tick's task. Full
 writeup: `Progress/198_N3_Other_Crossing_Correction_Adopted_2026-12-26/README.md`.
+
+## Update: all three validated pieces integrated -- 322/324 full, 324/324 split (Tick BM)
+
+Independently, Codex's own `Progress/198_Codex_Collinearity_Premise_
+Review` reached the identical correction (same counterexample numbers,
+same 11/12+12/12 counts) and named the same integration as its next
+task, predicting split 324/324, full 322/324 with 232/249 unresolved.
+
+Built one clean-room classification over all 324 faces integrating:
+single-region homogeneous faces (278, Progress/192's stable support
+selection), genuine material-interface faces (33 full/34 split,
+Progress/194/196's harmonic construction with Tick BJ's effective-
+coefficient fix), and other-crossing homogeneous faces (11 full/12
+split, Tick BL's corrected route with coefficient feasibility checked).
+
+Result: 278+11+33=322/324 full, 278+12+34=324/324 split -- matching
+Codex's prediction exactly. All resolved faces, all four fields, both
+fits: machine precision (worst 1.0e-13). The two full-fit unresolved
+faces are not separate problems: both trace to cell 136's relationship
+with face 249 (the one pre-existing existence gap) -- face 249 itself
+has no valid cone there, and face 232's cross-material fix depends on
+that same interface, inheriting the gap as a negative-coefficient cone
+rather than a missing one. Still a manufactured-field exact-consistency
+check only -- no conservation/sign/spectrum/DMP claim, no matrix/Picard
+solver, no physical validation. Full writeup: `Progress/199_N3_
+Lipnikov_Unified_322_324_Face_Check_2026-12-26/README.md`.
