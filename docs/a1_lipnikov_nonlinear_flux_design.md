@@ -1497,3 +1497,49 @@ blocker today. Full writeup, verification script and output:
 Remaining, now reduced: the matrix-assembly step itself; the
 active/inactive switch within one Newton/Picard iteration; the
 Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
+
+## Correction (Tick CL, caught by Codex's Progress/233): the conclusion
+## immediately above is wrong -- a physical boundary closure IS needed
+
+Codex agreed with every factual finding above (per-edge traces
+genuinely differ; eq. 2.2 is genuinely per-edge; the boundary_id 28
+numbers are right) but showed the conclusion drawn from them does not
+follow. Tick CF's own correction (retracting Tick CD) separated
+INTERNAL flux reconstruction (a boundary borrowed as a secondary
+support, to help one interior edge complete its own cone) from
+PHYSICAL boundary flux (the actual rain/seepage exchange with the
+outside world) -- only to stop a fake sink entering the interior
+system. It never removed the physical exchange from conservation. A
+cell's true balance is `dW_i/dt + sum_interior Q_ij + sum_physical_
+boundary qB_b - source_i = 0`; summing over all cells cancels every
+interior `Q_ij` pairwise, but never any `qB_b` -- a domain boundary has
+no "other side" to cancel against.
+
+Independently re-derived, not just trusted: for ANY function
+`q_dif(R)`, however nonlinearly `R` enters it, `dW_A/dt=-q_dif` and
+`dW_B/dt=+q_dif` sum to exactly 0 for every `R` -- a pure algebraic
+identity (`-X+X=0`), proven without reference to geometry or the exact
+`boundary_branch` formula. Embedding `R`/`cap` physics as a
+coefficient inside one interior edge's own reconstruction can never
+make the assembled system respond to its own true forcing; without a
+separate, non-cancelling term per physical boundary segment, no rain
+can ever enter storage and no seepage can ever leave it, regardless of
+`R`.
+
+Built the bounded, mechanical piece this motivates -- a registry over
+all 80 real physical boundary segments (40 sealed/25 seepage/15 crest,
+counts confirmed against the live mesh), explicit about what is and
+isn't resolved, with no physical closure chosen: sealed segments
+auto-resolve to `qB=0` (unambiguous by definition); every other
+segment stays explicitly unresolved unless a labeled test fixture
+supplies it -- never a silent reuse of an existing interior-edge
+trace. A toy 3-cell fixture confirms interior terms cancel globally
+while boundary terms do not, and that unresolved cells propagate as
+`None`, not a partial number. Full writeup, script and output:
+`Progress/234_N3_Physical_Boundary_Residual_Contract_2026-12-27/`.
+
+Remaining, corrected: the matrix-assembly step itself; **which one
+physical boundary operator each seepage/crest segment should use**
+(scoped, not solved -- Codex's own proposal is pending review); the
+active/inactive switch within one Newton/Picard iteration; the
+Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
