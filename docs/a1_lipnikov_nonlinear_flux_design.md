@@ -692,3 +692,43 @@ the paper's own Picard-iteration setup actually proves the M-matrix
 property for requires reading that section directly, not guessed.
 Full writeup: `Progress/202_N3_Picard_Matrix_Assembly_First_Attempt_
 2026-12-26/README.md`.
+
+## Update: read the 2012 paper directly -- resolves the ambiguity; split fit's diffusive matrix confirmed to meet its DMP preconditions (Tick BP)
+
+Fetched and read the 2012 paper directly (`lip-svy-vas-12.pdf` from
+the Institute of Numerical Mathematics' own site; a web-fetch agent
+got only the PDF's raw byte structure, so `pdftotext -layout` was used
+on the saved file instead -- clean extraction, kept in
+`Progress/203_N3_DMP_Preconditions_Confirmed_Split_Fit_2026-12-26/`).
+
+Eqs (2.4)-(2.9), read directly, resolve Tick BO's ambiguity: the paper
+writes the general combined flux once (eq 2.4: mu1*q^(1)+mu2*(-q^(2)),
+each q built from its own cell's own support cell), which in the
+q^(1)*q^(2)<=0 case simplifies to TWO separate, self-contained forms
+(eq 2.5 for T1's own row, eq 2.6 for T2's own) -- each referencing
+only its own neighbor and its own support cell, never the other side's.
+Theorem 3.1's own proof confirms this (each cell analyzed using "T2,
+T3... in the diffusive flux formulas," i.e. its own neighbor and
+support only). Tick BO's bug, now precisely named: the assembly
+computed one side's coefficients and negated them for the other's row,
+wrongly inserting a dependency on the wrong cell's support -- the fix
+is to compute each side's coefficients separately (swap which cell's
+data comes first; mu1/mu2 and the branch choice are symmetric under
+that swap) and add (not negate) each into its own row.
+
+With that fixed: a conservation sanity check (P's own row value plus
+Q's own row value, at the field's own point) holds to 2e-14-3e-13 for
+every face, and checking sign over all four existing test fields on
+the split fit gives zero bad diagonal and zero bad off-diagonal
+entries -- not a coincidence, since it follows directly from what was
+already validated (Progress/198-201's non-negative A-coefficients,
+Progress/201's confirmed irreducibility). This also corrects Tick
+BN/BO's framing: Theorem 3.1's proof never uses a "row sum" condition
+at all -- only irreducibility and non-negative per-face A-coefficients,
+both already established for the split fit. Empirical over four test
+fields, not a general proof for arbitrary fields; says nothing about
+advection (a separate matrix in the paper's own eq 2.18), the transient
+operator this project actually needs (still open since Tick BA/BB), or
+the full fit (still blocked on cell 136/face 249). Full writeup:
+`Progress/203_N3_DMP_Preconditions_Confirmed_Split_Fit_2026-12-26/
+README.md`.
