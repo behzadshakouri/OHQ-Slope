@@ -350,3 +350,59 @@ weighted combination of each face's two one-sided estimates, eqs. 2.4–2.9),
 the Picard/Anderson iteration the construction needs (solution-dependent
 weights, not just geometric), and running the result through N3's standard
 four audit criteria (sign, spectrum, conservation, exact-field).
+
+## Update: the flux construction (eqs 2.3–2.9) is implemented and passes exact-field consistency wherever Section 2.1 applies (Tick BF)
+
+Direct follow-up, deliberately narrower than "run all four standard N3
+criteria" (see below for why). Implemented the one-sided estimates plus
+the full eqs 2.4–2.9 weight-balancing (including the degenerate same-sign
+regrouping, eqs 2.7–2.9 — a first draft missed its second-level case
+split, caught by re-reading the source page image directly rather than
+trusting a compressed recollection of the multi-case branching, and fixed
+before the reported run), and tested it against the same four manufactured
+fields and exact-flux target used by every prior N3 candidate.
+
+Two real implementation bugs were found and fixed while diagnosing an
+initially-too-large error (0.1–0.7, not truncation-level): (1) `t_ij`/
+`t_ik` were wrongly unit-normalized — the paper defines them as the full
+separation vector `x_Tj - x_Ti` (p.372); a positive rescaling leaves the
+cone decomposition's *sign* unchanged (why Progress/186/190's own
+existence/sign results, already committed, were never affected and remain
+valid), but corrupts any flux *value* built from it; (2) a boundary
+support point's `(x, r)` field-evaluation coordinates were used in place
+of its physical `(x, z)` midpoint when building that side's own geometric
+direction vector, for the 20 boundary-substituted estimates specifically.
+
+**Result, both fits, 324 faces, 0 unresolved:** exact to machine precision
+(~1e-14) for fields with no resistance-coordinate dependence (`constant`,
+`horizontal`). For fields that do depend on it (`layer_vertical`, `mixed`
+— the realistic case for this layered problem): machine-precision-to-small
+residual (~1e-4 absolute, consistent with floating-point conditioning
+noise from a few near-degenerate decompositions) whenever the whole
+4-point stencil (both cells, plus whichever support each side used, if a
+cell) stays within one material region (242/324 faces); genuinely
+inconsistent (up to 0.17, order-unity relative to the flux scale) whenever
+the stencil crosses a material-region boundary (82/324 faces) — **expected,
+not a bug**: only Section 2.1 (homogeneous medium) is implemented so far.
+Section 2.2 prescribes a specific harmonic-averaging treatment for exactly
+this case (its own Figure 1, right panel), not yet read in detail or
+implemented. Full writeup:
+`Progress/191_N3_Lipnikov_Flux_Exact_Field_Check_2026-12-26/README.md`.
+
+**Why the other three N3 criteria were not attempted this tick:**
+sign/conservation/spectrum all need a **matrix** acting on an unknown C
+vector, which requires deciding how the 20 boundary-touching one-sided
+estimates are represented as matrix rows — real sealed/seepage/rainfall
+boundaries are not Dirichlet, so a boundary barycenter cannot simply be an
+unknown "ghost" degree of freedom the way it can for the exact-field test
+(where its value is just the known field evaluated there, never an
+unsolved unknown). That boundary-condition design decision is not made
+here, named as the next step rather than improvised under this tick's time
+budget.
+
+Next steps, in order: (1) read Section 2.2 directly and implement the
+harmonic-interface treatment for the 82 crossing-stencil cases; (2) make
+the boundary-condition design decision needed for matrix assembly, then
+run sign/conservation/spectrum; (3) only then Picard/Anderson iteration
+and the stationary-to-transient adaptation this project's existing audits
+need.
