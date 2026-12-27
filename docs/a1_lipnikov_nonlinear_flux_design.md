@@ -1087,3 +1087,39 @@ elimination verified only the algebraic `Csup` elimination itself, not
 whether the resulting boundary state is pressure-admissible for that
 regime -- so it should be labeled a conditional zero-flux
 reconstruction, not a full seepage closure.
+
+## Update: the prescribed-flux generalization verified on crest_rain_with_head_cap's 3 faces (Tick BZ)
+
+Attempting the unit-bridge verification Codex's task asked for gave an
+alarming first result: comparing against `a1_tensor_frozen.trial()`'s
+own expected-flux formula showed a nonzero mismatch scaling with how
+far a region's layer multiplier is from 1. Traced to its root: that
+formula's `(a,b)` gradient pair is in *warped* coordinates (`dH/dx,
+dH/dr`), not physical (`dH/dx, dH/dz`) -- within a region, `dH/dz=dH/
+dr/mult`, so `Ky*dH/dz=base*b` exactly, `mult` cancelling, matching
+that formula having no `mult` on its `b*nz` term. My own sealed-
+boundary scripts always used physical coordinates throughout, a
+different but equally valid convention. Re-verified against the true
+physical Darcy flux law directly (`Kx=base*aniso*mult`, `Ky=base*
+mult`, both scaling the same way): exact agreement, confirming the
+entire Tick BT-onward `target` convention was correct all along -- the
+mismatch was this tick's own coordinate mix-up, not a defect in prior
+work. Recorded in full since a less careful read could have concluded
+the whole window's derivation was broken.
+
+Verified bridge: `darcy_flux=face_area*q1`. This gives, for a known
+prescribed outward rate `qB`: `Csup=Cp+a'*(Cp-Cq)/b'-qB/(areaB*b')` --
+independently re-derived (not copied from Codex blindly), matching
+Codex's own named formula exactly. Tested on all 3 actual `crest_rain_
+with_head_cap` faces (IDs 105, 317, 322), 4 distinct affine fields
+each: 12/12 ok, `sup_err` max 7.1e-15, `true_qB` spanning [-1.305,
+0.845]/[-0.614,0.398] (full/split) -- a genuine range, not one repeated
+case (an earlier draft accidentally reused one gradient for two
+labels; caught and fixed before writeup).
+
+Not attempted: the active regime (`HF=Hcap` directly) and the
+switching criterion; whether an `a_eff`-style reduction preserves the
+same-sign DMP pattern once `qB!=0` (the Tick BX argument relied on
+`bar1=0` exactly, which a nonzero `qB` breaks). Full writeup:
+`Progress/216_N3_Crest_Cap_Prescribed_Flux_Elimination_Verified_
+2026-12-27/README.md`.
