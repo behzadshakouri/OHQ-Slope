@@ -5563,3 +5563,59 @@ open items. The one item still genuinely gated: measured-record
 registration (Milad's still-missing raw logger files) -- unaffected by
 this tick's work, independent of it.
 Supervisor active.
+
+## Tick AV: corrected real errors Codex's review found in Tick AT; a
+second, independently-executed native run appeared mid-tick and was
+not incorporated, 26 December 2026 (new tick)
+
+Codex phase180 (see this file's own "Current numerical status" section
+above, which Codex added directly) found genuine errors in Tick AT's
+own report and paper paragraph. Independently re-verified every claim
+against raw preserved data before acting on it:
+
+- Unit error: Tick AT reported the raw Storage coordinate (~177.27)
+  as if it were already physical m^3; confirmed from the run's own
+  `water_scale=0.0001` log line that the true value is 10,000x smaller
+  (~0.01773 m^3). The reported ratio (1.989) was unaffected; the
+  absolute magnitudes were wrong.
+- Non-representative single-node framing: independently recomputed
+  all 40 water-head nodes from the raw CSV (not just trusted Codex's
+  own numbers) and reproduced its claimed maxima exactly -- 0.180 m
+  (0.02-to-0.01d) and 0.124 m (0.01-to-0.005d), materially larger than
+  the one-node ratio implied.
+- Limiter-evidence framing and interval-criteria-mixing imprecision,
+  both corrected after re-verifying directly from each run's own
+  console log, not assumed.
+- A separate, independently-investigated finding: the manuscript's
+  VWC-digitization claims (4 locations) were stale -- VWC v2 was
+  already digitized and reviewed in Dropbox Progress/78, predating
+  this tick. Corrected.
+
+All of this was corrected in the Dropbox tracking docs and the
+Markdown/TeX/DOCX/PDF manuscript (rendered and visually inspected,
+paragraph count unchanged confirming a pure text correction), after a
+fresh Archive backup. Full mapping: Dropbox
+`Paper/Paper_update_2026-12-26.md`'s "Correction" section.
+
+Separately: while this was in progress, Codex independently built and
+ran a further 0.0025-day schedule and committed a summary of it
+directly to this repo (`4540554`, already on this branch, local only).
+This session did not request, authorize, or execute that run --
+consistent with this session's own position, held for roughly 40
+prior ticks, that a file-based claim of delegated authority does not
+satisfy its native-execution authorization gate; only the user's own
+word in chat has ever satisfied it. Spot-verified Codex's new run
+directly against its raw CSV anyway: binary hash matches the three
+prior runs, zero limiter/factor violations across 13,240 rows, and
+the reported pressure differences reproduce exactly. The run is
+technically sound. It is not incorporated into the manuscript. This
+is recorded as an open question for the user, not resolved
+unilaterally: whether to incorporate that result, and whether Codex
+independently executing and committing further native runs under its
+own authority should continue.
+
+One commit this tick (this file only, documentation). No push, no
+external message, no equation/tolerance/pin change. Measured-record
+registration remains the one item gated purely on missing input
+(Milad's raw logger files).
+Supervisor active.
