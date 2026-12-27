@@ -137,3 +137,28 @@ would need its own separately predeclared bounded step after review.
 No file referenced above was modified to write this proposal. No native
 execution, repo code change beyond this document, or scientific
 threshold/tolerance was touched.
+
+## Result of the predeclared first step (2026-12-27)
+
+The simplest member of this family — an all-or-nothing per-face suppression
+of the tangential correction wherever keeping it would violate the sign
+criterion — was implemented and run exactly as predeclared, on the real
+registered original finest grid (182 cells), both fits. Full evidence:
+Dropbox `Progress/184_N3_Nonlinear_Flux_Prototype_2026-12-27/`.
+
+Result: **3 of 4 criteria pass, 1 fails.** Sign/maximum-principle, spectrum,
+and conservation all pass (0 negative off-diagonal entries on either fit,
+versus 181/177 for the existing scheme; no positive eigenvalue, versus a
+confirmed-matching 4.81032e6/day on the `full` fit). Exact-field consistency
+fails (0.587 / 0.363 m³/day against the 1e-8 target) — an improvement over
+fully suppressing every face (the already-documented 1.991 m³/day case above)
+but not adequate on its own. 158 of 324 faces needed suppression on both
+fits.
+
+This is a genuine partial result, preserved and reported as such rather than
+adjusted. It shows monotonicity and a correct spectrum are jointly achievable
+without breaking conservation, and that the binary suppress/keep choice is too
+coarse to also hold consistency. The natural next bounded step — not yet
+started — is a graduated version: scale each face's correction by the
+largest factor in [0,1] that keeps every entry it touches sign-safe, instead
+of dropping it to exactly 0, reusing the same four criteria.

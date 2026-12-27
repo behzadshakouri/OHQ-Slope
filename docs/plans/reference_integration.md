@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); a nonlinear-flux candidate and bounded offline verification plan proposed, not yet built or run (a1_spatial_candidate.md) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); a nonlinear-flux first prototype run on real registered data (182-cell original finest grid, both fits): sign/spectrum/conservation PASS, exact-field consistency FAILS (0.587/0.363 m³/day vs 1e-8 target) -- partial result, graduated-weighting refinement proposed next (a1_spatial_candidate.md, Progress/184) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5743,3 +5743,53 @@ no repo file is affected (the manuscript lives outside this repo).
 One commit this tick (this file + the new design doc). No push, no
 external message, no equation/tolerance/pin change, no native run.
 Supervisor active.
+
+## Tick AY: ran the predeclared N3 nonlinear-flux prototype on real
+registered data; honest partial result, 27 December 2026 (new tick)
+
+No new Codex review, Milad input, or user response to Tick AX's
+governance flag; re-confirmed via git log, active-job check and a
+Dropbox sweep (one pre-existing file read for context,
+`Project/Codex_Delegated_Authorization.json`: confirms the user's
+actual words to Codex were brief -- "You should check him and give
+tasks and also authorize to continue :|" -- with everything beyond
+that one quoted sentence being Codex's own expanding interpretation,
+not a renewed user instruction each step; this sharpens, does not
+resolve, the open question and is not acted on unilaterally).
+
+Advanced exactly the bounded first step `a1_spatial_candidate.md`
+predeclared last tick: implemented the simplest member of the
+nonlinear-monotone-flux family (per-face suppression of the tangential
+correction wherever it violates the sign criterion, iterated to
+convergence), reusing the existing unmodified `prepare()`/`assemble()`
+geometry and gradient code, and ran it against the real registered
+original finest grid (182 cells, both fits) -- not a toy fixture.
+Independently cross-checked the baseline path first: this run's own
+`full`-fit eigenmax (4810320.287275811/day) matches N3d1's published
+"4.81032e6/day" exactly, confirming the script uses the real data and
+existing assembly correctly before trusting its own new candidate path.
+
+Honest result: 3 of 4 predeclared criteria pass (sign/maximum-principle:
+0 violations on both fits, vs. 181/177 for the existing scheme; spectrum:
+no positive eigenvalue on either fit, including the `full` case that
+previously failed it; conservation: unchanged, machine-precision).
+Exact-field consistency FAILS (0.587/0.363 m³/day vs. the predeclared
+1e-8 target) -- better than fully suppressing every face (the
+already-documented 1.991 m³/day case) since only 158 of 324 faces
+needed suppression, but not adequate alone. Reported as a genuine
+partial result, not adjusted to pass -- per the design doc's own
+predeclared commitment. Full evidence, script and numbers:
+Progress/184_N3_Nonlinear_Flux_Prototype_2026-12-27.
+
+Next bounded step (not started): a graduated version -- scale each
+face's correction by the largest [0,1] factor that keeps every entry
+it touches sign-safe, instead of dropping it to exactly 0 -- reusing
+the same four criteria, expected to recover materially better
+consistency while keeping the same monotonicity/spectrum result.
+
+No native code, JSON, engine, pin, or scientific threshold touched;
+`hydrology/a1_tensor_frozen.py` and `validation/a1_operator.py` were
+read, not modified. One commit this tick (this file and the design
+doc; the prototype script and numeric evidence live in Dropbox's
+Progress folder, not the repo). No push, no external message, no
+native run beyond this offline Python prototype. Supervisor active.
