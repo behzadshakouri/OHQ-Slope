@@ -1294,3 +1294,31 @@ The active branch's DMP sign pattern is **reopened**, not resolved by
 either Tick CD or this correction -- left for a future tick. Full
 writeup: `Progress/
 224_N3_Active_Branch_Split_Retracted_2026-12-27/README.md`.
+
+## Update: the active branch's DMP sign pattern, resolved under the corrected (unsplit) model (Tick CG)
+
+Read `balanced_flux` directly from source. Linearization convention:
+freeze only the genuinely nonlinear weight(s) (`mu1`, `mu2`, and the
+discrete branch choice) at the current Picard iterate; let `q1` and
+`bar1=b*(HP-HBcap)` keep their own true linear dependence on `HP`
+(this is a different question from Tick CD's split, which was about
+what *number* to feed in, not how to differentiate afterward).
+
+Verified three ways: (1) the hand-derived closed form for all three of
+`balanced_flux`'s branches matches a frozen finite difference to
+`1.4e-08` over 2000 synthetic trials; (2) a concrete numeric example
+where this Picard-frozen derivative (`0.516`) genuinely differs from
+the true Newton derivative (`1.584`), linking to the already-tracked
+Newton/chord Jacobian risk rather than claiming to resolve it; (3) a
+random-trial sweep over all 18 real active-eligible faces (3 crest +
+15 seepage, both fits), 2160 total states hitting all three branches,
+**zero DMP sign failures**. The mechanism: the frozen weights are
+nonnegative convex-combination coefficients multiplying already-
+correctly-signed `a,b,A2>=0` -- the same argument used throughout this
+window, now shown to extend to a genuinely state-dependent `bar1`.
+
+Resolves the question Tick CF reopened. Does not address: a true
+Newton linearization's own sign behavior; the active/inactive switch
+point itself; matrix assembly; the full 324-face evaluator. Full
+writeup: `Progress/
+225_N3_Active_Branch_DMP_Sign_Under_Corrected_Model_2026-12-27/README.md`.
