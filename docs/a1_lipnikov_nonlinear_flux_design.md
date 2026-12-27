@@ -656,3 +656,39 @@ confirms the split fit is ready for flux-assembly/Picard work while the
 full fit's cell-136 dependency must be resolved first (no clamping, no
 invented coefficient -- not attempted). Full writeup: `Progress/201_N3_
 Stencil_Irreducibility_Check_2026-12-26/README.md`.
+
+## Update: first matrix-assembly attempt -- a bug fixed, a deeper linearization ambiguity found and left open (Tick BO)
+
+Assembled the split fit's rows (Picard-linearized: mu1/mu2 frozen as
+numbers at the current field, not re-differentiated -- that would give
+the full nonlinear Jacobian, not the matrix the DMP theorem is about)
+and checked off-diagonal sign. First attempt used naive finite
+differences and gave clearly-wrong results on the "constant" field
+(row sums far from the expected ~zero) -- caught because that field
+hits a kink exactly (q1=q2=0 on every face when the field is spatially
+constant), where finite-differencing a piecewise-linear formula is
+invalid. Redone with exact closed-form coefficients; a sanity check
+against the original, already-validated q_dif formula (2000 random
+draws, both branches) caught a real algebra error in the interface
+branch's own derivation (two coefficients missing a b_p term); fixed,
+reverified to ~2e-14.
+
+With that corrected: every row's diagonal is positive, but 59-72 of
+~830 off-diagonal entries (all four fields) come out positive, not
+the expected nonpositive. Traced one by hand (row 3, col 0 -- not
+direct neighbors at all): the mechanism is that q_dif is one shared,
+blended flux entering both cells' rows with opposite sign, and in the
+sub-branch that uses "2*mu1*qbar1" literally (the code's own choice,
+validated only for q_dif's value, never its linearization), the
+*other* cell's row inherits a dependency on *this* cell's own support
+cell with a sign that comes out positive. Hand-verified this is a
+genuine linearization ambiguity, not a further coding slip: qbar1's
+term and the algebraically-equivalent "-qbar2" term are equal as
+numbers under that sub-branch's own condition, but different functions
+once mu1/mu2 are frozen -- using the other equivalent form moves the
+asymmetry, not removes it. Not concluded either way (not "the method
+is broken," not "the method is fine") -- resolving which linearization
+the paper's own Picard-iteration setup actually proves the M-matrix
+property for requires reading that section directly, not guessed.
+Full writeup: `Progress/202_N3_Picard_Matrix_Assembly_First_Attempt_
+2026-12-26/README.md`.
