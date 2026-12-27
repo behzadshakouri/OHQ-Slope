@@ -633,3 +633,26 @@ rather than a missing one. Still a manufactured-field exact-consistency
 check only -- no conservation/sign/spectrum/DMP claim, no matrix/Picard
 solver, no physical validation. Full writeup: `Progress/199_N3_
 Lipnikov_Unified_322_324_Face_Check_2026-12-26/README.md`.
+
+## Update: checked the second open DMP precondition -- matrix irreducibility (Tick BN)
+
+Point 1 of Tick BB's two open preconditions (cone-decomposition
+existence) is now closed above. Point 2 (assembled-matrix
+irreducibility, "a mesh-connectivity assumption, checked empirically...
+not proved for arbitrary meshes") had not been checked at all. Built
+the directed stencil graph implied by every resolved face-side's actual
+coefficient references (not just face-neighbors, but each side's
+cone-decomposition support cell too) and checked strong connectivity
+over all 182 cells.
+
+Result: split fit is fully irreducible (648 edges, all 182 cells
+mutually reachable). Full fit is NOT irreducible: cell 136 -- which has
+only two faces in the whole mesh, 232 and 249, both already-known
+unresolved -- has zero outgoing stencil references, so its row is
+completely empty, not merely under-connected; every other cell remains
+fully connected (181/182 reachable). This is a sharper, matrix-level
+statement of the same pre-existing existence gap, not a new one, and
+confirms the split fit is ready for flux-assembly/Picard work while the
+full fit's cell-136 dependency must be resolved first (no clamping, no
+invented coefficient -- not attempted). Full writeup: `Progress/201_N3_
+Stencil_Irreducibility_Check_2026-12-26/README.md`.
