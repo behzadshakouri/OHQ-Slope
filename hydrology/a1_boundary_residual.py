@@ -24,11 +24,53 @@ because it had no single reusable home. Promoted here unchanged from
 Progress/222's own fix, so future ticks import it instead of
 re-pasting it."""
 import math
+from numbers import Integral
+from collections.abc import Mapping
 
 SEALED_ROLES = {'inclined_base_sealed', 'right_sealed'}
 SEEPAGE_ROLES = {'slope_seepage', 'left_truncated_seepage'}
 CREST_ROLES = {'crest_rain_with_head_cap'}
 ALL_ROLES = SEALED_ROLES | SEEPAGE_ROLES | CREST_ROLES
+
+
+def _cell_id(value, n_cells=None, label='cell'):
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+        raise ValueError(f'{label} must be a nonnegative integer, got {value!r}')
+    if n_cells is not None and value >= n_cells:
+        raise ValueError(f'{label} {value!r} is outside 0..{n_cells - 1}')
+
+
+def _finite(value, label):
+    try:
+        valid = math.isfinite(value)
+    except (TypeError, ValueError, OverflowError):
+        valid = False
+    if not valid:
+        raise ValueError(f'{label} must be finite, got {value!r}')
+
+
+def _assembly_inputs(n_cells, boundary, sources):
+    if isinstance(n_cells, bool) or not isinstance(n_cells, Integral) or n_cells <= 0:
+        raise ValueError('n_cells must be a positive integer')
+    if sources is None:
+        sources = {}
+    if not isinstance(sources, Mapping):
+        raise ValueError('cell_source must be a mapping of cell IDs to finite rates')
+    for cell, rate in sources.items():
+        _cell_id(cell, n_cells, 'source cell')
+        _finite(rate, f'source rate at cell {cell}')
+    for bid, entry in boundary.items():
+        _cell_id(entry['owner'], n_cells, f'boundary {bid} owner')
+        if entry['resolved']:
+            _finite(entry['qB'], f'boundary {bid} flux')
+    return sources
+
+
+def _internal_endpoints(cells, n_cells=None):
+    if len(cells) != 2 or cells[0] == cells[1]:
+        raise ValueError(f'Internal face needs two distinct cells, got {cells!r}')
+    for cell in cells:
+        _cell_id(cell, n_cells, 'internal face endpoint')
 
 
 def build_registry(mesh):
@@ -37,6 +79,7 @@ def build_registry(mesh):
     resolve to qB=0 immediately; everything else starts unresolved."""
     registry = {}
     for bid, bf in enumerate(mesh['boundary_faces']):
+        _cell_id(bf['cell'], label=f'boundary {bid} owner')
         role = bf['role']
         if role not in ALL_ROLES:
             raise ValueError(f'boundary_id {bid}: unrecognized role {role!r}')
@@ -80,10 +123,12 @@ def assemble_storage_rate(n_cells, registry, interior_q_dif_by_edge, cell_source
     Codex's Progress/235 review). A cell owning any unresolved boundary
     segment gets rate=None (explicit unresolved), never a partial number
     that looks complete."""
-    cell_source = cell_source or {}
+    cell_source = _assembly_inputs(n_cells, registry, cell_source)
     dW = [0.0] * n_cells
     unresolved_cells = set()
     for i, j, q_dif in interior_q_dif_by_edge:
+        _internal_endpoints((i, j), n_cells)
+        _finite(q_dif, 'internal flux')
         dW[i] -= q_dif
         dW[j] += q_dif
     boundary_owner = {i: [] for i in range(n_cells)}
@@ -97,6 +142,8 @@ def assemble_storage_rate(n_cells, registry, interior_q_dif_by_edge, cell_source
             else:
                 dW[i] -= entry['qB']
         dW[i] += cell_source.get(i, 0.0)
+    for i, value in enumerate(dW):
+        _finite(value, f'accumulated storage rate at cell {i}')
     rate = [None if i in unresolved_cells else dW[i] for i in range(n_cells)]
     return rate, unresolved_cells
 
@@ -111,8 +158,7 @@ def build_interior_registry(faces):
     registry = {}
     for face_id, f in enumerate(faces):
         cells = tuple(f['cells'])
-        if len(cells) != 2 or cells[0] == cells[1]:
-            raise ValueError(f'face_id {face_id}: not a valid two-cell internal face: {cells!r}')
+        _internal_endpoints(cells)
         registry[face_id] = dict(face_id=face_id, cells=cells, q_dif=None, resolved=False, source=None)
     return registry
 
@@ -135,7 +181,8 @@ def supply_interior(registry, face_id, q_dif, source):
     entry['source'] = source
 
 
-def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registry, cell_source=None):
+def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registry,
+                                    cell_source=None, *, expected_interior_ids=None):
     """Like assemble_storage_rate, but interior fluxes come from a
     validated interior_registry (build_interior_registry/supply_interior)
     instead of a raw, unchecked list: a cell touching ANY unresolved
@@ -145,16 +192,26 @@ def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registr
     as if it were the real rate (Codex's Progress/235 follow-up ask,
     directly after the sign fix: the full fit's own faces 232/249, both
     touching cell 136, must propagate as unresolved, not as a number
-    that happens to omit them)."""
-    cell_source = cell_source or {}
+    that happens to omit them). Pass expected_interior_ids from the
+    canonical mesh to also detect registry entries that were deleted
+    entirely; unresolved entries must remain present in the registry."""
+    cell_source = _assembly_inputs(n_cells, boundary_registry, cell_source)
+    if expected_interior_ids is not None:
+        expected = set(expected_interior_ids)
+        actual = set(interior_registry)
+        if actual != expected:
+            raise ValueError(f'Internal registry ID mismatch: missing={sorted(expected - actual)}, '
+                             f'unexpected={sorted(actual - expected)}')
     dW = [0.0] * n_cells
     unresolved_cells = set()
     for face_id, entry in interior_registry.items():
         i, j = entry['cells']
+        _internal_endpoints((i, j), n_cells)
         if not entry['resolved']:
             unresolved_cells.add(i)
             unresolved_cells.add(j)
         else:
+            _finite(entry['q_dif'], f'internal face {face_id} flux')
             dW[i] -= entry['q_dif']
             dW[j] += entry['q_dif']
     boundary_owner = {i: [] for i in range(n_cells)}
@@ -168,6 +225,8 @@ def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registr
             else:
                 dW[i] -= entry['qB']
         dW[i] += cell_source.get(i, 0.0)
+    for i, value in enumerate(dW):
+        _finite(value, f'accumulated storage rate at cell {i}')
     rate = [None if i in unresolved_cells else dW[i] for i in range(n_cells)]
     return rate, unresolved_cells
 

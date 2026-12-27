@@ -105,7 +105,9 @@ def evaluate(research_root):
                 maxanti = max(maxanti, abs(Q + rev))
                 supply_interior(ir, fi, Q, 'Codex249canonicalHBvariant')
                 perface.append(dict(face=fi, resolved=True, cells=[p, q], primary=primary, area=area, Q=Q, Q_reverse=rev, sides=vals))
-            (rate, mask) = assemble_storage_rate_validated(len(v['cent']), br, ir, corner)
+            (rate, mask) = assemble_storage_rate_validated(
+                len(v['cent']), br, ir, corner,
+                expected_interior_ids=range(len(v['basis']['faces'])))
             expected = {0, 1, 127, 136, 137} if fit == 'full' else {0, 1}
             assert mask == expected
             expectedfaces = {0, 232, 249} if fit == 'full' else {0}
