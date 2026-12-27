@@ -833,3 +833,38 @@ not yet derived. Seepage and rain-with-cap are separately flagged as
 harder (nonlinear/complementarity, likely needing their own Picard-style
 treatment), not yet attempted. Full writeup: `Progress/
 206_N3_Boundary_Law_Design_Scoped_Mirror_Rejected_2026-12-26/README.md`.
+
+## Update: sealed-boundary Csup eliminated exactly, verified to machine precision on both fits (Tick BT)
+
+Derived the exact elimination Tick BS named as the next step. Reusing
+the same two directions the interior face's own cone decomposition
+already uses from cell P (to its neighbor Q, to the boundary point),
+solve a *second* decomposition (a', b') against the boundary face's own
+co-normal flux vector instead of the interior target -- giving a second
+one-sided estimate of the flux across the boundary itself:
+`q_boundary ~= a'*(C_P-C_Q) + b'*(C_P-Csup)`. Setting this to the
+sealed boundary's own known law (q_boundary=0, confirmed unconditional
+in `a1_boundary_flux.py`) and solving gives
+`Csup = C_P + a'*(C_P-C_Q)/b'` -- no new unknown, no new iteration,
+same cone-decomposition machinery already validated project-wide.
+
+Verifying this required a test field whose gradient is perpendicular to
+the co-normal K.n, not merely to the geometric normal n -- caught a
+first attempt that used the wrong (geometric-tangent) direction, since
+the material is anisotropic (aniso=3.018 split, 3.891 full -- differs
+by fit, confirmed directly, not assumed equal; a hardcoded-for-one-fit
+version of the same mistake was caught the same way on the other fit).
+With the corrected, fit-specific field: **exact to machine precision on
+both fits** (max error 1.07e-14/4.53e-14 split, 7.1e-15/8.4e-14 full,
+across all 30 sealed-supported sides each). A generic field that
+violates the boundary's own law correctly shows real disagreement
+(~0.12-0.40), confirming the check is not vacuous. The denominator `b'`
+stays well clear of zero everywhere (1.08-28.37 full, 1.71-13.75 split).
+
+Resolves the sealed-boundary piece of boundary-law design with a
+provably exact (not approximate) construction. `slope_seepage` and
+`crest_rain_with_head_cap` remain separately open (nonlinear/
+complementarity, not attempted); this has not yet been wired into the
+324-face classification or any matrix-assembly script. Full writeup:
+`Progress/207_N3_Sealed_Boundary_Exact_Elimination_Verified_2026-12-26/
+README.md`.
