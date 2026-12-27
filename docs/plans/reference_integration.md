@@ -15,6 +15,34 @@ not relicensed or vendored into OHQ-Slope.
 | R6 | Exercise complete available workflows; update Dropbox handoff | Tests, real replay, source hashes and inspectable outputs | Complete: real replay/source checks, 8 adapter tests and regression checks passed |
 | R7 | Review changes and commit locally | Clean diff checks; commit; no push | Complete: local feature commit; no push |
 
+## Current numerical status — Codex review, 26 December 2026
+
+The finite scheduled implementation trials are complete: 0.02/0.01/0.005-day
+schedules (5/10/20 accepted steps), followed by ONE 0.0025-day schedule
+(40 accepted steps), all to 0.1 days. Each passed the four-component workflow;
+initial/single-step criteria apply to interval0, chained physical checks to later
+intervals, and actual structural/limiter status plus export binding to all targets.
+Captured block limited flags were false and block/link factors unity. No physical
+validation, general temporal accuracy or FS uncertainty result follows from this.
+
+All40-node shared-time pressure maxima between successive schedules are
+0.179638/0.124243/0.072168 m; endpoint maxima are
+0.063878/0.034964/0.018405 m. Differences decrease but remain material.
+The earlier Water0-only summary below uses scaled Storage coordinates:
+physical water is Storage times0.0001, so its first two physical differences
+are3.4494253e-9/1.7345106e-9 m³. Endpoint positivity alone is not limiter proof.
+The first three wrapper invocations each compiled the driver against unchanged
+reused stock objects, producing identical binary hashes. Codex's fourth run reused
+that binary verbatim, with no compile/link. No further native sweep is assigned.
+
+Research evidence: Dropbox Progress/180_Codex_Trajectory_and_Paper_Review_2026-12-26
+and Progress/181_Codex_Finer_Schedule_2026-12-26 (original outputs, pinned run-only
+adapter, independent raw/status/hash/ledger audits and all-node comparison).
+Next authorized work: preserve and correct the working paper across formats,
+then identify the first mapped-flume hydrology comparison and its unresolved
+N2/N3 prerequisite from existing registered evidence. Historical submissions,
+production pin, physics and tolerances remain preserved; local commit only.
+
 ## Deferred physical work, with explicit prerequisites
 
 - Native A1 OHQ JSON hydrology: constitutive/boundary equivalence, inclined base
