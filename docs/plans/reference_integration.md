@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; the literature's actual two-point nonlinear monotone flux (Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007) was read and verified directly against its primary source -- its anisotropic-capable proof is triangular-mesh-only, its polygonal extension is isotropic-only, and our mesh is both general-polygon and anisotropic, so it does not apply off-the-shelf; design/gap analysis done, implementation not started (a1_lipnikov_nonlinear_flux_design.md) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007's anisotropic-capable proof is triangular-only and its polygonal extension isotropic-only (doesn't fit our mesh); a 2012 follow-up (Lipnikov/Svyatskiy/Vassilevski) was read directly and appears to close that gap (demonstrated, not just claimed, on an anisotropic quadrilateral mesh) but assumes rather than proves a per-face cone-decomposition exists, and is stationary not transient -- empirical check against our own mesh geometry is the next bounded step, not started (a1_lipnikov_nonlinear_flux_design.md) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5933,3 +5933,69 @@ repo code was modified to write this (pure literature verification
 plus one read-only check against already-registered mesh data). One
 commit this tick (this file + the new design doc). No push, no
 external message, no native run.
+
+## Tick BB: read the 2012 follow-up paper; it appears to close the
+anisotropic-polygonal gap, two open points named precisely, 26
+December 2026 (new tick)
+
+Clean state at start: no new commits, active jobs or Codex/Milad
+activity since Tick BA. Advanced the step named there: checked one of
+the two later same-group papers for a direct anisotropic-polygonal
+extension.
+
+Fetched and read K. Lipnikov, D. Svyatskiy, Yu. Vassilevski, "Minimal
+stencil finite volume scheme with the discrete maximum principle"
+(2012, Russian J. Numer. Anal. Math. Modelling 27(4), 369-385) from
+the same institutional mirror as the 2007 paper. Read directly
+(Sections 1-4, both theorems and their proofs, the first numerical
+experiment), not from an abstract.
+
+**Materially better match than the 2007 paper**: interpolation-free
+(no auxiliary vertex unknowns, closer to our existing per-cell/
+per-face code structure) and explicitly demonstrated -- not just
+claimed -- on a randomly distorted quadrilateral mesh with a
+discontinuous, rotated, anisotropic tensor (ratio 100). That is
+exactly the combination (general polygon + real anisotropy) the 2007
+paper's own polygonal extension did not cover. Its Section 2.2 gives a
+harmonic-averaging construction for material-interface edges that
+mirrors the harmonic-type weighting already in our existing scheme's
+two-point conductance term.
+
+Construction (our own notation): the co-normal K_i*n_e is written as a
+nonnegative combination of two direction vectors -- toward the actual
+face-neighbor, and toward a second supporting neighbor -- giving a
+two-point-style one-sided estimate per side; weights combining the two
+sides' estimates are solution-dependent (not just mesh-dependent, a
+deeper nonlinearity than either of our own two prototypes), requiring
+Picard or Anderson iteration. Theorems 3.1/3.2 prove the minimum/
+maximum principle for the stationary solution and for every Picard
+iterate (conditional on matrix irreducibility, itself checked
+empirically in the paper, not proved for arbitrary meshes); the paper
+recommends Anderson acceleration for speed but states plainly that
+Anderson's intermediate iterates lose the DMP guarantee -- only Picard
+and only the converged solution are actually covered if an
+intermediate guarantee is needed.
+
+**Two open points, named precisely rather than assumed**: (1) the
+cone decomposition's existence is itself stated in the paper as an
+assumption ("we assume that... there exist"), not a theorem -- whether
+it holds on every face of our actual mesh, including irregular
+cut-cell slivers near the inclined base, is an empirical question
+specific to our geometry, not yet checked; (2) this paper's system,
+like the 2007 one, is stationary (A(C)C=F), not our transient
+capacity-weighted rate operator -- nothing read so far establishes
+whether the DMP carries over to that setting.
+
+Updated recommendation: triangulating our mesh first (the 2007-paper
+path) is no longer obviously necessary, since this scheme targets
+general polygons with full tensors directly. Next bounded step (not
+started): a small, native-independent check of point (1) -- attempt
+the cone decomposition against our own registered mesh's actual
+geometry (same two cases used throughout N3: original finest grid,
+both fits) and report plainly whether a valid decomposition exists at
+every interior face, before building any larger flux or iteration
+machinery. Full writeup: `docs/a1_lipnikov_nonlinear_flux_design.md`.
+
+No native code, JSON, engine, pin, or scientific threshold touched; no
+repo code modified (pure literature verification). One commit this
+tick. No push, no external message, no native run.

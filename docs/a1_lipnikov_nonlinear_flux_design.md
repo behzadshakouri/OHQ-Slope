@@ -165,3 +165,98 @@ touched. No repo code was modified to write this document — only read
 (none, in fact; this is pure literature verification plus one dependent
 check against already-loaded registration data). No implementation, no
 native run.
+
+## Update: the 2012 follow-up paper appears to close the anisotropic-polygonal gap (read directly, Tick BB)
+
+Per the "next bounded step" above, fetched and read K. Lipnikov,
+D. Svyatskiy, Yu. Vassilevski, "Minimal stencil finite volume scheme with
+the discrete maximum principle," *Russian J. Numer. Anal. Math. Modelling*
+27(4) (2012) 369–385, doi:10.1515/rnam-2012-0020 — found via the same
+institutional mirror as the 2007 paper, same overlapping authors minus
+Shashkov. Read directly (Sections 1–4, the two theorems and their proofs,
+and the first numerical experiment), not from an abstract.
+
+**This is a materially better match than the 2007 paper, on the two points
+that mattered:**
+
+- **Interpolation-free, cell-centered only.** Unlike the 2007 paper, there
+  are no auxiliary vertex unknowns and no vertex-interpolation step. The
+  construction uses only each cell's own center-of-mass collocation value
+  and a small set of nearby cells' values — structurally much closer to
+  our existing `prepare()`/`assemble()` code, which already carries
+  per-cell coordinates and per-face neighbor relationships.
+- **Explicitly covers anisotropic + general-polygon + heterogeneous
+  together**, not just named in the abstract but demonstrated in its own
+  first numerical experiment: a randomly distorted *quadrilateral* mesh
+  with a *discontinuous, rotated, anisotropic* tensor (ratio 100). This is
+  exactly the combination the 2007 paper's own polygonal extension did not
+  cover (that one was isotropic-only). The paper's Section 2.2 gives a
+  dedicated construction for a material interface edge (a "harmonic
+  averaging point," weighted by each side's distance and the tensor
+  applied to the face normal) that does not enlarge the stencil — the same
+  harmonic-type weighting idea already used in our own existing scheme's
+  two-point conductance term, which is a good sign for how much of our
+  existing geometry code could carry over.
+
+**The construction, in our own notation:** for cell T_i's own face toward
+neighbor j, the co-normal vector ℓ_i = K_i·n_e (the material tensor applied
+to the face normal — note this is literally the same quantity named in
+`docs/a1_spatial_options.md`'s own vector identity) is written as a
+nonnegative combination of two direction vectors: t_ij (toward the actual
+face-neighbor's collocation point) and t_ik (toward a second, supporting
+neighbor, not necessarily the one sharing this face). Each one-sided flux
+estimate is then a plain two-point-style finite difference along those two
+directions. Two such one-sided estimates (one built from each of the two
+cells sharing the edge) are combined by weights chosen from the two
+estimates' own values — this is where the genuine, solution-dependent
+nonlinearity enters, deeper than either of our own two prototypes'
+nonlinearity (mesh-fixed weights found once, not re-evaluated against the
+current solution): here the weights must be recomputed at every nonlinear
+(Picard or Anderson) iterate, because they depend on the current C values,
+not just geometry.
+
+**What is proved, read precisely, not assumed:** Theorems 3.1/3.2 (minimum
+and maximum principle) hold for the **stationary** solution and for every
+**Picard** iterate, conditional on the assembled matrix being irreducible
+— stated and used as a mesh-connectivity assumption, checked empirically
+in the paper's own experiments, not proved for arbitrary meshes. The paper
+explicitly recommends Anderson acceleration over plain Picard for
+efficiency, but states plainly that Anderson's intermediate iterates lose
+the DMP guarantee — only the converged solution is covered. If an
+intermediate-iterate guarantee matters here, plain Picard, not Anderson,
+is the one actually proved.
+
+**Two open points this reading does not resolve, named precisely rather
+than assumed either way:**
+
+1. **Existence of the cone decomposition is itself an assumption in the
+   paper, not a theorem.** Equation (2.2) is introduced with "we assume
+   that... there exist two vectors t_ij and t_ik" — exactly the same
+   pattern as the 2007 paper's own collocation-point existence assumption.
+   Whether a valid nonnegative two-term decomposition exists for *every*
+   cell-face pair on our actual mesh — including the thinner, irregular
+   cut-cell slivers near the inclined base, not just well-shaped interior
+   cells — is an empirical question specific to our mesh, not something
+   either paper proves in general. This would need to be checked directly
+   against our registered geometry before any implementation is trusted.
+2. **Stationary vs. transient is still open.** This paper's system, like
+   the 2007 paper's, is the steady-state A(C)C=F — not our own need, the
+   capacity-weighted transient rate operator dH/dt=A(H)H. Nothing read so
+   far (in either paper) establishes whether irreducibility plus the
+   stationary DMP carries over to that transient, off-diagonal-sign sense
+   used throughout this project's own N3 audits. Still unverified, still
+   not assumed either way.
+
+**Assessment:** the anisotropic-polygonal gap that stopped the 2007 paper
+from applying here looks closed by this 2012 paper, on the strength of its
+own demonstrated (not just claimed) anisotropic-quadrilateral experiment.
+This changes the earlier recommendation: triangulating our mesh first
+(path a) is no longer obviously necessary, since this scheme is designed
+for general polygons with full tensors directly. The better-motivated next
+bounded step (not started) is a small, targeted, native-independent check
+of point 1 above — attempt the cone decomposition (eq 2.2) against our own
+registered mesh's actual cell/neighbor geometry, on the two simplest
+existing cases (original finest grid, both fits, the same pair used in
+both local-reweighting prototypes), and report plainly whether a valid
+nonnegative decomposition is found for every interior face or not, before
+building any larger flux-assembly or Picard-iteration machinery around it.
