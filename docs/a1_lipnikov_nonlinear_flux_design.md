@@ -1322,3 +1322,31 @@ Newton linearization's own sign behavior; the active/inactive switch
 point itself; matrix assembly; the full 324-face evaluator. Full
 writeup: `Progress/
 225_N3_Active_Branch_DMP_Sign_Under_Corrected_Model_2026-12-27/README.md`.
+
+## Update: the actual boundary-support count is 54, not 48 -- the six new primary-interface sides checked and verified (Tick CH)
+
+Codex's Progress/225_Codex found 6 additional "primary-interface"
+boundary supports (3 sealed + 3 seepage) beyond the 48 already
+verified -- a different geometric structure where the primary gradient
+direction points at a harmonic point `He=alpha_own*HP+(1-alpha_own)*HQ`
+on a material interface, not straight at the neighbor. Codex gave the
+algebra (`A_internal=(a-b*ap/bp)*beta` inactive, `A_internal=a*beta`
+active, `beta=1-alpha_own`) and explicitly cautioned that positivity
+from the 48 homogeneous sides does not automatically transfer.
+
+Re-derived the algebra from source (matched Codex's formulas exactly)
+and independently reproduced the 6-row inventory (`a`,`b`,`beta` match
+to `0.000e+00`). Computing the boundary's own `(ap,bp,AB)` by
+extending the He-basis caught a real bug: reusing seepage's per-
+segment normal for sealed boundaries gave `G<0` on all 6 sealed rows,
+both fits. Sealed boundaries actually use a fixed, fit-independent
+normal (Progress/207's `NX,NZ`), not a per-segment one -- fixing this
+resolved it completely. With the fix: `beta` in `(0,1]`, `G>0`, both
+branches' `A_internal>=0` on all 6 sides, both fits, zero failures;
+a DMP sign sweep (1440 states, all three `balanced_flux` branches)
+also found zero failures.
+
+Clears a real, previously-unchecked precondition for the eventual
+324-face evaluator Codex named; does not build that evaluator. Full
+writeup: `Progress/
+226_N3_Interface_Support_Sign_Verified_2026-12-27/README.md`.
