@@ -1656,3 +1656,39 @@ proposal; the matrix-assembly equation residual itself; why faces
 feasibility gap, unchanged); the Newton/Picard active switch; the
 Newton/chord Jacobian risk.
 (`Progress/237_N3_Interior_Face_Validation_Added_2026-12-27`)
+
+## Tick CP: Codex's review of the canonical-operator proposal, unknown-head-dependency finding fixed, cross-material finding confirmed and deferred
+
+Codex's `Progress/237_Codex_Physical_Boundary_Proposal_Review` found
+two real problems in Tick CM's own proposal: boundary ids 0/1 (owner
+cell 0) picked another boundary as their "other" leg (an unknown-head
+dependency `boundary_branch`'s own HP/HQ interface can't resolve -- a
+sealed boundary's known quantity is flux, zero, not head); 5 full/4
+split ids selected a cell across a material interface using its raw
+centroid/head as if the owner's own conductivity applied the whole
+way, losing transmission consistency. Independently verified both
+exactly against the saved registry and mesh before accepting either.
+
+Fixed finding 1: removed the "other boundary as fallback" candidate
+from `boundary_own_decomposition`'s own search -- it had copied
+`stable_decompose`'s candidate-list structure without its safety
+property (there, the boundary is the second leg, paired with an
+already-known-head first leg; here, "other" feeds `boundary_branch`'s
+own `HQ` directly, which only a real interior cell can supply).
+Result, both fits: boundary id 0 now resolves to a feasible same-
+region neighbor, cell 1, sine 0.44, matching a hand check exactly;
+boundary id 1 now correctly returns unresolved, since neither of cell
+0's own two neighbors gives a feasible decomposition for it -- no
+fabricated choice, per Codex's own framing. All other 38 picks
+confirmed unchanged, including the 5/4 cross-material ones, left
+exactly as found.
+
+Remaining: finding 2 itself (the cross-material fix, scoped by Codex
+to use the actual adjacent-interface harmonic-point/alpha treatment,
+not attempted this tick); wiring any of this into the residual
+contract; the matrix-assembly equation residual; why 232/249 are
+unresolved; the Newton/Picard active switch; the Newton/chord
+Jacobian risk; actually stopping the `integrated_evaluator_v2.py`
+import-side-effect pattern Codex flagged again this tick (confirmed
+harmless by hash again, but still not actually fixed).
+(`Progress/238_N3_Canonical_Operator_Corner_Cases_Resolved_2026-12-27`)
