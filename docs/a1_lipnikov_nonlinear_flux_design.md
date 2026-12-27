@@ -1065,3 +1065,25 @@ cap`'s prescribed-flux generalization (Codex's named `Csup=C_P+a'*
 volumetric rate worked out first). Full writeup: `Progress/
 214_N3_Seepage_Inactive_Regime_Elimination_Generalized_2026-12-27/
 README.md`.
+
+## Correction (Tick BZ, caught by Codex's independent review, Progress/215_Codex_Crest_Cap_Source_Correction)
+
+Tick BY's claim above that "the 'head cap' mechanism exists nowhere
+yet, in either the native engine or Python" is **false**. Reading only
+`a1_boundary_flux.py`/`a1_rainfall_map.py` missed a third file:
+`hydrology/a1_crest_cap.py` (dated 20 December, present the whole
+time) plus `components/a1_crest_cap_diagnostic.json` already implement
+and test the head-cap complementarity law as a local, single-cell
+diagnostic (`below_cap`/`rain_to_cap`/`zero_rain_relief` modes; a
+native "A1 Crest Excess Diagnostic" link). Verified directly: its
+`excess = _pos(rain_rate - conductance*(head.e-head.s))` matches
+Codex's own derived `E=max(R-g*(Hcap-H),0)` exactly, and `complementarity
+= excess*cap_gap` matches `E*(Hcap-HF)=0` exactly. What is actually
+missing is narrower than claimed: only the **integration of this
+existing local diagnostic into the multi-cell `stable_decompose`/
+`a_eff` framework**, for the mesh's 3 actual `crest_rain_with_head_cap`
+faces. Separately, Codex also flagged that Tick BY's seepage-inactive
+elimination verified only the algebraic `Csup` elimination itself, not
+whether the resulting boundary state is pressure-admissible for that
+regime -- so it should be labeled a conditional zero-flux
+reconstruction, not a full seepage closure.
