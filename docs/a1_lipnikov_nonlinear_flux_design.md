@@ -551,3 +551,27 @@ also names the 12 remaining other-crossing face IDs explicitly and a
 scoped next route (reuse an adjacent interface's own harmonic point for
 a cross-material support, without applying its alpha factor to the
 homogeneous term itself) -- not attempted this tick.
+
+## Update: Codex's named "other-crossing" route tested and disproven, with a proof, not just a failed run (Tick BK)
+
+Implemented Codex's own named route for the 12 other-crossing faces
+(reuse the adjacent material interface's own harmonic point as the
+cross-material support direction, re-solved). A first attempt had a
+real bug (guessed the homogeneous branch's own `t_ij` convention as the
+face midpoint; the validated convention, confirmed against Codex's own
+`stable_decompose`, is the other cell's own centroid) -- caught before
+drawing any conclusion. Corrected, `horizontal` then matches the known
+baseline exactly, but `layer_vertical`/`mixed` still fail the 1e-8
+screen on all 12 faces, both fits -- and the "fixed" numbers are
+identical to the unfixed baseline to every reported digit. Proved why,
+symbolically (not just observed): the adjacent interface's harmonic
+point lies on the straight line between the two cells' centroids by
+definition, so re-solving the two-unknown decomposition for a point a
+fixed fraction along that same line, then applying the prescribed
+alpha-rescaling, exactly reconstructs the original (already-insufficient)
+one-sided estimate -- an algebraic identity, verified with `sympy` for
+arbitrary geometry, not a mesh-specific numerical coincidence. This
+closes off this specific route with a reason, not just a failed attempt:
+the genuine difficulty needs information off that line, or a different
+kind of correction, not a different point along the same one. Full
+writeup: `Progress/197_N3_Other_Crossing_Route_Disproven_2026-12-26/README.md`.
