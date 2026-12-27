@@ -1,0 +1,167 @@
+# A1 spatial-method candidate: the verified Lipnikov–Shashkov–Svyatskiy–Vassilevski (2007) two-point nonlinear monotone flux
+
+This follows directly from `a1_spatial_candidate.md`'s closing conclusion
+and `Progress/185_N3_Graduated_Flux_Prototype_2026-12-26/README.md`: local
+reweighting of the existing linear correction term (binary or graduated)
+caps out at essentially the same consistency cost on our mesh, and the
+literature's actual nonlinear construction — which does not reweight an
+existing correction term but builds the flux a different way — was named
+there as the better-motivated next candidate, not yet attempted. This
+document verifies that construction against its primary source (not just
+a name) and scopes what implementing it would actually require. **No
+implementation is started here**, consistent with this project's practice
+of not implementing a nontrivial numerical method in the same sitting it
+is first scoped.
+
+## Source, read directly (not from an abstract or summary)
+
+K. Lipnikov, M. Shashkov, D. Svyatskiy, Yu. Vassilevski, "Monotone finite
+volume schemes for diffusion equations on unstructured triangular and
+shape-regular polygonal meshes," *Journal of Computational Physics* 227
+(2007) 492–512, doi:10.1016/j.jcp.2007.08.008. Fetched and read directly
+(Sections 1–5.1, the theorem, its proof, and the polygonal extension) after
+two other candidate sources (a 2013 Cancès–Cathala–Le Potier paper on
+core.ac.uk and HAL) were unreachable (403 and bot-protection respectively)
+— recorded here so the verification trail is honest about what was and was
+not actually read.
+
+## The method, as the paper actually constructs it (triangular case, Section 3)
+
+Unlike our existing scheme — a two-point conductance plus a tangential
+correction built from each cell's own least-squares gradient over its
+face-neighbors — this method's auxiliary unknowns live at **mesh vertices**,
+not at neighboring cell centers, and the nonlinearity enters through how
+those vertex values are approximated, not through a face-local weight.
+
+1. **Collocation point, not centroid.** Inside each triangle, the discrete
+   unknown is associated with a *collocation point* defined by a
+   tensor-metric-weighted combination of the triangle's three vertices
+   (weighted by the metric-length of each vertex's opposite edge). This
+   point is where the tensor-metric angle bisectors of the triangle meet —
+   a genuine, triangle-specific construction, not a free choice.
+2. **Two one-sided flux estimates per edge.** For an edge shared by two
+   triangles, each triangle is itself split by the segment joining the two
+   collocation points, forming two further sub-triangles that each touch
+   one endpoint vertex of the shared edge. Applying the divergence theorem
+   on each sub-triangle gives **two independent linear expressions for the
+   same physical edge flux**, each written in terms of the two cell values
+   plus one *vertex* value (the two sub-triangles use the edge's two
+   different endpoint vertices).
+3. **Convex combination eliminates the vertex unknowns.** The two one-sided
+   estimates are combined with weights μ₁, μ₂ ≥ 0, μ₁+μ₂=1. For the
+   same-tensor case, these weights are chosen so the vertex-value terms
+   cancel exactly, leaving a flux expressed purely in the two cell values
+   — structurally a two-point flux again, but with coefficients that are
+   not fixed: they depend on the vertex values that were just eliminated,
+   which are themselves separately approximated from the surrounding cell
+   values (inverse-distance weighting over every cell touching that
+   vertex is the interpolation the paper found robust; a 3-point linear
+   interpolation was tried first and found not robust under strong
+   anisotropy). This dependency is exactly what makes the assembled system
+   nonlinear even though the underlying PDE is linear.
+4. **Picard iteration, not a one-shot linear solve.** The paper's own
+   stated procedure: pick an initial nonnegative iterate, repeatedly
+   reassemble the matrix using the previous iterate's vertex-interpolated
+   values and solve the resulting *linear* system, stopping once the
+   residual falls below a chosen tolerance relative to the first residual.
+   Convergence of this iteration is reported as consistent numerical
+   evidence in the paper, not as a separately proved theorem.
+5. **What is actually proved (Theorem 3.1):** for the stationary problem
+   A(C)C=F with a nonnegative right-hand side and a nonnegative initial
+   iterate, every Picard iterate stays nonnegative — shown by proving the
+   matrix is an M-matrix (nonpositive off-diagonals, nonnegative row sums,
+   irreducible) at every iterate. This holds on **any conformal triangular
+   mesh for any piecewise-constant, possibly fully anisotropic tensor** —
+   no mesh-shape or anisotropy-ratio restriction for triangles.
+
+## The restriction that matters most for us, found by reading past the abstract
+
+Section 4 extends the construction to general polygonal meshes — but only
+after an explicit statement that collocation points with the same
+monotonicity-guaranteeing property do not exist on general polygons for a
+general tensor: *"For general polygonal meshes such points exist only for
+a restricted class of meshes and diffusion tensors."* The polygonal
+extension that follows is stated **for an isotropic heterogeneous tensor**
+only, on shape-regular, star-shaped cells, and even then uses an
+approximate patch (extending coefficients to a slightly enlarged edge
+interval) whose accuracy depends on a mesh-dependent ratio rather than
+being exact.
+
+Checked directly against our own registered mesh before writing this: the
+original finest grid (`x24_bands4`, 182 cells) has **mixed polygon types**
+(a spot-check of the first 8 cells found 3-, 4- and 5-vertex cells all
+present, from the inclined-base cut-cell registration) and a genuinely
+**anisotropic** material tensor (aniso_ratio ≈ 3.89, confirmed in
+`registration.json`'s `variants`). This is exactly the combination — general
+polygon shapes *and* real anisotropy — that this paper's own triangular
+result does not cover (triangles only) and whose own polygonal extension
+does not cover either (isotropic only). So the paper, read in full rather
+than cited by name, does **not** hand us an off-the-shelf monotone scheme
+for our actual mesh. This is a real gap, not a solved problem, and is
+reported as such rather than smoothed over.
+
+Two honest paths forward, neither yet started or chosen:
+
+- **(a) Triangulate our polygon cells first**, then apply Section 3's
+  construction directly, in full — this is the stronger, anisotropy-capable,
+  unrestricted result, at the cost of building a separate finer
+  triangulated mesh (a real preprocessing step: every 3/4/5-vertex cell
+  split into 1/2/3 triangles, with new vertex-adjacency bookkeeping that
+  our current `prepare()`/`assemble()` code does not have at all — it
+  tracks only cell-to-cell face adjacency, never per-vertex data).
+- **(b) Look for a later paper from the same group** that extends the
+  anisotropic result to general polygons directly (the 2007 paper's own
+  references, and two further PDFs by an overlapping author set found at
+  the same institutional mirror — 2010 and 2012 dates — were located during
+  this tick's search but **not yet fetched or read**; they may or may not
+  close this specific gap). This is named here as an open, unverified
+  possibility, not a claim.
+
+Neither path is chosen yet. Choosing one is itself a decision that deserves
+its own bounded check (at minimum, reading whichever later paper looks
+most relevant) rather than being picked here to keep this tick moving.
+
+## The second, separate gap: this paper's setting is stationary, ours is transient
+
+The paper's own theorem is for the steady-state system A(C)C=F. Our actual
+need is the semi-discrete transient rate operator (capacity-weighted
+dH/dt = A(H)H, the same convention used throughout N3's own sign/spectrum
+audits). A different paper this project has already seen cited (in an
+earlier, unverified search-summary form, not yet independently read) is
+recalled as reporting that a related earlier scheme "is monotone only for
+parabolic equations and sufficiently small time steps" — a time-step
+restriction that, if it applies here too, would matter a great deal for
+our transient integration and has not been checked against any primary
+source. This is flagged explicitly as unverified, not assumed either way,
+and would need its own check before relying on this method transiently.
+
+## Why this is not implemented this tick
+
+Even setting the two gaps above aside, a faithful implementation is a
+materially larger undertaking than either of the two local-reweighting
+prototypes already tried (Progress/184, Progress/185):
+
+- New per-vertex data structures (our mesh/face representation has none
+  today — `prepare()` builds only cell centroids and face-pair geometry).
+- A vertex-value interpolation step (inverse-distance weighting over every
+  cell touching each vertex) built and separately tested before it feeds
+  into anything else.
+- Picard iteration replacing the current one-shot linear assembly, with
+  its own convergence check and a defensible stopping tolerance.
+- A decision between triangulating first (path a) or finding and verifying
+  a directly-applicable polygonal-anisotropic extension (path b), each
+  needing its own bounded check before code is written.
+
+Consistent with this project's standing practice, this is exactly the
+situation that calls for a separately bounded design-and-first-step pass,
+not an implementation attempt riding on the same tick that first verified
+the source. The next bounded step (not started): read one of the two later
+papers found at the same mirror (2010 or 2012) specifically to check
+whether it closes the anisotropic-polygonal gap identified above, before
+deciding between path (a) and path (b).
+
+No native code, JSON, engine, pin, or existing scientific threshold was
+touched. No repo code was modified to write this document — only read
+(none, in fact; this is pure literature verification plus one dependent
+check against already-loaded registration data). No implementation, no
+native run.

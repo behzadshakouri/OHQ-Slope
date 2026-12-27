@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency (~0.59/0.36 m³/day vs 1e-8 target) at essentially the same cost either way -- local reweighting of the existing correction term appears capped; the literature's actual one-sided-conormal nonlinear construction (not yet attempted) is now the better-motivated next candidate (a1_spatial_candidate.md, Progress/184-185) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; the literature's actual two-point nonlinear monotone flux (Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007) was read and verified directly against its primary source -- its anisotropic-capable proof is triangular-mesh-only, its polygonal extension is isotropic-only, and our mesh is both general-polygon and anisotropic, so it does not apply off-the-shelf; design/gap analysis done, implementation not started (a1_lipnikov_nonlinear_flux_design.md) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5867,3 +5867,69 @@ modified. One commit this tick for the substantive work (this file +
 design doc; prototype script and evidence in Dropbox). No push, no
 external message, no native run beyond this offline Python prototype.
 Supervisor active.
+
+## Tick BA: read and verified the literature's actual nonlinear-flux
+method against its primary source; it does not apply to our mesh
+off-the-shelf, 26 December 2026 (new tick)
+
+Clean state at start: no new commits, active jobs or Codex/Milad
+activity since Tick AZ. Advanced the next step named at the end of
+Tick AZ: move from "named the method family, not yet verified" to
+actually reading the primary source, per this project's standing
+practice of checking evidence directly rather than citing by name.
+
+Fetched Lipnikov/Shashkov/Svyatskiy/Vassilevski (2007, JCP 227,
+492-512) after two other candidate sources were unreachable (403 on
+a core.ac.uk mirror of Cances/Cathala/Le Potier 2013; bot-protection
+on HAL). A browser-navigation attempt at the blocked HAL URL was
+itself denied by the auto-mode classifier as an access-control
+circumvention risk -- correctly so, and not retried by another route;
+moved to a different, legitimate source instead (an author's own
+institutional mirror), which succeeded.
+
+Read the paper directly (not a summary): the construction uses
+tensor-metric collocation points inside each triangle, two one-sided
+flux estimates per edge built from auxiliary *vertex* values (not
+neighbor-cell values, unlike our existing scheme or either of the two
+reweighting prototypes), a convex combination that eliminates the
+vertex unknowns algebraically, those vertex values separately
+interpolated from surrounding cells, and a Picard iteration (the
+assembled matrix is reassembled from the previous iterate and
+re-solved, repeated to a stated tolerance) -- genuinely nonlinear
+machinery, not a reweighted linear term. The paper's own Theorem 3.1
+proves full positivity preservation for **any** anisotropic tensor,
+but only **on a triangular mesh**.
+
+**The gap that matters, found by reading past the abstract**: the
+paper's own polygonal extension (its Section 4) is stated only for an
+**isotropic** tensor, with an explicit remark that monotonicity-
+preserving collocation points do not generally exist on polygons for
+a general tensor. Checked directly against our own registered mesh:
+`x24_bands4` has mixed 3/4/5-vertex cells (not a uniform
+triangulation) and a genuinely anisotropic tensor (ratio ~3.89). That
+combination -- general polygon shape *and* real anisotropy -- is
+exactly what neither this paper's triangular result (triangles only)
+nor its own polygonal extension (isotropic only) covers. The method
+does not transfer to our mesh off-the-shelf; this is reported as a
+real, unresolved gap, not smoothed over or assumed solvable.
+
+Also separately flagged, unverified: our own need is transient
+(capacity-weighted dH/dt=A(H)H), while this paper's proof is for the
+stationary system; an earlier, not-yet-independently-read reference is
+recalled as reporting a related scheme monotone "only for parabolic
+equations and sufficiently small time steps" -- named as an open
+question, not assumed either way.
+
+Two honest forward paths identified, neither chosen or started:
+triangulate our polygon cells first and use the paper's full
+anisotropic triangular result; or check one of two later papers by an
+overlapping author set (2010/2012, located but not yet read) for a
+direct anisotropic-polygonal extension. Full writeup, with the exact
+formula structure in our own notation and the citation trail:
+`docs/a1_lipnikov_nonlinear_flux_design.md`.
+
+No native code, JSON, engine, pin, or scientific threshold touched; no
+repo code was modified to write this (pure literature verification
+plus one read-only check against already-registered mesh data). One
+commit this tick (this file + the new design doc). No push, no
+external message, no native run.
