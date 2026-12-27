@@ -732,3 +732,44 @@ operator this project actually needs (still open since Tick BA/BB), or
 the full fit (still blocked on cell 136/face 249). Full writeup:
 `Progress/203_N3_DMP_Preconditions_Confirmed_Split_Fit_2026-12-26/
 README.md`.
+
+## Update: the transient-operator gap resolved for time-stepping; a more important native-integration risk found (Tick BQ)
+
+Read this project's own native engine directly (`OpenHydroQual/
+codegen/runtime/ohq_massbalance.h`, read-only) to resolve Tick BA/BB's
+open question about the transient, capacity-weighted operator. The
+engine is confirmed fully implicit (backward Euler, line 233: "Backward
+Euler in the state, forcing at t_n"), with 1/dt added to the Jacobian's
+diagonal (lines 221-222). Backward Euler + an already-established
+M-matrix-sign-pattern spatial operator (Progress/203) is unconditionally
+monotone for any dt>0 -- a diagonal-only positive addition cannot flip
+an already-positive diagonal negative or touch an already-non-positive
+off-diagonal. This resolves the "sufficiently small time steps" caveat
+Tick BA recalled: that concern is characteristic of explicit schemes,
+not this engine's implicit one. Mdif's irreducibility (Progress/201) is
+a stencil-structure property unchanged across Picard iterates, so it
+also carries over automatically, matching Theorem 3.1's own "at the
+iterate in question" phrasing.
+
+**A more important risk surfaced while checking this**: the engine's
+own Jacobian-assembly is a finite-difference perturbation of the full
+nonlinear residual (`ohq_massbalance.h` lines ~573-579), not the
+Picard matrix (frozen mu1/mu2) the paper's theorem actually covers.
+This is exactly the methodology Tick BO's own first, flawed attempt
+used and found to misbehave at a branch boundary (the "constant" field,
+where q1=q2=0 exactly) -- so if the Lipnikov flux were wired into this
+engine's `computeFluxes` as-is, its own generic Jacobian machinery
+would be expected to hit the same failure mode near any such state, not
+just the literal constant field. Named as a concrete, unresolved
+native-integration risk (an engine-level design question, not decided
+here) rather than assumed away.
+
+Also closed this tick: re-read Section 2.2's "y_e location becomes
+irrelevant" passage (flagged in Tick BP as a possible resolution to the
+face-249/cell-136 existence gap) in full context -- it is about
+truncation-error/consistency given SOME decomposition exists, and says
+nothing about whether a feasible, non-negative decomposition exists in
+the first place. Does not resolve the existence gap; ruled out with
+evidence, not left dangling. Full writeup: `Progress/
+204_N3_Transient_DMP_Resolved_Newton_Jacobian_Risk_Found_2026-12-26/
+README.md`.
