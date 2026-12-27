@@ -13,7 +13,16 @@ follow-up ask in that same review: an unresolved internal face (the full
 fit's own 232/249) must invalidate its two touching cells' completeness,
 not silently vanish from a sum that then looks complete. The original
 assemble_storage_rate (raw, unchecked interior_q_dif_by_edge list) is
-kept unchanged for its own existing callers/tests."""
+kept unchanged for its own existing callers/tests.
+
+Also provides boundary_branch (Tick CR): the finite-branch seepage/crest
+law -- free head vs. a role's own cap, switching active/inactive --
+fixed for defensive-programming gaps by Codex's Progress/221 review
+(Tick CE, Progress/222) and since copy-pasted verbatim into at least
+three separate research scripts across ticks (Progress/222, 228, 241)
+because it had no single reusable home. Promoted here unchanged from
+Progress/222's own fix, so future ticks import it instead of
+re-pasting it."""
 import math
 
 SEALED_ROLES = {'inclined_base_sealed', 'right_sealed'}
@@ -161,3 +170,43 @@ def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registr
         dW[i] += cell_source.get(i, 0.0)
     rate = [None if i in unresolved_cells else dW[i] for i in range(n_cells)]
     return rate, unresolved_cells
+
+
+def boundary_branch(HP, HQ, R, a_prime, b_prime, AB, cap):
+    """The finite seepage/crest branch law: compare the unconstrained
+    free head against the role's own cap (elevation for seepage, head
+    cap for crest). Below cap: inactive, qB=-R (all of R infiltrates).
+    At or above: active, HB clamped to cap, excess E=R+G*(B-cap)
+    drains out, qB=E-R.
+
+    R must be >=0 and every input/intermediate (G, B, free head, HB, E,
+    qB) is checked finite immediately, raising ValueError rather than
+    letting a silent inf/nan reach the caller -- Codex's Progress/221
+    review of the first draft found finite inputs could still produce
+    a non-finite output undetected. No caps or tolerance added beyond
+    the role's own cap; every new check is a hard rejection."""
+    for name, v in dict(HP=HP, HQ=HQ, R=R, a_prime=a_prime, b_prime=b_prime, AB=AB, cap=cap).items():
+        if not math.isfinite(v):
+            raise ValueError(f'{name} is not finite: {v!r}')
+    if R < 0:
+        raise ValueError(f'R (prescribed rain rate) must be nonnegative, got {R!r}')
+    if AB <= 0:
+        raise ValueError(f'face area AB must be positive, got {AB!r}')
+    G = AB * b_prime
+    if not (G > 0 and math.isfinite(G)):
+        raise ValueError(f'conductance G=AB*b_prime must be positive and finite, got {G!r} (b_prime={b_prime!r})')
+    delta = HP - HQ
+    B = HP + (a_prime / b_prime) * delta
+    if not math.isfinite(B):
+        raise ValueError(f'B=HP+(a_prime/b_prime)*delta is not finite: {B!r}')
+    free_head = B + R / G
+    if not math.isfinite(free_head):
+        raise ValueError(f'free head B+R/G is not finite: {free_head!r}')
+    HB = min(free_head, cap)
+    E = max(R + G * (B - cap), 0.0)
+    qB = E - R
+    for name, v in dict(HB=HB, E=E, qB=qB).items():
+        if not math.isfinite(v):
+            raise ValueError(f'output {name} is not finite: {v!r} (inputs HP={HP!r},HQ={HQ!r},R={R!r},'
+                              f'a_prime={a_prime!r},b_prime={b_prime!r},AB={AB!r},cap={cap!r})')
+    return dict(B=B, G=G, HB=HB, E=E, qB=qB)

@@ -2,7 +2,7 @@ import math
 import unittest
 from hydrology.a1_boundary_residual import (build_registry, supply, assemble_storage_rate,
     build_interior_registry, supply_interior, assemble_storage_rate_validated,
-    SEALED_ROLES, SEEPAGE_ROLES, CREST_ROLES)
+    boundary_branch, SEALED_ROLES, SEEPAGE_ROLES, CREST_ROLES)
 
 
 
@@ -222,6 +222,52 @@ class ValidatedAssemblyTests(unittest.TestCase):
         for i in (127, 136, 137):
             self.assertIsNone(rate[i])
         self.assertIsNotNone(rate[0])
+
+
+class BoundaryBranchTests(unittest.TestCase):
+    def test_negative_rain_rejected(self):
+        with self.assertRaises(ValueError):
+            boundary_branch(HP=0.0, HQ=0.0, R=-1.0, a_prime=0.0, b_prime=1.0, AB=1.0, cap=0.0)
+
+    def test_overflow_G_rejected(self):
+        with self.assertRaises(ValueError):
+            boundary_branch(HP=0.0, HQ=0.0, R=1.0, a_prime=0.0, b_prime=1e200, AB=1e200, cap=0.0)
+
+    def test_overflow_delta_rejected(self):
+        with self.assertRaises(ValueError):
+            boundary_branch(HP=1e308, HQ=-1e308, R=1.0, a_prime=1.0, b_prime=1.0, AB=1.0, cap=0.0)
+
+    def test_nonpositive_AB_rejected(self):
+        with self.assertRaises(ValueError):
+            boundary_branch(HP=1.0, HQ=0.9, R=0.1, a_prime=0.1, b_prime=2.0, AB=0.0, cap=1.0)
+
+    def test_valid_input_accepted(self):
+        out = boundary_branch(HP=1.0, HQ=0.9, R=0.1, a_prime=0.1, b_prime=2.0, AB=1.0, cap=1.0)
+        for v in out.values():
+            self.assertTrue(math.isfinite(v))
+
+    def test_inactive_branch_passes_rain_through(self):
+        # free head well below cap: all prescribed R infiltrates, qB=-R
+        out = boundary_branch(HP=-5.0, HQ=-5.0, R=0.4608, a_prime=1.0, b_prime=2.0, AB=1.0, cap=6.0)
+        self.assertFalse(out['E'] > 1e-12)
+        self.assertAlmostEqual(out['qB'], -0.4608)
+        self.assertAlmostEqual(out['HB'], out['B'] + 0.4608 / out['G'])
+
+    def test_active_branch_clamps_to_cap(self):
+        # free head well above cap: HB clamps, excess E drains, qB=E-R
+        out = boundary_branch(HP=10.0, HQ=10.0, R=0.0, a_prime=1.0, b_prime=2.0, AB=1.0, cap=1.0)
+        self.assertTrue(out['E'] > 1e-12)
+        self.assertEqual(out['HB'], 1.0)
+        self.assertAlmostEqual(out['qB'], out['E'])
+
+    def test_seepage_vs_crest_free_head_switch_consistent(self):
+        # same (HP,HQ,a',b',AB), only R/cap differ by role -- both must
+        # agree on the shared B,G intermediate (role-independent).
+        kw = dict(HP=2.0, HQ=1.0, a_prime=0.3, b_prime=1.5, AB=2.0)
+        seep = boundary_branch(R=0.0, cap=0.5, **kw)
+        crest = boundary_branch(R=0.4608, cap=6.0, **kw)
+        self.assertAlmostEqual(seep['B'], crest['B'])
+        self.assertAlmostEqual(seep['G'], crest['G'])
 
 
 if __name__ == '__main__':

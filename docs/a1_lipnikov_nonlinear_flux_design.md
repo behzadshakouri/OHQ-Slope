@@ -1738,3 +1738,41 @@ elevation states, Codex's own next deliverable, deferred to its own
 tick; the matrix-assembly equation residual; why 232/249 are
 unresolved.
 (`Progress/240_N3_Canonical_Operator_Consolidated_Full_Precision_2026-12-27`)
+
+## Tick CR: the consolidated registry wired through the finite-branch law into the repo's boundary residual registry
+
+Advanced Codex's own named next deliverable, scoped to its boundary-
+only half, the full per-cell residual, needing interior fluxes and
+source terms too, stays explicitly deferred. For each of this
+project's 3 established synthetic head states, deep_negative,
+positive, mixed, analytic functions of cell centroids, explicitly not
+real forcing data, and both fits: built the repo's boundary registry,
+40 sealed auto-resolve, computed qB for each of the 39 canonical
+non-unresolved segments via boundary_branch fed with the right (a',
+b', other) per its own route, same-region or the beta-corrected
+cross-material effective coefficient, and supplied each exactly once.
+Boundary id 1 stays correctly unresolved, no entry exists for it, so
+none is supplied.
+
+Promoted boundary_branch itself into hydrology/a1_boundary_residual.py,
+it had been copy-pasted verbatim into three separate research scripts,
+Progress/222, 228, and this tick's own first draft, for lack of a
+reusable home. Added 8 tests covering Progress/222's own 3 rejection
+probes plus 5 new behavioral checks; all 35 of this file's tests pass.
+
+Verified: completeness exactly as expected every state/fit, 39/39
+supplied, 40/40 sealed, 1/80 unresolved; a sample crest and a sample
+seepage segment checked by hand show the correct sign and magnitude in
+both branches; aggregate active/inactive counts behave physically,
+deep_negative all-inactive, positive all-active, mixed a real split;
+the Progress/230 mtime check still holds, confirming no new copy of
+the old import side effect. Explicitly did not cross-check against the
+old per-side evaluator's own active/inactive counts, those are a
+face-occurrence count over 322/324 interior faces, not a segment count
+over 80 boundary ids, a different and non-comparable quantity.
+
+Remaining: the full per-cell storage-rate residual, interior fluxes
+and source terms, its own tick; boundary id 1's own closure; the
+cross-material segments' status unchanged, promising geometry, not
+physical validation; no native run or physical-validation claim made.
+(`Progress/241_N3_Full_80ID_Boundary_Supply_Four_States_2026-12-27`)
