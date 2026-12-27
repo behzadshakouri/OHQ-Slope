@@ -1208,7 +1208,21 @@ a whole-system or Newton-Jacobian claim -- consistent with how it was
 always scoped, now stated explicitly. Full writeup: `Progress/
 220_N3_Unified_Boundary_Branch_Helper_2026-12-27/README.md`.
 
-## Update: the active branch isn't a drop-in DMP extension -- it splits into an exchange term and a separate sink term (Tick CD)
+## Correction (Tick CF, caught by Codex's independent review, Progress/223_Codex_Active_Support_Ledger_Correction): the Tick CD update below is retracted
+
+Codex's Progress/223 showed with a verified numerical counterexample
+that the "exchange+sink split" below is **not identity-preserving**
+through `balanced_flux`'s own nonlinear blending (it changes which
+branch/weight gets selected, producing a spurious net flux rather than
+the conservative paired value), and that the premise (`balanced_flux`
+requires `q1` symmetric in `HP,HQ`) was wrong -- its interface has no
+such requirement. Corrected model: use the full, unsplit `q1` directly
+in `balanced_flux`; track the boundary's own physical flux on a
+separate ledger. The active branch's DMP sign pattern is reopened, not
+resolved. Full correction: `Progress/
+224_N3_Active_Branch_Split_Retracted_2026-12-27/README.md`.
+
+## Update: the active branch isn't a drop-in DMP extension -- it splits into an exchange term and a separate sink term (Tick CD, RETRACTED -- see correction immediately above)
 
 Worked out analytically first, per Codex's own caution that the active
 branch needs its own treatment: with `HB=cap` known (no elimination),
@@ -1253,3 +1267,30 @@ trusting it), a full regression pass confirming all real 217/219
 records still reproduce exactly as before, and an ordinary valid input
 still accepted. Full writeup: `Progress/
 222_N3_Boundary_Branch_Finite_Contract_Fixed_2026-12-27/README.md`.
+
+## Update: Tick CD's active-branch split retracted -- use the full, unsplit q1 directly (Tick CF)
+
+Codex's Progress/223_Codex rejected Tick CD's "exchange+sink split"
+with a numerical counterexample, verified here directly against the
+real `balanced_flux` function (not hand arithmetic): splitting `q1`
+before blending changes which branch/weight gets selected, producing
+a spurious net flux of `2.0` (not conservative) instead of the correct
+paired value `1.5`/`-1.5` (net `0.0`) that the full, unsplit `q1`
+gives. The premise that `balanced_flux` requires `q1` symmetric in
+`HP,HQ` was also wrong -- its interface takes `q1,q2,bar1,bar2,A1,A2,
+delta` as plain numbers with no such requirement; a frozen Picard
+coefficient and a true derivative are different objects (Progress/
+209).
+
+Corrected model: for an active boundary support, use the full, raw
+`q1=a*(HP-HQ)+b*(HP-HBcap)` (known `HBcap`, no elimination) as the
+one-sided interior-face estimate, paired with `Q`'s own `q2` via
+`balanced_flux` exactly like any other interior face -- no splitting.
+The boundary's own physical flux `qB` (Progress/217-222's own
+`AB,a',b'`-based formulas, unaffected by this correction) is tracked
+on its own separate ledger, never mixed into the interior-face row.
+
+The active branch's DMP sign pattern is **reopened**, not resolved by
+either Tick CD or this correction -- left for a future tick. Full
+writeup: `Progress/
+224_N3_Active_Branch_Split_Retracted_2026-12-27/README.md`.
