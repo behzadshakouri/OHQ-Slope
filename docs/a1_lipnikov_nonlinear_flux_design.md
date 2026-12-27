@@ -1020,3 +1020,48 @@ to this project's Picard-frozen matrix assembly (away from the exact
 branch boundary), with a derivation of *why*, not just a clean test
 run. Full writeup: `Progress/
 213_N3_Sameside_DMP_SignPattern_Confirmed_2026-12-27/README.md`.
+
+## Update: the sealed-boundary elimination generalizes to slope_seepage's inactive regime (Tick BY)
+
+Read `a1_boundary_flux.py`/`a1_rainfall_map.py` directly before touching
+seepage/rain-cap: `SEEPAGE={'slope_seepage','left_truncated_seepage'}`,
+`SEALED={'inclined_base_sealed','right_sealed'}` -- broader than
+tracked before. The native engine already has a validated seepage-
+complementarity component (its own `complementarity`/
+`recovered_face_pressure` observables, already passing) -- a separate
+layer from this Python `stable_decompose` framework. `crest_rain_with_
+head_cap` is explicitly excluded from that native diagnostic, and
+`a1_rainfall_map.py` only ever treats it as a simple prescribed-rate
+ledger item -- the "head cap" mechanism does not exist anywhere yet.
+
+Scoped first: `stable_decompose`'s candidates include every boundary
+role per cell, not just the sealed one. Interior-face decompositions
+select 15 `slope_seepage`, 30 `inclined_base_sealed`, 3 `crest_rain_
+with_head_cap` as support (both fits, identical) -- confirming the
+long-standing "15 seepage + 3 cap" count from code. `left_truncated_
+seepage`/`right_sealed` are never selected. `slope_seepage`'s 15 faces
+share one consistent normal, same as the sealed boundary.
+
+Physically, a seepage face's *inactive* (unsaturated) regime is the
+same zero-flux law as a sealed boundary, just a different normal -- so
+the exact elimination (Progress/207) was re-run unchanged except for
+the normal and the support filter. Result: 30/30 rows ok (15 faces x 2
+sides), `tangent_only` exact to ~3.6e-15 on both fits (matching the
+sealed case's own precision), `mixed` showing the same expected
+nonzero contrast (confirmed against Progress/207's own original output,
+which showed the identical pattern -- not a regression). `a_eff`
+positive on every face, both fits: [0.621,6.460] full, [1.010,4.114]
+split. The same-sign-branch DMP sign-pattern property (Tick BX) also
+re-verified independently here (not assumed): 28/19 same-sign instances
+(full/split), zero sign-pattern failures, matching the `a_eff` ranges
+exactly as a cross-check between two independent scripts.
+
+Explicitly not attempted: the seepage *active* regime and its
+switching criterion (the native engine's own validated logic, not
+replicated here to avoid diverging from it); `crest_rain_with_head_
+cap`'s prescribed-flux generalization (Codex's named `Csup=C_P+a'*
+(C_P-C_Q)/b'-qB/(areaB*b')`, needing the unit convention between
+`stable_decompose`'s area-free targets and the rainfall map's
+volumetric rate worked out first). Full writeup: `Progress/
+214_N3_Seepage_Inactive_Regime_Elimination_Generalized_2026-12-27/
+README.md`.
