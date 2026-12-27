@@ -449,3 +449,41 @@ interface faces' two sides each (68 one-sided estimates) using
 existence/sign before trusting any value, then re-attempt the
 exact-field check. The other 48 crossing-stencil faces (homogeneous
 face, cross-material support direction) remain separately unscoped.
+
+## Update: the 34 interface faces now pass exact-field consistency (Tick BH)
+
+The named next step is done, using a better `y_e` than the "face
+midpoint" guess above. Codex's concurrent, independent
+`Progress/193_Codex_Harmonic_Point_Review` placed `y_e` at the
+alpha-weighted combination of the two cells' own centroid x-coordinates
+(not the physical midpoint -- verified to differ from it by a real
+0.05-0.06 m), confirmed this makes the harmonic identity `C_e=R(y_e)`
+exact for all four manufactured fields, and found a valid, sign-correct
+cone decomposition (second direction restricted to same-region
+candidates) on 67/68 and 68/68 one-sided estimates (full/split),
+explicitly scoped to geometry/existence only.
+
+Building directly on that: `q_e^(1)`, `q_e^(2)` are now built using this
+corrected decomposition with `C_e` used directly (geometrically
+consistent now that the vector actually ends at `y_e`), fed through the
+unchanged eqs 2.4-2.9 cascade already committed in Progress/191. One
+more fix was needed -- a relative noise floor for the case-selection
+step, since `q1`, `q2` both being floating-point noise around a true
+value of 0 (e.g. `horizontal` at any z-normal interface) can route into
+the degenerate branch on sign alone and produce a spuriously large
+result; confirmed by direct count that this floor fires only for the
+two trivially-zero-flux fields, never for the two with a genuine kink.
+
+Result: exact to ~1.6e-14 (full) / 7.7e-15 (split) m3/day for all four
+fields, 33/34 and 34/34 interface faces resolved -- the one remaining
+gap (full fit, face 249, cell 136) matches Codex's own independently-found
+unresolved case exactly. Full writeup:
+`Progress/194_N3_Lipnikov_Interface_Flux_Resolved_2026-12-26/README.md`.
+
+Remaining, not started: the other 48 crossing-stencil faces (homogeneous
+face, cross-material support direction); integrating Codex's own,
+separate, not-yet-adopted single-region conditioning fix
+(`Progress/192_Codex_Flux_Conditioning_Review`) with this interface
+treatment into one end-to-end check across all 324 faces; the one
+remaining existence gap; still stationary not transient; no matrix
+assembly/sign/spectrum/boundary-law design yet.
