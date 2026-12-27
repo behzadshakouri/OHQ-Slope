@@ -575,3 +575,35 @@ closes off this specific route with a reason, not just a failed attempt:
 the genuine difficulty needs information off that line, or a different
 kind of correction, not a different point along the same one. Full
 writeup: `Progress/197_N3_Other_Crossing_Route_Disproven_2026-12-26/README.md`.
+
+## Update: the above disproof is WRONG -- retracted and corrected (Tick BL)
+
+The "proof" above is a true statement about the construction actually
+implemented, but that construction used the wrong harmonic point: `ye`
+was built with the z-coordinate ALSO weighted-averaged between the two
+cell centroids, which makes it collinear with the own-to-support line
+by construction -- the entire reason the "identity" held. This session's
+own established convention for genuine material interfaces (Tick BH/BJ)
+instead fixes `ye`'s z-coordinate at the adjacent interface's own
+physical location, only x-weight-averaging; checked directly, that point
+is NOT collinear with the own-to-support line (nonzero cross product).
+
+Caught via a contradiction: a new, essentially-concurrent Codex folder
+(`Progress/197_Codex_Cross_Support_Geometry`, a fourth same-number
+collision) reported success with what it described as the same route.
+Rather than wave this away, read Codex's actual code line by line,
+found the real difference (the z-coordinate convention above), and
+independently re-verified from scratch: with the correct `ye`, all 12
+faces pass the four-field exact-field screen at machine precision on
+both fits -- but, checking coefficient feasibility too (not just
+exact-field agreement, the same discipline this project applied
+throughout the existence-gap work), cell 136's side of face 232 (full
+fit only) gives a genuinely infeasible (both-negative) cone, tied to the
+same pre-existing face-249/cell-136 existence gap. Corrected,
+feasibility-aware result: 11/12 full + 12/12 split -- matching Codex's
+own reported counts exactly, independently confirmed rather than taken
+on trust. The route is now ADOPTED (not disproven): reuse the adjacent
+interface's own harmonic point, fixed-z convention, with coefficient
+feasibility checked like any other cone. Not yet integrated into the
+committed unified 324-face check -- named as next tick's task. Full
+writeup: `Progress/198_N3_Other_Crossing_Correction_Adopted_2026-12-26/README.md`.
