@@ -1207,3 +1207,30 @@ result is a single-pair, Picard-frozen matrix-entry observation, not
 a whole-system or Newton-Jacobian claim -- consistent with how it was
 always scoped, now stated explicitly. Full writeup: `Progress/
 220_N3_Unified_Boundary_Branch_Helper_2026-12-27/README.md`.
+
+## Update: the active branch isn't a drop-in DMP extension -- it splits into an exchange term and a separate sink term (Tick CD)
+
+Worked out analytically first, per Codex's own caution that the active
+branch needs its own treatment: with `HB=cap` known (no elimination),
+`q1=a*(HP-HQ)+b*(HP-cap)=a*delta+b*(HP-cap)` is **not** reducible to a
+pure function of `delta` alone (`d(q1)/dHP=a+b != -d(q1)/dHQ=a`) --
+plugging it directly into the existing `balanced_flux` machinery, the
+way Tick CA did for the inactive branch's nonzero `qB`, would be
+structurally wrong here, not just a new case of the same formula.
+
+Resolution: split exactly into `[a*delta]` (a pure two-point exchange,
+feeding `balanced_flux` with `Q`'s own `q2` using `A1=a`, since no
+elimination occurs) `+ [b*(HP-cap)]` (a direct `P`-only boundary sink,
+structurally identical to `a1_crest_cap.py`'s own existing Cell<->
+Excess link). Verified: `a,b>=0` on all 3 crest + 15 seepage faces,
+both fits (`b~0` to floating noise for crest face 317 only); the split
+exactly reconstructs `q1` (algebraic identity, `0.000e+00`); the
+exchange term's sign holds via the same convex-combination argument as
+Tick CA (now `A1=a`), zero failures across 1080 states/fit; the sink
+term's diagonal is nonnegative with zero off-diagonal dependence,
+trivially compatible with row/column dominance.
+
+Clarifies, for matrix assembly: the active branch needs one exchange-
+type contribution plus one separate sink-type contribution, not a
+single two-point pair. Full writeup: `Progress/
+221_N3_Active_Branch_Exchange_Sink_Split_2026-12-27/README.md`.
