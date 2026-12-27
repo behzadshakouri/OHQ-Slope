@@ -1588,3 +1588,38 @@ Remaining: wiring the canonical registry into Progress/234's contract
 to produce real qB numbers under real forcing; the matrix-assembly
 step itself; the Newton/Picard active switch; the Newton/chord
 Jacobian risk; the full-fit cell 136/232 gap.
+
+## Tick CN: Codex caught a sign bug in Progress/234's own storage-rate
+## assembler; fixed and moved into the repo
+
+Codex's review found `assemble_residual` subtracted interior outward
+flux but *added* outward boundary qB -- opposite signs under the same
+convention, making rain remove water and seepage add it. Independently
+verified by hand on `Progress/234`'s own toy fixture before adopting:
+the original code reproduces its reported `[-1.4, 0.4, 0.6]`; Codex's
+minimal one-line candidate fix (subtract, don't add, boundary qB)
+reproduces Codex's claimed correct `[0.6, 0.4, -0.6]`, global `+0.4`
+-- confirmed by direct hand derivation of the storage-rate physics
+(rain increases storage, seepage decreases it), not merely trusted.
+
+Adopted in `hydrology/a1_boundary_residual.py` (new module, pure
+functions, zero import-time side effects -- confirmed directly, no
+file writes/output on import) with `tests/test_a1_boundary_residual.py`
+(14 cases: registry construction, all `supply()` rejection paths, the
+bug-exposing fixture as a labeled regression test, independent
+rain-only/seepage-only controls, interior-cancellation for several q
+values, source-corner addition, unresolved-propagates-as-None, and the
+real-mesh 80/40-25-15 census) -- all pass. Renamed
+`assemble_residual`->`assemble_storage_rate` per Codex's own request,
+to keep this storage RATE distinct from the future matrix-assembly
+equation RESIDUAL (zero at a solution). `Progress/234`'s own original
+files untouched, preserved as the record of the bug.
+
+Remaining: extending the registry with explicit unresolved-internal-
+face masking (Codex's own further-scoped ask); wiring real qB under
+real forcing; the canonical-operator proposal from Tick CM, still
+unreviewed and not yet connected to this corrected contract; the
+matrix-assembly equation residual itself; the Newton/Picard active
+switch; the Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
+(`hydrology/a1_boundary_residual.py`, `tests/test_a1_boundary_residual.py`,
+`Progress/236_N3_Boundary_Residual_Sign_Fixed_Moved_To_Repo_2026-12-27`)
