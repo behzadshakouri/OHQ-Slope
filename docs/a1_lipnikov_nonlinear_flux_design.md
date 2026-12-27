@@ -1692,3 +1692,49 @@ Jacobian risk; actually stopping the `integrated_evaluator_v2.py`
 import-side-effect pattern Codex flagged again this tick (confirmed
 harmless by hash again, but still not actually fixed).
 (`Progress/238_N3_Canonical_Operator_Corner_Cases_Resolved_2026-12-27`)
+
+## Tick CQ: Codex's cross-material fix and pure loader verified and merged, import side-effect finally removed
+
+Codex's `Progress/239_Codex_Boundary_Transmission_and_Pure_Loader`
+answered both of Tick CP's own open items: a side-effect-free
+geometry loader (AST-truncates `Progress/199`'s own `unified_face_
+check.py`, dropping its unconditional top-level `for fit in [...]:
+run(fit)` loop, itself a second, previously-unnoticed import-time
+side effect found while checking this), and a worked cross-material-
+interface fix for the 5 full/4 split ids left open last tick, using
+this project's own existing `interface_alpha_and_z` harmonic-point
+machinery, already validated since Tick BL for the analogous
+interior-face case, with the resulting coefficient rescaled by `beta`
+to correct for anchoring at the blended point instead of the raw
+neighbor.
+
+Independently re-derived, own script, own run, not a re-execution of
+Codex's own, every one of the 9 affected rows: all matched Codex's
+saved values, all passed the admissibility gate, and reconstructing
+each of the project's 4 manufactured fields' own exact boundary flux
+through this operator gave a maximum error of 3.26e-14 full / 1.18e-14
+split, machine-precision noise, not a physical validation, exactly as
+caveated.
+
+Discovered while verifying: my own Tick CP script still had the
+integrated_evaluator_v2 import hard-coded at its own module top level,
+meaning Tick CP's own verification had still been triggering the
+Progress/230 rewrite, confirmed by the file's mtime moving during this
+tick's first, still-unfixed, verification call. Replaced it with a
+thin wrapper over Codex's pure loader; confirmed by stat the mtime no
+longer moves on import.
+
+Merged both fixes with Tick CP's own cell-only search into one
+consolidated, full-precision registry for all 40 seepage/crest
+segments, both fits, each entry tagged with its route and source: 34
+full/35 split same-region cell picks, unaffected; 5 full/4 split
+cross-material harmonic picks, verified above; 1/40 both fits, id 1,
+honestly unresolved.
+
+Remaining: id 1's own genuine physical closure; wiring this registry
+into the residual contract; running the resulting qB through
+boundary_branch's own finite-branch law with real rainfall/cap/
+elevation states, Codex's own next deliverable, deferred to its own
+tick; the matrix-assembly equation residual; why 232/249 are
+unresolved.
+(`Progress/240_N3_Canonical_Operator_Consolidated_Full_Precision_2026-12-27`)
