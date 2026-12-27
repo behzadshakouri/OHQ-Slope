@@ -5658,7 +5658,7 @@ external message, no equation/tolerance/pin change, no native run.
 Supervisor active.
 
 ## Tick AX: identified N3's actual remaining prerequisite and proposed
-a bounded next-step design (not implemented), 27 December 2026 (new
+a bounded next-step design (not implemented), 26/27 December 2026 (new
 tick)
 
 No newer Codex review or Milad input since Tick AW (git log, Dropbox
@@ -5745,7 +5745,18 @@ external message, no equation/tolerance/pin change, no native run.
 Supervisor active.
 
 ## Tick AY: ran the predeclared N3 nonlinear-flux prototype on real
-registered data; honest partial result, 27 December 2026 (new tick)
+registered data; honest partial result, 26/27 December 2026 (new tick)
+
+Correction to Tick AX/AY's own dating: both ticks' wall-clock work fell
+in one continuous local evening (EST) that crossed UTC midnight --
+confirmed via `date` and git commit timestamps (all between 17:02 and
+19:45 EST, i.e. 22:02-00:45 UTC, same sitting). "27 December 2026"
+alone, used for both ticks' headings above, implied a new calendar day
+had passed between them, which it had not. Corrected to "26/27
+December 2026" here and in the Dropbox tracking docs, matching the
+convention Tick AW already used for the same kind of boundary. No
+evidence, ordering or scientific content changes; commit timestamps
+remain the authoritative record either way.
 
 No new Codex review, Milad input, or user response to Tick AX's
 governance flag; re-confirmed via git log, active-job check and a

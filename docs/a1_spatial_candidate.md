@@ -138,7 +138,8 @@ No file referenced above was modified to write this proposal. No native
 execution, repo code change beyond this document, or scientific
 threshold/tolerance was touched.
 
-## Result of the predeclared first step (2026-12-27)
+## Result of the predeclared first step (2026-12-26/27; see the dating
+correction note in `reference_integration.md`'s Tick AY entry)
 
 The simplest member of this family — an all-or-nothing per-face suppression
 of the tangential correction wherever keeping it would violate the sign
