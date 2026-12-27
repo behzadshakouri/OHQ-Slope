@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; applied operator/Jacobian, sampling and boundary/transient gates remain |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); a nonlinear-flux candidate and bounded offline verification plan proposed, not yet built or run (a1_spatial_candidate.md) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5654,5 +5654,81 @@ second fresh Archive backup was taken first. Full detail: Dropbox
 `Paper/Paper_update_2026-12-26.md`'s "Second correction" section.
 
 One commit this tick (this file only, documentation). No push, no
+external message, no equation/tolerance/pin change, no native run.
+Supervisor active.
+
+## Tick AX: identified N3's actual remaining prerequisite and proposed
+a bounded next-step design (not implemented), 27 December 2026 (new
+tick)
+
+No newer Codex review or Milad input since Tick AW (git log, Dropbox
+and `Milad_lab_delivery_2026-12-08` all re-checked; nothing new). Codex's
+own "Current numerical status" note points to "identify the first
+mapped-flume hydrology comparison and its unresolved N2/N3 prerequisite
+from existing registered evidence" as the next authorized work --
+read as an instruction to investigate using only already-existing
+evidence, not to run anything new, so it needed no fresh authorization
+to act on.
+
+Traced what the master table's "applied operator/Jacobian... gates
+remain" for N3 actually refers to, since the N3g1-g14/full94 work
+(Tick AT-AW's whole native-execution track) turned out, on reading
+Codex's own "Current numerical status" wording closely, to be an
+implementation-verification pilot on a separate synthetic 94-coordinate
+fixture, explicitly "independently of the Liu flume geometry and
+forcing... unrelated to the flume mesh" -- not the real registered
+mesh's own spatial operator. Reading N3d1/N3d2 and
+[a1_spatial_options.md](../a1_spatial_options.md) directly (not
+inferred) found the real, still-open item: on this project's actual
+registered, skewed/anisotropic flume mesh, two independent linear
+spatial-discretization candidates have each been tried and have each
+failed the same discrete maximum-principle (sign) screen --
+the corrected two-point flux (N3c/N3d1/N3d2) and a separate P1-style
+source-reproduction element candidate
+([a1_elements.md](../a1_elements.md), "energy-positive but
+nonmonotone"). `a1_spatial_options.md` itself already named the needed
+next step ("a separate bounded design and verification required") but
+no later tick had written it -- confirmed by grep, this is the one
+mention of "sign gate" in this whole file.
+
+Wrote that design:
+[a1_spatial_candidate.md](../a1_spatial_candidate.md). It (a) explains,
+from the already-derived vector identity in a1_spatial_options.md, why
+a scalar two-point flux cannot satisfy consistency on a skewed face,
+and why a linear multipoint fix (resolves consistency) is not
+automatically a fix for the separate sign/maximum-principle failure;
+(b) proposes a nonlinear monotone flux (the applied-math literature's
+established answer to exactly this skew+anisotropy+maximum-principle
+combination) as the next candidate, naming the method family honestly
+without claiming a specific paper's formulas are yet verified; (c)
+states the real new costs this would add (genuine nonlinearity in the
+Newton/Jacobian machinery, wider per-face stencils than the current
+link declarations carry, a fallback case that needs checking, not
+assuming); (d) predeclares a bounded, native-independent, offline
+Python-prototype first step with four acceptance criteria reused
+directly from N3c/N3d1/N3d2's own thresholds (exact-field consistency,
+sign/maximum-principle, conservation, spectrum), explicitly not yet
+licensing a native JSON build, a full mesh/fit sweep, a transient run,
+or any claim about N2's separate wetting-front item (named as a
+related but distinct remaining gate, since a monotone spatial operator
+is a prerequisite for sharp-front behavior, not a resolution of it).
+
+Updated the N3 master-table row to reflect this precisely (N3e
+sampling and N3f1-4 boundary checks are point-level component passes,
+not yet an assembled full case; the operator/spectrum gate has two
+failed linear candidates and one proposed-not-verified nonlinear
+candidate) -- not marking anything closed that the project's own prior
+ticks did not already close.
+
+This is a design/documentation task only: no native code, JSON,
+engine, pin, or existing scientific threshold was touched or run. It
+does not require native-execution authorization and none was sought.
+Also checked the standing items: raw-logger blocking dependency
+unchanged (re-confirmed from the original intake notes); the 25
+December K_sat DOCX-vs-project tension remains an open question for
+Milad, not re-litigated. The Codex-authorization governance
+question from Tick AV/AW is unchanged and still open for the user.
+
+One commit this tick (this file + the new design doc). No push, no
 external message, no equation/tolerance/pin change, no native run.
 Supervisor active.
