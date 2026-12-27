@@ -1458,3 +1458,42 @@ switch within one Newton/Picard iteration; the Newton/chord Jacobian
 risk; the full-fit cell 136/232 gap; which closure (if any) to assign
 the 11 shared segments' differing reconstructions, now sharpened by
 the both-active qB discrepancy above.
+
+## Update: the shared-boundary-segment "closure" question is resolved,
+## not deferred -- there is no closure to choose (Tick CK, 2026-12-27)
+
+Investigated directly rather than carried open again. Lipnikov,
+Svyatskiy and Vassilevski (2012) eq. (2.2) builds its two-term cone
+decomposition **per edge** of a cell, keyed to that edge's own
+co-normal vector -- "for each edge e of T_i... there exist two vectors
+t_ij and t_ik"; the boundary substitution ("replace T_j... with the
+boundary edge e and its barycenter x_e") is the same per-edge
+mechanism. Nothing requires two different edges of one cell to agree
+on anything, even when both borrow the same nearby boundary as their
+own second support direction. The paper's own assembly ("inserting the
+diffusive fluxes in the mass balance equation") sums independently-
+computed per-edge fluxes, with no cross-edge term. This project's own
+Tick CF correction had already decided boundary flux is tracked "on a
+separate ledger," never summed into the interior balanced_flux system.
+
+Confirmed numerically on the worst-case shared segment (boundary_id 28,
+full fit): both of its two occurrences resolve to the exact same
+boundary point and AB, but completely different ap/bp (-1.067 vs 0.617;
+3.774 vs 2.481), because each one's own t_dir points at *that edge's
+own* other-neighbor cell (35 vs 46) -- unrelated to the shared
+boundary. This fully explains the HB/qB discrepancy as structural, not
+noise and not two estimates of one quantity.
+
+Conclusion: the (not-yet-built) matrix-assembly step needs no closure
+rule -- it assembles one equation per edge, exactly as the evaluator
+already computes, with no double-counting risk since the boundary
+scratch value was never a shared quantity in the first place. The only
+place this could still matter is a separate, also not-yet-built
+"boundary ledger" diagnostic, where it narrows to how to report one
+physical patch's total once -- a future, lower-stakes task, not a
+blocker today. Full writeup, verification script and output:
+`Progress/232_N3_Shared_Boundary_Closure_Resolved_2026-12-27/`.
+
+Remaining, now reduced: the matrix-assembly step itself; the
+active/inactive switch within one Newton/Picard iteration; the
+Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
