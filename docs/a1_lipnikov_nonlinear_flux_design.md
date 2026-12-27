@@ -1153,3 +1153,27 @@ itself, not a finite difference of the nonlinear function.
 Verified: 900 random trials/fit (17 same-sign, 883 opposite-sign),
 **zero sign failures either fit**. Full writeup: `Progress/
 217_N3_Crest_Cap_DMP_SignPattern_Survives_qB_2026-12-27/README.md`.
+
+## Update: the crest-cap active/inactive switching criterion, derived by Codex and independently verified (Tick CB)
+
+Codex's Progress/217 derived the unified scalar branch solution: with
+`delta=HP-HQ`, `B=HP+(a'/b')*delta`, `G=AB*b'`: `HB=min(B+R/G,cap)`,
+`E=max(R+G*(B-cap),0)`, `qB=E-R`. Reduces to the existing flat
+single-cell law exactly at `a'=0`.
+
+Verified independently, from fresh code, three ways: (1) reproduced
+Codex's own 12 records/fit exactly (0.000e+00); (2) matched `hydrology/
+a1_crest_cap.py`'s own single-cell law exactly across all 3 modes, 7
+head values each, varying `HQ` too to confirm `a'=0` truly decouples
+`B` from it; (3) an explicit admissibility-rejection check: a
+deliberately-constructed state where the naive inactive formula gives
+`HB=11.1m` against `cap=6.1m` is correctly rejected and capped, while
+a matched small-rain case is correctly accepted as inactive, not
+over-triggered.
+
+**Not attempted**, per Codex's own caveat: the DMP sign pattern for
+the *active* branch -- Tick CA's qB!=0 argument assumed `qB` is a true
+constant (valid only in the inactive regime, where `qB=-R`); in the
+active branch `qB=G*(B-cap)` depends on `delta` through `B`, breaking
+that assumption. Full writeup: `Progress/
+218_N3_Crest_Cap_Branch_Independently_Verified_2026-12-27/README.md`.
