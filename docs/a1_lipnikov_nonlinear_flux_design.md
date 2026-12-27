@@ -773,3 +773,25 @@ the first place. Does not resolve the existence gap; ruled out with
 evidence, not left dangling. Full writeup: `Progress/
 204_N3_Transient_DMP_Resolved_Newton_Jacobian_Risk_Found_2026-12-26/
 README.md`.
+
+## Update: advection confirmed not applicable to this paper's scope (Tick BR)
+
+Checked, with evidence, whether the paper's own advective-flux term
+(Madv, eq 2.12 onward -- transport of a scalar `c` by a separate,
+independently-given velocity field `v`) is needed here, before
+building it. `a1_spatial_candidate.md` confirms this project's own
+governing equation has no such structure: the unknown is head H
+itself, and its flux is built from H's own gradient via the
+conductivity tensor (a nonlinear diffusion-type, Richards'-equation
+problem, confirmed also by `seepage_2d.md`) -- there is no separate
+transported scalar and no independent velocity field. `development.md`,
+this project's own roadmap, names the only capability where the
+paper's advection concept would apply -- contaminant/solute transport
+-- and places it explicitly "outside the current slope workflow,"
+to be scoped only "after the slope workflow is established."
+**Conclusion: advection has no counterpart in this project's current
+scope; building Madv now would solve a problem this paper doesn't
+have.** Closes that item for this scope, not forever -- it would
+return only if a future, separate transport effort takes it up, per
+this project's own roadmap. Full writeup: `Progress/
+205_N3_Advection_Confirmed_Not_Applicable_2026-12-26/README.md`.
