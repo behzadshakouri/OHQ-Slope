@@ -795,3 +795,41 @@ have.** Closes that item for this scope, not forever -- it would
 return only if a future, separate transport effort takes it up, per
 this project's own roadmap. Full writeup: `Progress/
 205_N3_Advection_Confirmed_Not_Applicable_2026-12-26/README.md`.
+
+## Update: boundary-law design precisely scoped; a naive mirror proposal tested and rejected with evidence (Tick BS)
+
+Scoped "boundary-law design" concretely for the first time. Enumerated,
+from the already-validated classification, which boundary roles
+actually appear as cone-decomposition supports: `inclined_base_sealed`
+(30 sides, both fits), `slope_seepage` (15), `crest_rain_with_head_cap`
+(3) -- 48 total, none Dirichlet. Re-read the paper's own boundary
+passages directly: its prescribed boundary-barycenter treatment (used
+in Progress/194-199 to close the existence gap) is stated specifically
+for a KNOWN, given Dirichlet value -- it does not address zero-flux or
+flux-law conditions. This project's mesh has no Dirichlet boundary at
+all; every role present is flux-type or complementarity-type (confirmed
+against `a1_boundary_flux.py`: sealed is unconditional `flow=0`;
+seepage carries its own complementarity switch; `crest_rain_with_head_
+cap` is a prescribed-rate Neumann condition with a head cap handled
+elsewhere). The existing exact-field-consistency results remain valid
+as pure spatial-operator accuracy checks (test fields are evaluated at
+boundary points because they are smooth and known everywhere, not
+because this reflects any real boundary law) but do not by themselves
+resolve how `Csup` ties to the system's actual unknowns for a real
+solve.
+
+Tested the obvious first candidate for the sealed case -- `Csup_p=C_p`,
+the standard zero-flux mirror -- against a field constructed to have
+exactly zero gradient normal to that boundary everywhere (maximally
+favorable to the proposal). **Rejected with evidence**: mean flux error
+0.557 against a typical scale of 2.69 (~20% relative, up to >100% worst
+case) across the 30 sealed-supported sides, because the support term's
+own weight (|b|/|a|, mean 1.04) is comparable to or larger than the
+direct-neighbor term -- too large to approximate crudely. A proper
+treatment likely needs an exact algebraic elimination of `Csup` using
+the zero-flux condition as a constraint (analogous to the harmonic-point
+elimination for material interfaces, but for a different condition),
+not yet derived. Seepage and rain-with-cap are separately flagged as
+harder (nonlinear/complementarity, likely needing their own Picard-style
+treatment), not yet attempted. Full writeup: `Progress/
+206_N3_Boundary_Law_Design_Scoped_Mirror_Rejected_2026-12-26/README.md`.
