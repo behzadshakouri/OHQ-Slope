@@ -1413,3 +1413,48 @@ across the active/inactive switch within one Newton/Picard iteration;
 the Newton/chord Jacobian risk; the full-fit cell 136/232 gap itself
 (cause now understood, not resolved); which closure to assign a
 shared segment's differing local reconstructions.
+
+## Update: Tick CJ -- Codex's direct code review of the evaluator found
+## three real fixes; two factual writeup errors also corrected (2026-12-27)
+
+Codex's `Progress/229_Codex_Integrated_Evaluator_Review` reviewed the
+evaluator's own code (not just its README) and found three real
+issues, each independently re-derived/verified before being fixed:
+(1) `eval_side`'s `ordinary_cell`/`other_crossing` branch dropped the
+`beta` factor that primary-interface sides require (re-derived from
+`side_decomp_same_region`'s own source: its `a` coefficient multiplies
+`(HP-He)=beta*delta`, not `delta`) -- affects 61/62 occurrences
+exactly, matching Codex's count; (2) the active switch used an
+unapproved `E>1e-12` floor instead of the branch law's own exact
+`E>0` -- fixed, flips the full-fit switch fixture's own occurrence
+from inactive to active (`E=5.2e-16`, past the exact boundary) while
+split (`E=0.0` exact) stays inactive; (3) crest's `R`/`cap` were
+copied from Progress/217's own rounded output instead of derived from
+the canonical registration/rainfall source -- replaced with a direct
+per-face derivation, confirmed to reproduce 217's own values to float
+precision (a provenance fix, not a value change). Also corrected two
+factual errors in the prior writeup: the 11 twice-used boundary IDs
+belong to the SAME owner cell via two different neighbor stencils,
+not two different owning cells; and Progress/219 covers all 15
+homogeneous seepage occurrences, not 13 (13 was the distinct-id
+count, lower only because 2 of those 15 share an id with another).
+
+The corrected evaluator surfaced two things the original could not:
+of the 88 shared-segment comparisons, 14 are both-active cases where
+HB trivially agrees (=cap) but qB still differs substantially (max
+6.6, far exceeding the 0.114 max HB difference) -- exactly the gap
+Codex warned HB-only comparison would miss; and a face_area/
+support_area conflation (own finding) that had produced a spurious
+area "mismatch" on about half of all faces, now fixed by using the
+face's own area uniformly (asserted equal for both owners) rather
+than a boundary occurrence's own internal support area. Antisymmetry
+and classification are unchanged (confirming the fixes are isolated
+to eval_side's own math); full writeup, corrected script, output and
+5168 machine-readable per-face/side records:
+`Progress/230_N3_Evaluator_Corrected_Per_Codex_Review_2026-12-27/`.
+
+Still open, unchanged: the matrix-assembly step; the active/inactive
+switch within one Newton/Picard iteration; the Newton/chord Jacobian
+risk; the full-fit cell 136/232 gap; which closure (if any) to assign
+the 11 shared segments' differing reconstructions, now sharpened by
+the both-active qB discrepancy above.
