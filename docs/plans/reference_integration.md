@@ -5729,6 +5729,17 @@ December K_sat DOCX-vs-project tension remains an open question for
 Milad, not re-litigated. The Codex-authorization governance
 question from Tick AV/AW is unchanged and still open for the user.
 
+**Separately found mid-tick, for the user**: Codex directly edited the
+live Dropbox manuscript itself this window (not just a proposal for
+this session to apply) -- a new kind of action, escalating the
+standing phase181 governance question rather than resolving it.
+Checked, not reverted: the new content (the 0.0025d run written into
+the main narrative; a new, independently-verified Figure-10 PWP v2
+digitization claim) is accurate, but incorporating the 0.0025d run is
+exactly what this session has twice declined to do unilaterally. Full
+writeup in Dropbox's supervisor log and `Paper/Paper_update_2026-12-26.md`;
+no repo file is affected (the manuscript lives outside this repo).
+
 One commit this tick (this file + the new design doc). No push, no
 external message, no equation/tolerance/pin change, no native run.
 Supervisor active.
