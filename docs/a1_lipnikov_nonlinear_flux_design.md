@@ -907,3 +907,40 @@ result, but its `bar1`/`bar2`/`delta` inputs depend on
 next step rather than guessed at. Full writeup: `Progress/
 210_N3_Sealed_Elimination_Wired_Into_Classification_2026-12-27/
 README.md`.
+
+## Update: self-caught correction of the balanced_flux target, then a_eff verified through the full two-sided combination (Tick BV)
+
+Read `unified_corrected_candidate.py` in full, as planned, and found
+last tick's own named next step was mis-scoped: `balanced_flux`'s
+`A_i`/`A_j` ("effective coefficients after eliminating the shared
+point") eliminate `C_e`, the harmonic INTERFACE point (Tick
+BH/Progress/194), used only on the `region(p)!=region(q)` branch -- a
+structurally similar but different elimination, for a different
+physical situation, on a different code branch, from `a_eff`'s sealed-
+boundary `Csup`. The sealed case (`region(p)==region(q)`) never reaches
+`balanced_flux`; it uses its own inline mu-weighting. Wiring `a_eff`
+into `balanced_flux` would have integrated it into the wrong mechanism
+-- caught before anything was built on that premise, which is exactly
+what deferring the guess last tick was for.
+
+Also clarified: every exact-field check this project has (191, 194,
+196, 199, 207, 210) reads boundary/support values directly off a known,
+prescribed field -- there is no "Csup to eliminate" in that kind of
+check at all. `a_eff` is for a future actual matrix-assembly step
+(Csup as a true unknown), which doesn't exist yet in this project (the
+N3-to-N4 transition, not yet reached) -- restated so this isn't
+mistaken for a gap.
+
+The real open question instead: does `a_eff`'s one-sided exactness
+(207/210) survive the full two-sided, mu-weighted combination with the
+other side's own estimate -- not yet checked. Reused the existing
+inline mu-weighting verbatim. Result (30/30 sealed-involved faces,
+both fits): law-respecting field, max `|raw-eff|` = 4.26e-14 (full) /
+2.58e-14 (split) -- machine precision through the full combination, not
+just the isolated estimate. Generic field: max `|raw-eff|` = 0.191/0.226,
+**all 30/30 faces disagree meaningfully** -- expected and correct,
+since `a_eff` enforces the sealed law rather than reading an arbitrary
+external value; they coincide only when the field itself satisfies
+that law. Full writeup: `Progress/
+211_N3_Sealed_Elimination_Full_Pair_Check_Rescoped_2026-12-27/
+README.md`.
