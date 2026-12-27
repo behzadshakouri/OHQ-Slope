@@ -540,3 +540,14 @@ fits, a wide synthetic affine-gradient sweep) found no genuinely-large
 same-sign case to test the fix against on real data -- reported as a
 limitation of this tick's testing, not hidden, not fabricated. Full
 writeup: `Progress/196_N3_Lipnikov_Interface_Coefficient_Fix_2026-12-26/README.md`.
+
+Found afterward: Codex independently reached the identical fix in its
+own `Progress/196_Codex_Unified_Interface_Correction_2026-12-27`
+(number collision, disambiguated by convention), with closely matching
+numbers (311 full/312 split resolved) and the gap closed by 21
+functional controls that specify degenerate-branch values directly
+rather than search for them -- mutual, independent confirmation. Codex
+also names the 12 remaining other-crossing face IDs explicitly and a
+scoped next route (reuse an adjacent interface's own harmonic point for
+a cross-material support, without applying its alpha factor to the
+homogeneous term itself) -- not attempted this tick.
