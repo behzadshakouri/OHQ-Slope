@@ -1,6 +1,9 @@
 import math
 import unittest
-from hydrology.a1_boundary_residual import build_registry, supply, assemble_storage_rate, SEALED_ROLES, SEEPAGE_ROLES, CREST_ROLES
+from hydrology.a1_boundary_residual import (build_registry, supply, assemble_storage_rate,
+    build_interior_registry, supply_interior, assemble_storage_rate_validated,
+    SEALED_ROLES, SEEPAGE_ROLES, CREST_ROLES)
+
 
 
 def _mesh(roles_by_owner):
@@ -110,6 +113,115 @@ class RealMeshCensusTests(unittest.TestCase):
         self.assertEqual(counts.get('slope_seepage', 0) + counts.get('left_truncated_seepage', 0), 25)
         self.assertEqual(counts.get('crest_rain_with_head_cap', 0), 15)
         self.assertEqual(sum(1 for e in registry.values() if e['resolved']), 40)
+
+
+def _faces(pairs):
+    return [dict(cells=p) for p in pairs]
+
+
+class InteriorRegistryTests(unittest.TestCase):
+    def test_degenerate_face_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_interior_registry(_faces([(0, 0)]))
+
+    def test_all_faces_start_unresolved(self):
+        reg = build_interior_registry(_faces([(0, 1), (1, 2)]))
+        self.assertFalse(any(e['resolved'] for e in reg.values()))
+
+    def test_supply_rejects_unregistered_id(self):
+        reg = build_interior_registry(_faces([(0, 1)]))
+        with self.assertRaises(ValueError):
+            supply_interior(reg, 5, 0.1, 'test')
+
+    def test_supply_rejects_duplicate(self):
+        reg = build_interior_registry(_faces([(0, 1)]))
+        supply_interior(reg, 0, 0.4, 'first')
+        with self.assertRaises(ValueError):
+            supply_interior(reg, 0, -0.4, 'second')
+
+    def test_supply_rejects_non_finite(self):
+        reg = build_interior_registry(_faces([(0, 1)]))
+        with self.assertRaises(ValueError):
+            supply_interior(reg, 0, math.nan, 'test')
+
+    def test_reversed_pair_is_the_same_face_not_a_second_entry(self):
+        # cells=(1, 0) means q_dif is defined as flux from 1 to 0; supplying
+        # the negated value reproduces the same physical flux as a (0, 1)
+        # face supplied with the positive value -- checked by assembling
+        # both and comparing the resulting per-cell rates, not by assuming
+        # the registry treats them as interchangeable (it does not: each
+        # face_id is independent, keyed by index, not by its cell pair).
+        reg_forward = build_interior_registry(_faces([(0, 1)]))
+        supply_interior(reg_forward, 0, 0.4, 'forward')
+        reg_reversed = build_interior_registry(_faces([(1, 0)]))
+        supply_interior(reg_reversed, 0, -0.4, 'reversed')
+        rate_f, _ = assemble_storage_rate_validated(2, {}, reg_forward)
+        rate_r, _ = assemble_storage_rate_validated(2, {}, reg_reversed)
+        self.assertEqual(rate_f, rate_r)
+
+
+class ValidatedAssemblyTests(unittest.TestCase):
+    def test_unresolved_interior_face_marks_both_touching_cells(self):
+        reg = build_interior_registry(_faces([(0, 1), (1, 2)]))
+        supply_interior(reg, 0, 0.4, 'test')
+        # face 1 (cells 1,2) left unsupplied
+        rate, unresolved = assemble_storage_rate_validated(3, {}, reg)
+        self.assertEqual(unresolved, {1, 2})
+        self.assertIsNone(rate[1])
+        self.assertIsNone(rate[2])
+        self.assertIsNotNone(rate[0])
+
+    def test_rain_only_control(self):
+        reg_b = build_registry(_mesh([(0, 'crest_rain_with_head_cap')]))
+        supply(reg_b, 0, -1.0, 'rain inward')
+        rate, unresolved = assemble_storage_rate_validated(1, reg_b, {})
+        self.assertEqual(rate, [1.0])
+
+    def test_seepage_only_control(self):
+        reg_b = build_registry(_mesh([(0, 'slope_seepage')]))
+        supply(reg_b, 0, 0.6, 'seepage outward')
+        rate, unresolved = assemble_storage_rate_validated(1, reg_b, {})
+        self.assertEqual(rate, [-0.6])
+
+    def test_zero_rain_relief_is_resolved_and_zero_not_unresolved(self):
+        reg_b = build_registry(_mesh([(0, 'crest_rain_with_head_cap')]))
+        supply(reg_b, 0, 0.0, 'no rain, explicitly resolved')
+        rate, unresolved = assemble_storage_rate_validated(1, reg_b, {})
+        self.assertEqual(unresolved, set())
+        self.assertEqual(rate, [0.0])
+
+    def test_source_corner_once(self):
+        rate, unresolved = assemble_storage_rate_validated(1, {}, {}, cell_source={0: 0.2})
+        self.assertAlmostEqual(rate[0], 0.2)
+
+    def test_two_equal_and_opposite_internal_rows_cancel_globally(self):
+        reg = build_interior_registry(_faces([(0, 1), (1, 0)]))
+        supply_interior(reg, 0, 0.4, 'row a')
+        supply_interior(reg, 1, 0.4, 'row b, same magnitude, reversed pair order')
+        rate, unresolved = assemble_storage_rate_validated(2, {}, reg)
+        self.assertEqual(unresolved, set())
+        self.assertAlmostEqual(sum(rate), 0.0)
+
+    def test_full_fit_real_mesh_232_249_propagate_unresolved(self):
+        import json
+        from hydrology.a1_tensor_frozen import prepare
+        reg_path = '/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ/Progress/13_A1_Case_Registration_2026-12-20/registration.json'
+        full_reg = json.loads(open(reg_path).read())
+        mesh = next(g['mesh'] for g in full_reg['grids'] if g['id'] == 'x24_bands4')
+        basis = prepare(mesh, full_reg['variants']['full'])
+        interior = build_interior_registry(basis['faces'])
+        boundary = build_registry(mesh)
+        for face_id in interior:
+            if face_id not in (232, 249):
+                supply_interior(interior, face_id, 0.0, 'dummy, mechanics-only check')
+        for bid, entry in boundary.items():
+            if not entry['resolved']:
+                supply(boundary, bid, 0.0, 'dummy, mechanics-only check')
+        rate, unresolved = assemble_storage_rate_validated(len(mesh['cells']), boundary, interior)
+        self.assertEqual(unresolved, {127, 136, 137})
+        for i in (127, 136, 137):
+            self.assertIsNone(rate[i])
+        self.assertIsNotNone(rate[0])
 
 
 if __name__ == '__main__':

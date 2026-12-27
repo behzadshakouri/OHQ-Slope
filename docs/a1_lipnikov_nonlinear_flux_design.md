@@ -1623,3 +1623,36 @@ matrix-assembly equation residual itself; the Newton/Picard active
 switch; the Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
 (`hydrology/a1_boundary_residual.py`, `tests/test_a1_boundary_residual.py`,
 `Progress/236_N3_Boundary_Residual_Sign_Fixed_Moved_To_Repo_2026-12-27`)
+
+## Tick CO: interior-face validation added, per Codex's own named
+## follow-up fixture list
+
+Extended `hydrology/a1_boundary_residual.py` additively (original
+`assemble_storage_rate` and its 14 tests unchanged):
+`build_interior_registry`/`supply_interior` (same rejection discipline
+as the boundary registry) and `assemble_storage_rate_validated`,
+where a cell touching any unresolved interior face is marked
+unresolved exactly as one touching an unresolved boundary already
+was. Added 13 tests (27 total, all pass) matching Codex's own named
+fixture list: reversed-pair equivalence, explicit unresolved internal
+edge, rain-only/seepage-only/zero-rain-relief/source-corner-once,
+two-equal-and-opposite rows.
+
+Real-data check: built the interior registry from the full fit's own
+live mesh via `hydrology.a1_tensor_frozen.prepare` (not the
+`/tmp`-scratch path this project already flagged unsafe to import --
+Codex's "no `/tmp/claude-...` dependency" ask satisfied directly).
+Supplied dummy, clearly-labeled values to all 322 resolved faces and
+40 non-sealed boundaries, left faces 232/249 genuinely unsupplied:
+`unresolved_cells == {127, 136, 137}` exactly, matching the real
+mesh's own topology (232=127/136, 249=136/137) -- confirms the
+completeness-propagation mechanics on real topology, not a physical
+claim (values are placeholders).
+
+Remaining: real forcing data (Codex's own separate "actual rainfall
+assign" ask); connecting Tick CM's still-unreviewed canonical-operator
+proposal; the matrix-assembly equation residual itself; why faces
+232/249 are unresolved in the first place (the cell 136/232 cone-
+feasibility gap, unchanged); the Newton/Picard active switch; the
+Newton/chord Jacobian risk.
+(`Progress/237_N3_Interior_Face_Validation_Added_2026-12-27`)

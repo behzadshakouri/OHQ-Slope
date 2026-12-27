@@ -5,7 +5,15 @@ module runs no research fixture and writes no evidence file -- a driver
 script does that, separately. Sign-corrected from the first draft (worker
 Progress/234) after Codex's review (Progress/235_Codex_Boundary_Rate_Sign_Correction)
 found boundary qB was being added while interior flux was subtracted,
-the opposite physical sign under the same outward-positive convention."""
+the opposite physical sign under the same outward-positive convention.
+
+Also provides a validated interior-face registry (build_interior_registry/
+supply_interior/assemble_storage_rate_validated), added per Codex's own
+follow-up ask in that same review: an unresolved internal face (the full
+fit's own 232/249) must invalidate its two touching cells' completeness,
+not silently vanish from a sum that then looks complete. The original
+assemble_storage_rate (raw, unchecked interior_q_dif_by_edge list) is
+kept unchanged for its own existing callers/tests."""
 import math
 
 SEALED_ROLES = {'inclined_base_sealed', 'right_sealed'}
@@ -75,6 +83,77 @@ def assemble_storage_rate(n_cells, registry, interior_q_dif_by_edge, cell_source
     for i in range(n_cells):
         for bid in boundary_owner[i]:
             entry = registry[bid]
+            if not entry['resolved']:
+                unresolved_cells.add(i)
+            else:
+                dW[i] -= entry['qB']
+        dW[i] += cell_source.get(i, 0.0)
+    rate = [None if i in unresolved_cells else dW[i] for i in range(n_cells)]
+    return rate, unresolved_cells
+
+
+def build_interior_registry(faces):
+    """One entry per internal face, keyed by its own stable face_id (=
+    index into the mesh's own face list, e.g. basis['faces']). Every
+    face starts unresolved -- unlike a boundary, no internal face is
+    ever trivially known. Rejects a face with fewer than two distinct
+    owner cells (a malformed/degenerate entry, not a real internal
+    face)."""
+    registry = {}
+    for face_id, f in enumerate(faces):
+        cells = tuple(f['cells'])
+        if len(cells) != 2 or cells[0] == cells[1]:
+            raise ValueError(f'face_id {face_id}: not a valid two-cell internal face: {cells!r}')
+        registry[face_id] = dict(face_id=face_id, cells=cells, q_dif=None, resolved=False, source=None)
+    return registry
+
+
+def supply_interior(registry, face_id, q_dif, source):
+    """Explicitly supply a q_dif value (flux from cells[0] to cells[1])
+    for one internal face -- never a silent reuse or a default. Supplying
+    the same physical face from its reversed pair is the same face_id,
+    not a second entry, so there is no separate "equal and opposite"
+    face to reconcile -- only one resolution is ever accepted per id."""
+    if face_id not in registry:
+        raise ValueError(f'face_id {face_id} is not registered (valid range 0..{len(registry) - 1})')
+    entry = registry[face_id]
+    if entry['resolved']:
+        raise ValueError(f"face_id {face_id} already has a supplied value ({entry['q_dif']!r} from {entry['source']!r}) -- no silent overwrite/duplicate")
+    if not math.isfinite(q_dif):
+        raise ValueError(f'face_id {face_id}: supplied q_dif is not finite: {q_dif!r}')
+    entry['q_dif'] = q_dif
+    entry['resolved'] = True
+    entry['source'] = source
+
+
+def assemble_storage_rate_validated(n_cells, boundary_registry, interior_registry, cell_source=None):
+    """Like assemble_storage_rate, but interior fluxes come from a
+    validated interior_registry (build_interior_registry/supply_interior)
+    instead of a raw, unchecked list: a cell touching ANY unresolved
+    internal face is marked unresolved exactly as a cell touching an
+    unresolved boundary is -- a missing interior term must invalidate
+    that cell's own completeness, never silently present a partial sum
+    as if it were the real rate (Codex's Progress/235 follow-up ask,
+    directly after the sign fix: the full fit's own faces 232/249, both
+    touching cell 136, must propagate as unresolved, not as a number
+    that happens to omit them)."""
+    cell_source = cell_source or {}
+    dW = [0.0] * n_cells
+    unresolved_cells = set()
+    for face_id, entry in interior_registry.items():
+        i, j = entry['cells']
+        if not entry['resolved']:
+            unresolved_cells.add(i)
+            unresolved_cells.add(j)
+        else:
+            dW[i] -= entry['q_dif']
+            dW[j] += entry['q_dif']
+    boundary_owner = {i: [] for i in range(n_cells)}
+    for bid, entry in boundary_registry.items():
+        boundary_owner[entry['owner']].append(bid)
+    for i in range(n_cells):
+        for bid in boundary_owner[i]:
+            entry = boundary_registry[bid]
             if not entry['resolved']:
                 unresolved_cells.add(i)
             else:
