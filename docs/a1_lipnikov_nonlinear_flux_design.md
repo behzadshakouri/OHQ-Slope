@@ -1123,3 +1123,33 @@ same-sign DMP pattern once `qB!=0` (the Tick BX argument relied on
 `bar1=0` exactly, which a nonzero `qB` breaks). Full writeup:
 `Progress/216_N3_Crest_Cap_Prescribed_Flux_Elimination_Verified_
 2026-12-27/README.md`.
+
+## Update: the DMP sign pattern survives qB!=0, via a cleaner, more general argument (Tick CA)
+
+Worked out analytically first: substituting the `qB`-generalized
+elimination gives `q1=a_eff*delta+CONST`, i.e. `bar1=CONST` (a true,
+state-independent constant since `qB` is fixed in the inactive
+regime). Under Picard freezing, the same-sign frozen matrix entry is
+`mu1*A1+mu2*A2` -- a convex combination of two already-positive
+coefficients, positive *regardless* of `mu1`'s value, no longer
+needing `mu1=1` exactly. Setting `bar1=0` recovers `mu1=1` as a special
+case, so **this strictly generalizes and subsumes Tick BX's original
+argument**, not just extends it. The opposite-sign entry `2*mu1*A1` is
+unchanged in form from Codex's own Progress/213 `g`-formula.
+
+A first check conflated two different quantities: a naive finite
+difference of the full `q_dif` (which re-evaluates `mu1` fresh at each
+perturbed state, the TRUE derivative) versus the Picard-frozen
+prediction -- these differ once `mu1` itself varies with the
+perturbed variable (true on the opposite-sign branch). The mismatch
+(errors up to ~2.6) is actually a live, quantified instance of the
+already-separately-tracked Newton/chord Jacobian risk (Progress/204),
+not a new DMP problem -- Tick BX's own original check never exercised
+this distinction, since `bar1=0` there pins `mu1=1` regardless of
+perturbation, a special property of that case. Caught before any wrong
+conclusion; fixed by directly evaluating the frozen matrix entry
+itself, not a finite difference of the nonlinear function.
+
+Verified: 900 random trials/fit (17 same-sign, 883 opposite-sign),
+**zero sign failures either fit**. Full writeup: `Progress/
+217_N3_Crest_Cap_DMP_SignPattern_Survives_qB_2026-12-27/README.md`.
