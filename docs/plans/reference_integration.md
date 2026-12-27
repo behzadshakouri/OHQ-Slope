@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007's anisotropic-capable proof is triangular-only and its polygonal extension isotropic-only (doesn't fit our mesh); a 2012 follow-up (Lipnikov/Svyatskiy/Vassilevski) was read directly and appears to close that gap (demonstrated, not just claimed, on an anisotropic quadrilateral mesh); its assumed-not-proved per-face cone decomposition was then checked directly against our real mesh (182 cells, both fits): 96.9% of one-sided estimates (628/648) find a valid decomposition, 20 (6.2% of faces, never both sides) do not; a follow-up cross-check found all 20 involve a cell touching the domain boundary (only 2 a material interface) -- the gap is about restricted boundary neighbor sets, not cell shape or material jumps; still stationary not transient; choosing a fallback for the 20 affected faces and then building the actual flux/iteration is the next step, not started (a1_lipnikov_nonlinear_flux_design.md) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007's anisotropic-capable proof is triangular-only and its polygonal extension isotropic-only (doesn't fit our mesh); a 2012 follow-up (Lipnikov/Svyatskiy/Vassilevski) was read directly and appears to close that gap (demonstrated, not just claimed, on an anisotropic quadrilateral mesh); its assumed-not-proved per-face cone decomposition was then checked directly against our real mesh (182 cells, both fits): 96.9% of one-sided estimates (628/648) find a valid decomposition, 20 (6.2% of faces, never both sides) do not; a follow-up cross-check found all 20 involve a cell touching the domain boundary (only 2 a material interface); using the paper's own prescribed boundary-barycenter substitution, all 20 now resolve on both fits -- the existence question is fully closed; still stationary not transient; building the actual flux/iteration and running the standard four audit criteria is the next step, not started (a1_lipnikov_nonlinear_flux_design.md) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -6087,6 +6087,45 @@ cross-referenced from `docs/a1_lipnikov_nonlinear_flux_design.md`.
 Next bounded step (not started): check whether a boundary-face-based
 support point (rather than only other cell centroids) resolves the 20
 boundary failures, then choose a fallback and build the actual flux.
+
+No native code, JSON, engine, pin, or scientific threshold touched; no
+repo code modified. No commit beyond this file and the design doc. No
+push, no external message, no native run.
+
+## Tick BE: a boundary-face support point closes the existence question
+completely -- all 648 one-sided estimates now have a valid
+decomposition, 26 December 2026 (new tick)
+
+Clean state at start, except Codex's own `Progress/189_Codex_Boundary_
+and_Math_Preparation_2026-12-27/` appeared mid-tick (its own organized
+boundary-face data for the same 20/5 cases, read for context only, not
+reused -- this tick's own boundary-candidate search was built fresh from
+the mesh's own data; and a staged-only manuscript math-correction
+candidate, explicitly not applied to the live Paper files and not
+requesting anything of this session -- noted, not reviewed further, not
+acted on).
+
+Advanced the step named in Tick BD: the 2012 paper's own text, already
+read, prescribes exactly this situation -- "When cell T_i is adjacent to
+the domain boundary, one can replace T_j and x_{T_j}... with the boundary
+edge e and its barycenter x_e." Tested directly: for each of the 20 known
+failures, tried each of the failing cell's own boundary faces, using the
+direction to that face's own barycenter as the second support direction
+(no boundary value assumed). **Result: all 20 of 20 resolve, on both
+fits, with genuinely positive (non-marginal) coefficients throughout.**
+
+This closes the existence question entirely: every one of the 648
+one-sided flux estimates on the real registered mesh now has a valid
+nonnegative two-term cone decomposition, using only the paper's own
+described machinery -- no invented fallback. Full writeup:
+`Progress/190_N3_Cone_Boundary_Face_Support_Check_2026-12-26/`.
+
+Next bounded step (not started): assemble the actual nonlinear flux from
+these decompositions (the weighted combination of each face's two
+one-sided estimates, eqs. 2.4-2.9 in the paper), the Picard/Anderson
+iteration the construction needs (solution-dependent weights), and run
+the result through N3's standard four audit criteria (sign, spectrum,
+conservation, exact-field) on both fits.
 
 No native code, JSON, engine, pin, or scientific threshold touched; no
 repo code modified. No commit beyond this file and the design doc. No

@@ -327,3 +327,26 @@ reached finding: the gap is dominated by boundary cells having a
 restricted neighbour set (fewer candidate directions), not by material
 heterogeneity or irregular cell shape per se. Full writeup:
 `Progress/188_N3_Cone_Failures_Material_Interface_Crosscheck_2026-12-26/`.
+
+## Update: the existence gap fully closes using the paper's own boundary treatment (Tick BE)
+
+Direct follow-up. The 2012 paper's own text, already read above, prescribes
+exactly this situation: "When cell T_i is adjacent to the domain boundary,
+one can replace T_j and x_{T_j} in the above formulas with the boundary
+edge e and its barycenter x_e." Tested directly: for each of the 20 known
+failures, try each of the failing cell's own boundary faces, using the
+direction to that face's own barycenter as the second support direction
+(no boundary value assumed, only a geometric direction). **Result: all 20
+of 20 resolve, on both fits, with genuinely positive (non-marginal)
+coefficients throughout.** Every one of the 648 one-sided flux estimates
+on the real registered mesh now has a valid nonnegative two-term cone
+decomposition, using only existing machinery the paper itself describes —
+not an invented fallback. Full writeup:
+`Progress/190_N3_Cone_Boundary_Face_Support_Check_2026-12-26/`.
+
+This closes the existence question entirely. What remains, not started:
+assembling the actual nonlinear flux from these decompositions (the
+weighted combination of each face's two one-sided estimates, eqs. 2.4–2.9),
+the Picard/Anderson iteration the construction needs (solution-dependent
+weights, not just geometric), and running the result through N3's standard
+four audit criteria (sign, spectrum, conservation, exact-field).
