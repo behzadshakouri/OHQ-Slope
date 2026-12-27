@@ -487,3 +487,28 @@ separate, not-yet-adopted single-region conditioning fix
 treatment into one end-to-end check across all 324 faces; the one
 remaining existence gap; still stationary not transient; no matrix
 assembly/sign/spectrum/boundary-law design yet.
+
+## Update: first unified exact-field-consistency check across all 324 faces (Tick BI)
+
+The named integration is done. One classification, no new construction:
+a homogeneous face uses Codex's stable (same-region-preferring,
+best-conditioned) support selection with Progress/191's own formula; a
+genuine interface face uses Progress/194's harmonic-point treatment.
+Result: 278 single-region + 33-34 interface faces (311-312 of 324) now
+exact to ~1e-13 or better, all four fields, both fits. Only 12 faces
+remain a genuine, open gap ("other-crossing": homogeneous face, but
+every same-region support candidate fails on at least one side) plus
+the one already-known existence gap (full fit, face 249/cell 136).
+
+Cross-check: Codex's own Progress/192 reported 46 faces still crossing
+under its stable rule, measured before any interface-specific treatment
+existed. 46 minus the 34 genuine interfaces (now separately resolved)
+equals 12 -- exactly this tick's own count, both fits. The two
+independently-produced pieces agree with each other's numbers, not just
+each with its own.
+
+Remaining: the 12 other-crossing faces (needs a separate, more
+interpretive extension of Section 2.2, not attempted here or by Codex);
+the one existence gap; still stationary not transient; then matrix
+assembly/sign/spectrum/boundary-law design. Full writeup:
+`Progress/195_N3_Lipnikov_Unified_324_Face_Check_2026-12-26/README.md`.
