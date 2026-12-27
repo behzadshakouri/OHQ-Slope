@@ -1543,3 +1543,48 @@ physical boundary operator each seepage/crest segment should use**
 (scoped, not solved -- Codex's own proposal is pending review); the
 active/inactive switch within one Newton/Picard iteration; the
 Newton/chord Jacobian risk; the full-fit cell 136/232 gap.
+
+## Tick CM: a canonical boundary operator proposed for all 40 seepage/
+## crest segments (the question left open just above)
+
+`rebuild_face`'s own target vector for seepage/crest is already the
+boundary's own co-normal `K.n_boundary`, built purely from the boundary
+face's own endpoints -- not from whichever interior edge asks. So the
+open ambiguity is about which direction anchors the *other* cone leg,
+not the target: each interior edge supplies its own "other" neighbor's
+direction as one leg, with the boundary point fixed as the second,
+so two edges sharing a segment get two individually-valid
+decompositions of the same fixed target. Reframed as the same
+best-candidate search `stable_decompose` already uses elsewhere, roles
+of the two legs swapped: boundary point fixed, search over every
+interior neighbor of the owner cell for the first leg, same
+feasibility + largest-sine tie-break.
+
+Checked first whether affine-exactness (the standard used for the
+sealed elimination, Progress/207) can discriminate between candidates
+here: it cannot -- `a*(C_other-C_own)+b*(C_bndpt-C_own)=target.g` holds
+automatically for any feasible candidate, by the linearity of
+`solve2`'s own defining identity, so every valid choice is equally
+exact for an affine field. The real discriminator is numerical
+conditioning under a non-affine field, which the sine criterion
+measures directly.
+
+Result: 40/40 real seepage+crest segments have a feasible canonical
+decomposition, both fits, sine range 0.8234-1.0000 (no near-degenerate
+pick anywhere). Checked against the 3 shared seepage segments among
+the 11 known shared ids (the other 8 are sealed, already settled): the
+canonical choice matches an existing opportunistic occurrence in 1/3
+(boundary_id 12) and is a genuinely new, third reconstruction in 2/3
+(ids 5, 9) -- concrete evidence the right answer isn't generally
+recoverable by picking one of the two existing occurrences after the
+fact. Proposed, not yet reviewed or wired into Progress/234's residual
+contract; does not address whether this choice is physically correct
+in any stronger sense than best-conditioned (affine-exactness cannot
+distinguish candidates, shown above). Full registry (all 40 segments,
+both fits) and writeup:
+`Progress/235_N3_Canonical_Boundary_Operator_Proposed_2026-12-27`.
+
+Remaining: wiring the canonical registry into Progress/234's contract
+to produce real qB numbers under real forcing; the matrix-assembly
+step itself; the Newton/Picard active switch; the Newton/chord
+Jacobian risk; the full-fit cell 136/232 gap.
