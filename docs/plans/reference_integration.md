@@ -91,7 +91,7 @@ open work, rather than silently completed tasks.
 |---|---|---|---|
 | N1 | Implement A1 material laws in an optional native JSON block | Independent m, exact saturated/elastic storage, units, anisotropy/layer multipliers; native point checks and tests | Complete: 80 native states, five tests, maximum head error 2.45e-11 m |
 | N2 | Verify transient storage and directional/interface connector controls | Independent flow/ledger and space/time checks with A1 laws | In progress: pair, saturated spatial, transition and unsaturated steady-space controls pass; transient-front/skew gates remain |
-| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007's anisotropic-capable proof is triangular-only and its polygonal extension isotropic-only (doesn't fit our mesh); a 2012 follow-up (Lipnikov/Svyatskiy/Vassilevski) was read directly and appears to close that gap (demonstrated, not just claimed, on an anisotropic quadrilateral mesh) but assumes rather than proves a per-face cone-decomposition exists, and is stationary not transient -- empirical check against our own mesh geometry is the next bounded step, not started (a1_lipnikov_nonlinear_flux_design.md) |
+| N3 | Register inclined-base geometry and rain/ponding/seepage boundaries | Match physical support, ICs, probes and accepted-flow ledgers | N3a/b registration/mesh and N3c frozen tensor checks complete; N3e sampling and N3f1-4 boundary component checks pass (point-level, not yet an assembled full case); applied-operator/spectrum gate: two linear candidates failed (N3d1/d2 corrected-FV; a1_elements.md's P1-style element); two local-reweighting nonlinear-flux prototypes (binary suppression, then graduated weighting) both pass sign/spectrum/conservation but FAIL exact-field consistency at essentially the same cost either way; Lipnikov/Shashkov/Svyatskiy/Vassilevski 2007's anisotropic-capable proof is triangular-only and its polygonal extension isotropic-only (doesn't fit our mesh); a 2012 follow-up (Lipnikov/Svyatskiy/Vassilevski) was read directly and appears to close that gap (demonstrated, not just claimed, on an anisotropic quadrilateral mesh); its assumed-not-proved per-face cone decomposition was then checked directly against our real mesh (182 cells, both fits): 96.9% of one-sided estimates (628/648) find a valid decomposition, 20 (6.2% of faces, never both sides) do not, no face fully blocked; still stationary not transient; choosing a fallback for the 20 affected faces and then building the actual flux/iteration is the next step, not started (a1_lipnikov_nonlinear_flux_design.md) |
 | N4 | Run native/reference pressure comparisons, then mechanics/calibration | Registered shared histories, independent refinement and validation roles | Open; requires N2/N3 |
 
 N1 supervision: the first native attempt failed because OHQ's criteria parser
@@ -5999,3 +5999,51 @@ machinery. Full writeup: `docs/a1_lipnikov_nonlinear_flux_design.md`.
 No native code, JSON, engine, pin, or scientific threshold touched; no
 repo code modified (pure literature verification). One commit this
 tick. No push, no external message, no native run.
+
+## Tick BC: ran the cone-decomposition existence check against the real
+mesh -- mostly holds, with a narrow, honest gap, 26 December 2026 (new
+tick)
+
+Clean state at start: no new commits, active jobs or Codex/Milad activity
+since Tick BB. Advanced the step named there.
+
+Checked directly, against the registered `x24_bands4` mesh (182 cells,
+both fits), real physical centroids and the real per-cell diagonal tensor
+(not this project's own resistance-coordinate transform -- the 2012
+paper's construction is physical-space, so a faithful test has to be
+too): does the paper's own co-normal decomposition (stated as an
+assumption, not a theorem) actually exist using only each cell's
+immediate face-neighbors?
+
+**Result, identical on both fits**: 628 of 648 one-sided flux estimates
+(96.9%) find a valid nonnegative two-term decomposition; 20 (6.2% of the
+324 faces) do not, and critically no face has both sides fail. Failures
+split 16-at-ordinary-quadrilaterals to 4-at-pentagons -- not simply a
+proxy for irregular cell shape; a well-shaped cell can still fail if no
+neighbor direction brackets its own anisotropy-skewed co-normal.
+
+Honest reading: the method's existence assumption mostly holds here
+(consistent with its own demonstrated anisotropic-quadrilateral
+experiment), but not universally with the minimal stencil. Since every
+affected face has exactly one working side, several fallbacks are
+possible (widen the stencil for the 20 affected sides only; use the one
+working side per affected face, if shown to preserve sign/conservation;
+or another treatment decided with the actual flux/iteration design) --
+none chosen here; this diagnostic deliberately answers only the
+existence question, not a fallback design choice. No flux assembled, no
+audit criteria run, no code in `hydrology/` or `validation/` touched.
+Full writeup: `Progress/186_N3_Lipnikov2012_Cone_Decomposition_Check_2026-12-26/`
+(Dropbox), cross-referenced from `docs/a1_lipnikov_nonlinear_flux_design.md`.
+
+Next bounded step (not started): choose and implement one fallback for
+the 20 affected one-sided estimates, then build the actual flux
+construction (co-normal decomposition plus the weighted combination of
+the two one-sided estimates) and run it through the same four audit
+criteria (sign, spectrum, conservation, exact-field) used throughout N3,
+on both fits.
+
+No native code, JSON, engine, pin, or scientific threshold touched; no
+repo code modified (a standalone read-only diagnostic script, kept in
+Dropbox alongside its own result, not in the repo, consistent with how
+Progress/184-185's prototypes were kept). No commit beyond this file and
+the design doc. No push, no external message, no native run.

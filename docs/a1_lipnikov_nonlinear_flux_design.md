@@ -260,3 +260,39 @@ existing cases (original finest grid, both fits, the same pair used in
 both local-reweighting prototypes), and report plainly whether a valid
 nonnegative decomposition is found for every interior face or not, before
 building any larger flux-assembly or Picard-iteration machinery around it.
+
+## Update: ran the cone-decomposition existence check against the real mesh (Tick BC)
+
+Done (`Progress/186_N3_Lipnikov2012_Cone_Decomposition_Check_2026-12-26`),
+directly against the registered `x24_bands4` mesh (182 cells), both fits,
+using real physical centroids and the real per-cell diagonal tensor (not
+this project's own resistance-coordinate transform — the paper's
+construction is stated in physical space with the real tensor, so a
+faithful test has to use that, not our existing scheme's own coordinate
+trick).
+
+**Result, identical on both fits**: of 648 one-sided flux estimates (two
+per internal face, 324 faces), 628 (96.9%) find a valid nonnegative
+two-term decomposition among the cell's own immediate face-neighbors; 20
+(3.1%), spread across 20 distinct faces, do not — and critically, no face
+has *both* its sides fail. The 20 failures split 16-at-ordinary-4-vertex-
+cells to 4-at-5-vertex-cells: failure is not simply a proxy for irregular
+cell shape — a well-shaped quadrilateral can still fail if none of its
+face-neighbors' directions happen to bracket its own anisotropy-skewed
+co-normal.
+
+This is a real, bounded, honest result, reported as such: the method's own
+existence assumption mostly holds on our mesh (consistent with it being
+demonstrated, not just claimed, on a general anisotropic quadrilateral
+mesh in the paper itself), but does not hold universally with only the
+minimal face-neighbor stencil. Because every affected face has exactly one
+working side, several genuinely different ways to proceed exist (widen the
+stencil for the 20 affected sides only; fall back to the one working side
+per affected face, if that can be shown to preserve the sign/conservation
+properties this project already audits; or some other treatment decided
+once the actual flux/iteration machinery is designed) — none chosen here,
+since this diagnostic deliberately answers only the narrower existence
+question, not a design choice between fallbacks. No flux was assembled, no
+audit criteria were run against this construction, and no code in
+`hydrology/` or `validation/` was touched. Full writeup and numeric result:
+`Progress/186_N3_Lipnikov2012_Cone_Decomposition_Check_2026-12-26/`.
