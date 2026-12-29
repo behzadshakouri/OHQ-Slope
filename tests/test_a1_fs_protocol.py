@@ -1,0 +1,334 @@
+import json
+import math
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from validation.a1_fs_protocol import (GAMMA_KN_M3, HS1_M, HS4_M, METHODOLOGICAL_LIMITS, PERIOD_ORDER,
+    _assert_registered_grid, _correlation, compute_fs0, fs_at_failure, fs_depth_fit, fs_from_pressure,
+    fstat, fs_period_statistics, main, run_task, source_fs_protocol)
+from validation.external_cases import A1_CASE
+from validation.reference_history import read_history, row, write_history, write_json
+
+DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
+REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
+ORACLE_PATH = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
+               'A1_validated_code/reference_results/stats.json')
+
+
+class FsFormulaTests(unittest.TestCase):
+    def test_fs_from_pressure_hand_verified(self):
+        # FS = fs0*(1 - u4/(gamma*hs4)/2), gamma=16.17, hs4=1.07 (module's own literal constants).
+        denom = GAMMA_KN_M3*HS4_M
+        got = fs_from_pressure(np.array([0.0, 10.0, 20.0]), fs0=1.5)
+        np.testing.assert_allclose(got, [1.5, 1.5*(1-10/denom/2), 1.5*(1-20/denom/2)])
+
+    def test_fstat_hand_verified_bias_mae_rmse_max_abs_max_rel(self):
+        ref = np.array([1.0, 2.0, 4.0])
+        val = np.array([1.1, 1.8, 4.4])
+        out = fstat(val, ref)
+        e = val - ref  # [0.1, -0.2, 0.4]
+        self.assertAlmostEqual(out['bias'], np.mean(e))
+        self.assertAlmostEqual(out['mae'], np.mean(np.abs(e)))
+        self.assertAlmostEqual(out['rmse'], math.sqrt(np.mean(e**2)))
+        self.assertAlmostEqual(out['max_abs'], 0.4)
+        self.assertAlmostEqual(out['max_rel_pct'], 100*max(0.1/1.0, 0.2/2.0, 0.4/4.0))
+        self.assertEqual(out['n'], 3)
+
+    def test_fstat_passed_is_the_max_relative_error_threshold(self):
+        ref = np.array([1.0, 1.0])
+        just_under = fstat(np.array([1.0, 1.1499]), ref)
+        just_over = fstat(np.array([1.0, 1.1501]), ref)
+        self.assertTrue(just_under['passed'])
+        self.assertFalse(just_over['passed'])
+
+    def test_r2_undefined_when_either_series_has_zero_variance(self):
+        r, reason = _correlation(np.array([1.0, 1.0, 1.0]), np.array([1.0, 2.0, 3.0]))
+        self.assertTrue(math.isnan(r))
+        self.assertIn('measured', reason)
+        out = fstat(np.array([1.0, 2.0, 3.0]), np.array([1.0, 1.0, 1.0]))
+        self.assertIsNone(out['r2'])
+        self.assertIsNotNone(out['r2_undefined_reason'])
+
+    def test_r2_defined_for_a_genuine_correlated_pair(self):
+        out = fstat(np.array([1.1, 2.2, 2.9]), np.array([1.0, 2.0, 3.0]))
+        self.assertIsNotNone(out['r2'])
+        self.assertIsNone(out['r2_undefined_reason'])
+        self.assertGreater(out['r2'], 0.9)
+
+
+# A real-shaped 105-point quarter-hour grid, FS and P4 pressure both
+# strictly positive throughout (matching the real archive's own range),
+# with a clear fit/held-out divergence so blind_20_26 is non-degenerate.
+_TIMES = tuple(round(i*0.25, 10) for i in range(105))
+_FS0 = 1.5
+_PAPER_FS = tuple(_FS0 - 0.35*(1 - math.exp(-i*0.03)) for i in range(105))  # strictly decreasing toward ~1.15
+_P4_OBS = tuple(max(0.0, 6.0*(1 - math.exp(-max(0, i-20)*0.03))) for i in range(105))  # 0 until ~t=5h, rises after
+_P4_FULL = tuple(v*1.02 for v in _P4_OBS)  # close fit throughout
+_P4_SPLIT = tuple(v*1.02 if i <= 80 else v*3.0 + 5.0 for i, v in enumerate(_P4_OBS))  # diverges sharply after t=20h
+
+
+def _structural_history():
+    rows = []
+    for t, v in zip(_TIMES, _PAPER_FS):
+        rows.append(row(t, 'factor_of_safety', 'slope', 'observations', v))
+    for t, p4 in zip(_TIMES, _P4_OBS):
+        rows.append(row(t, 'pore_pressure', 'P4', 'observations', p4))
+        full_fs = fs_from_pressure(np.array([_P4_FULL[_TIMES.index(t)]]), _FS0)[0]
+        split_fs = fs_from_pressure(np.array([_P4_SPLIT[_TIMES.index(t)]]), _FS0)[0]
+        rows.append(row(t, 'pore_pressure', 'P4', 'full', _P4_FULL[_TIMES.index(t)]))
+        rows.append(row(t, 'pore_pressure', 'P4', 'split', _P4_SPLIT[_TIMES.index(t)]))
+        rows.append(row(t, 'factor_of_safety', 'slope', 'full', float(full_fs)))
+        rows.append(row(t, 'factor_of_safety', 'slope', 'split', float(split_fs)))
+        rows.append(row(t, 'factor_of_safety', 'slope', 'fine', float(full_fs)))
+    return rows
+
+
+class RegisteredGridTests(unittest.TestCase):
+    def test_accepts_the_real_quarter_hour_grid(self):
+        rows = _structural_history()
+        _assert_registered_grid(rows, 'factor_of_safety', 'slope', 'observations')
+        _assert_registered_grid(rows, 'pore_pressure', 'P4', 'full')
+
+    def test_rejects_a_missing_sample(self):
+        rows = [r for r in _structural_history()
+                 if not (r['variant'] == 'observations' and r['quantity'] == 'factor_of_safety' and r['time_h'] == 13.0)]
+        with self.assertRaisesRegex(ValueError, 'not exactly the source'):
+            _assert_registered_grid(rows, 'factor_of_safety', 'slope', 'observations')
+
+
+class FsPeriodStatisticsTests(unittest.TestCase):
+    def test_fixed_period_sample_counts_and_boundary(self):
+        rows = _structural_history()
+        fs0, periods = fs_period_statistics(rows)
+        self.assertEqual(periods['check_measured_0_26']['n'], 105)
+        self.assertEqual(periods['fit_0_26']['n'], 105)
+        self.assertEqual(periods['cal_0_20']['n'], 81)
+        self.assertEqual(periods['blind_20_26']['n'], 24)  # (20,26]: t=20.25..26.0
+
+    def test_fs0_matches_compute_fs0_and_is_the_early_window_mean(self):
+        rows = _structural_history()
+        fs0, _ = fs_period_statistics(rows)
+        self.assertAlmostEqual(fs0, compute_fs0(rows))
+        expected = np.mean([v for t, v in zip(_TIMES, _PAPER_FS) if t < 8.0])
+        self.assertAlmostEqual(fs0, expected)
+
+    def test_check_measured_reconstructs_eq7_from_measured_pressure_directly(self):
+        rows = _structural_history()
+        fs0, periods = fs_period_statistics(rows)
+        # Fully independent recomputation, bypassing the module's own helper call graph.
+        expected_recon = [fs0*(1 - (p4/(GAMMA_KN_M3*HS4_M))/2) for p4 in _P4_OBS]
+        e = np.array(expected_recon) - np.array(_PAPER_FS)
+        self.assertAlmostEqual(periods['check_measured_0_26']['rmse'], math.sqrt(np.mean(e**2)), places=9)
+
+    def test_full_and_split_candidates_pass_fit_and_fail_held_out_by_construction(self):
+        rows = _structural_history()
+        fs0, periods = fs_period_statistics(rows)
+        self.assertTrue(periods['fit_0_26']['passed'])
+        self.assertTrue(periods['cal_0_20']['passed'])
+        self.assertFalse(periods['blind_20_26']['passed'])  # split diverges 1.5x after t=20h, by construction
+
+    def test_rejects_a_missing_observation_sample(self):
+        rows = [r for r in _structural_history()
+                 if not (r['variant'] == 'observations' and r['quantity'] == 'factor_of_safety' and r['time_h'] == 4.0)]
+        with self.assertRaisesRegex(ValueError, 'not exactly the source'):
+            fs_period_statistics(rows)
+
+    def test_cross_check_against_compare_passes_silently_on_consistent_data(self):
+        # The cross_check in fs_period_statistics compares this module's own
+        # fstat() output against an independent reference_history.compare()
+        # call on the SAME stored rows -- the two can only disagree if the
+        # windowing/matching logic itself has a bug (not reproducible by
+        # spoiling fixture data, since both paths would read the identical
+        # spoiled value); this just confirms it runs clean on consistent
+        # data, which every other test in this class already exercises too.
+        rows = _structural_history()
+        fs_period_statistics(rows)  # must not raise
+
+
+class FsAtFailureAndDepthFitTests(unittest.TestCase):
+    def test_fs_at_failure_interpolates_at_the_fixed_time(self):
+        rows = _structural_history()
+        fs0, _ = fs_period_statistics(rows)
+        out = fs_at_failure(rows, fs0)
+        self.assertEqual(out['t'], 23.1)
+        self.assertEqual(out['fs0'], fs0)
+        t_arr = np.array(_TIMES)
+        expected_paper = float(np.interp(23.1, t_arr, np.array(_PAPER_FS)))
+        self.assertAlmostEqual(out['paper'], expected_paper)
+
+    def test_fs_depth_fit_recovers_hs4_closely_when_full_matches_measured_relationship(self):
+        # Build a fixture where the archived pressure/FS relationship EXACTLY
+        # follows Eq. 7 with the literal HS4_M, so the re-fit should recover
+        # it closely (not merely run without error).
+        rows = []
+        for t, p4 in zip(_TIMES, _P4_OBS):
+            fs0 = 1.4
+            fs_val = fs0*(1 - (p4/(GAMMA_KN_M3*HS4_M))/2)
+            rows.append(row(t, 'pore_pressure', 'P4', 'observations', p4))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'observations', fs_val))
+        out = fs_depth_fit(rows, 1.4)
+        self.assertIsNone(out['hs_P1'])
+        self.assertAlmostEqual(out['hs_P4'], HS4_M, places=6)
+        self.assertAlmostEqual(out['rmse_with_fitted_depths'], 0.0, places=9)
+        self.assertEqual(out['geometry_hs_P1'], HS1_M)
+        self.assertEqual(out['geometry_hs_P4'], HS4_M)
+
+
+class SourceFsProtocolTests(unittest.TestCase):
+    def test_wraps_schema_constants_and_limits(self):
+        rows = _structural_history()
+        report = source_fs_protocol(rows)
+        self.assertEqual(report['schema'], 'ohq-slope.a1-fs-protocol.v1')
+        self.assertEqual(report['gamma_kN_m3'], GAMMA_KN_M3)
+        self.assertEqual(report['geometry_hs4_m'], HS4_M)
+        self.assertEqual(report['limits'], list(METHODOLOGICAL_LIMITS))
+        self.assertTrue(any('Fig15_A1_analytical' in limit for limit in report['limits']))
+        for period in PERIOD_ORDER:
+            self.assertIn(period, report['by_period'])
+        self.assertIn('fs_at_failure', report)
+        self.assertIn('fs_depth_fit', report)
+
+
+def _write_fake_run(output, *, case_id=A1_CASE, spoil_hash=False, state='completed', backend='external_a1_fem'):
+    output = Path(output)
+    output.mkdir(parents=True)
+    rows = _structural_history()
+    write_history(output/'history.csv', rows)
+    manifest = dict(schema='ohq-slope.reference-history.v1', case_id=case_id, backend=backend, state=state,
+                    history_sha256='0'*64 if spoil_hash else __import__('validation.reference_history',
+                        fromlist=['sha256']).sha256(output/'history.csv'))
+    write_json(output/'manifest.json', manifest)
+    return output
+
+
+class RunTaskAndCliTests(unittest.TestCase):
+    def test_run_task_contract(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            result = run_task(dict(run=str(run)))
+            self.assertEqual(result['case_id'], A1_CASE)
+            self.assertEqual(result['schema'], 'ohq-slope.a1-fs-protocol.v1')
+            self.assertEqual(result['mode'], 'archived_history_source_protocol_not_candidate_simulation')
+
+    def test_rejects_case_id_mismatch(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            with self.assertRaisesRegex(ValueError, 'Case id mismatch'):
+                run_task(dict(run=str(run), case_id='not_a1'))
+
+    def test_rejects_incomplete_run(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run', state='running')
+            with self.assertRaises(ValueError):
+                run_task(dict(run=str(run)))
+
+    def test_rejects_hash_mismatch(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run', spoil_hash=True)
+            with self.assertRaises(ValueError):
+                run_task(dict(run=str(run)))
+
+    def test_cli_writes_report_csv_markdown_and_plot(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            report = json.loads((output/'report.json').read_text())
+            self.assertEqual(report['schema'], 'ohq-slope.a1-fs-protocol.v1')
+            self.assertTrue((output/'fs_period_statistics.csv').is_file())
+            self.assertTrue((output/'report.md').is_file())
+            self.assertTrue((output/'fs_period_view.png').is_file())
+            effective = json.loads((output/'effective_config.json').read_text())
+            self.assertEqual(effective['run'], str(run))
+            self.assertEqual(effective['case_id'], A1_CASE)
+            self.assertIn('Methodological limits', (output/'report.md').read_text())
+
+    def test_cli_rejects_output_already_existing(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            output = Path(tmp)/'out'
+            output.mkdir()
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(output)])
+
+    def test_cli_rejects_output_equal_to_or_nested_under_the_config_file(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(config_path)])
+
+    def test_source_files_unchanged_after_a_run(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            before = (run/'manifest.json').read_bytes()
+            run_task(dict(run=str(run)))
+            self.assertEqual((run/'manifest.json').read_bytes(), before)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir() and ORACLE_PATH.is_file(),
+                      'Real archived A1 run or the original validate.py stats.json oracle is not available.')
+class RealArchivedHistoryReproductionTests(unittest.TestCase):
+    FIELD_TO_ORACLE_KEY = dict(n='n', rmse='rmse', bias='bias', mae='mae', max_abs='max_abs',
+                               max_rel_pct='max_rel', r2='r2', passed='passed')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN/'history.csv')
+        cls.oracle = json.loads(ORACLE_PATH.read_text())
+        cls.report = source_fs_protocol(cls.rows)
+
+    def test_matches_every_scalar_oracle_field_for_every_period(self):
+        for period in PERIOD_ORDER:
+            mine = self.report['by_period'][period]
+            theirs = self.oracle['fs'][period]
+            for mk, ok in self.FIELD_TO_ORACLE_KEY.items():
+                if isinstance(mine[mk], bool):
+                    self.assertEqual(mine[mk], theirs[ok], f'{period}/{mk}')
+                else:
+                    self.assertAlmostEqual(mine[mk], theirs[ok], places=6, msg=f'{period}/{mk}')
+
+    def test_matches_fs_at_failure_oracle(self):
+        mine = self.report['fs_at_failure']
+        theirs = self.oracle['fs_at_failure']
+        for key in ('t', 'paper', 'fit', 'blind_model', 'fs0', 'min_paper', 'min_fit'):
+            self.assertAlmostEqual(mine[key], theirs[key], places=6, msg=key)
+
+    def test_matches_fs_depth_fit_oracle(self):
+        mine = self.report['fs_depth_fit']
+        theirs = self.oracle['fs_depth_fit']
+        self.assertIsNone(mine['hs_P1'])
+        self.assertIsNone(theirs['hs_P1'])
+        for key in ('hs_P4', 'rmse_with_fitted_depths', 'geometry_hs_P1', 'geometry_hs_P4'):
+            self.assertAlmostEqual(mine[key], theirs[key], places=6, msg=key)
+
+    def test_run_task_on_the_real_archive(self):
+        result = run_task(dict(run=str(REAL_RUN)))
+        self.assertEqual(result['case_id'], A1_CASE)
+        self.assertAlmostEqual(result['protocol']['fs0'], self.oracle['fs_at_failure']['fs0'], places=6)
+
+    def test_cli_against_the_real_archive_writes_report(self):
+        with TemporaryDirectory() as tmp:
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(REAL_RUN)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            self.assertTrue((output/'report.json').is_file())
+            self.assertTrue((output/'fs_period_view.png').is_file())
+
+    def test_source_file_unchanged_after_real_run(self):
+        before = (REAL_RUN/'manifest.json').read_bytes()
+        run_task(dict(run=str(REAL_RUN)))
+        self.assertEqual((REAL_RUN/'manifest.json').read_bytes(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

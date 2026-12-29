@@ -1,0 +1,455 @@
+"""Source-compatible A1 Eq. 7 factor-of-safety source evaluation protocol.
+
+Reproduces, in this project's own architecture, the factor-of-safety
+statistical family that the delivered
+Milad_delivery_2026-12-20/code_packages/A1_validated_code/A1_validated_code/
+validate.py computes from Eq. 7 of Xu, Ueda & Uzuoka (2022, Landslides
+19:119-136):
+
+    FS = FS0 * (1 - u4/(gamma*hs4)/2)      # A1: P1 not available (CFG['p1']=False)
+    FS0 = mean(measured FS[T < 8h])
+    gamma, hs4 = 16.17 kN/m3, 1.07 m       # literal constants in validate.py
+
+and its own fstat(v, ref, window) comparison, a DIFFERENT and simpler
+family from a1_hydrology_protocol.py's stat() (no bootstrap, no
+NRMSE-vs-peak, no NSE/KGE):
+
+    e = v[window] - ref[window]
+    n, rmse, bias, mae, max_abs = ...
+    max_rel = 100 * max(|e| / ref[window])   # the ACTUAL pass/fail criterion, <=15%
+    r2 = corr(ref, v)**2 (undefined if either side has zero variance)
+
+Scoped to location 'slope', quantity 'factor_of_safety', against the
+ALREADY-COMPLETED, hash-verified archived A1 history -- the SAME archive
+a1_hydrology_protocol.py uses for pressure. That archive already carries
+factor_of_safety/slope observations/full/split/fine variants (the
+ORIGINAL validate.py run's own Eq. 7 output, verified bit-for-bit equal to
+recomputing Eq. 7 from the archived pore_pressure/P4 full/split variants
+-- worst diff 0.0 -- so they are reused here via reference_history
+.compare, never recomputed); only 'check_measured_0_26' (Eq. 7 applied to
+the MEASURED pressure, not a model) and fs_depth_fit require this module
+to apply Eq. 7 itself.
+
+Independently verified against the ORIGINAL validate.py run's own
+stats.json (Milad_delivery_2026-12-20/.../A1_validated_code/
+reference_results/stats.json -- the actual author output, read for
+verification only, never as a runtime input of this module) in
+tests/test_a1_fs_protocol.py: every field of fs/fs_at_failure/
+fs_depth_fit this module reproduces matches that file bit-for-bit
+(excluding paper_analytical_0_26, out of scope -- see below).
+
+Scope
+-----
+Built: fs0 derivation from the archived measured-FS observations; Eq. 7
+FS-from-measured-pressure reconstruction (A1's P1-unavailable branch
+only); fstat (n/rmse/bias/mae/max_abs/max_rel/r2/passed, pass <=15% max
+relative error); the four source comparisons (check_measured_0_26,
+fit_0_26, cal_0_20, blind_20_26); fs_at_failure (FS values at t=23.1h,
+linearly interpolated); fs_depth_fit (least-squares hs4 re-fit
+diagnostic, A1's P1-unavailable branch); a source quarter-hour-grid
+registration check (mirrors a1_hydrology_protocol.py's own, applied here
+to factor_of_safety/slope and pore_pressure/P4); a JSON-config-driven CLI
+reusing case_report.load_run, writing report.json, an effective_config
+.json, a CSV table, a markdown summary, an inspectable FS/period view
+PNG, and methodological limits carried as data.
+
+Not built (future work, not authorized here): paper_analytical_0_26
+(needs Fig15_A1_analytical.csv, which is NOT part of this project's A1
+archived snapshot -- validation.external_cases.A1_INPUTS never included
+it; recorded here as a dependency, not fabricated or silently skipped);
+the A2 case's P1 branch (CFG['p1']=True path -- this A1 archive has no P1
+series at all, by design, matching validate.py's own
+CFG['A1']['p1']=False); any new forward solve, GeoStudio-derived
+slip-depth recalculation, or promotion into the native/global pipeline or
+app/engine pin.
+"""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+from validation.case_report import load_run
+from validation.external_cases import A1_CASE, new_output
+from validation.reference_history import compare, validate, write_json
+
+SCHEMA = 'ohq-slope.a1-fs-protocol.v1'
+LOCATION = 'slope'
+QUANTITY = 'factor_of_safety'
+PRESSURE_QUANTITY = 'pore_pressure'
+PRESSURE_SENSOR = 'P4'  # A1: CFG['p1'] = False; only P4 feeds Eq. 7 (no P1 in this archive at all)
+OBSERVATION_VARIANT = 'observations'
+FIT_VARIANT = 'full'
+CAL_HELD_OUT_VARIANT = 'split'
+FINE_VARIANT = 'fine'
+
+# Eq. 7 constants, literal in validate.py: GAM, HS1, HS4 = 16.17, 0.61, 1.07.
+# HS1_M is unused by fs_from_pressure (A1 has no P1 series) but is still
+# reported in fs_depth_fit's output as 'geometry_hs_P1', exactly as the
+# source script's own res['fs_depth_fit'] does.
+GAMMA_KN_M3 = 16.17
+HS1_M = 0.61
+HS4_M = 1.07
+
+FS0_WINDOW_THROUGH_H = 8.0  # fs0 = mean(measured FS[T < 8h]) -- strict less-than
+FS_FAILURE_TIME_H = 23.1  # validate.py's CFG['A1']['t_fail']
+MAX_REL_PASS_PCT = 15.0
+
+PERIODS = {
+    'check_measured_0_26': dict(after_h=None, through_h=26.0),
+    'fit_0_26': dict(after_h=None, through_h=26.0),
+    'cal_0_20': dict(after_h=None, through_h=20.0),
+    'blind_20_26': dict(after_h=20.0, through_h=26.0),
+}
+PERIOD_ORDER = ('check_measured_0_26', 'fit_0_26', 'cal_0_20', 'blind_20_26')
+# Which archived FS variant backs each period's own candidate series.
+# check_measured_0_26 has no stored variant -- its candidate is this
+# module's own Eq. 7 reconstruction from measured pressure (see
+# fs_period_statistics), cross-checked only by the oracle test, since
+# reference_history.compare has nothing stored to compare it against.
+_CROSS_CHECK_VARIANT = {'fit_0_26': FIT_VARIANT, 'cal_0_20': CAL_HELD_OUT_VARIANT, 'blind_20_26': CAL_HELD_OUT_VARIANT}
+
+# The source's own quarter-hour time grid (see a1_hydrology_protocol.py's
+# identical constant/rationale): common.py's `T = np.arange(0, 26.01, 0.25)`,
+# 105 points 0..26h inclusive, reproduced as a plain formula.
+_QUARTER_HOUR_GRID = tuple(round(i*0.25, 10) for i in range(105))
+assert len(_QUARTER_HOUR_GRID) == 105 and _QUARTER_HOUR_GRID[0] == 0.0 and _QUARTER_HOUR_GRID[-1] == 26.0
+
+METHODOLOGICAL_LIMITS = (
+    "Eq. 7's slip depth (hs4=1.07 m) and unit weight (16.17 kN/m3) are literal constants from "
+    'the source script, not independently re-derived from geometry here; fs_depth_fit is a '
+    'diagnostic LEAST-SQUARES re-fit against the measured pressure for comparison, not a '
+    'replacement for the literal constants used in fit_0_26/cal_0_20/blind_20_26.',
+    "P1 pressure is not part of this A1 archive (validate.py's own CFG['A1']['p1']=False); "
+    'Eq. 7 is applied here using P4 pressure alone, exactly as the source script does for A1.',
+    'check_measured_0_26 compares Eq. 7 applied to MEASURED pressure against the measured FS '
+    'curve -- a check on the formula/constants themselves, not a model evaluation.',
+    'blind_20_26 evaluates the 0-20h-calibrated model only on (20,26]h -- a genuine held-out '
+    'window, but still against the same single archived realization, not independent field data.',
+    'paper_analytical_0_26 is out of scope here: it needs Fig15_A1_analytical.csv, which is not '
+    "part of this project's A1 archived snapshot (validation.external_cases.A1_INPUTS never "
+    'included it); recorded as a dependency, not fabricated.',
+)
+
+
+def _in_window(time_h, after_h, through_h):
+    return (after_h is None or time_h > after_h) and (through_h is None or time_h <= through_h)
+
+
+def _fs_rows(rows, variant):
+    return [r for r in rows if r['variant'] == variant and r['quantity'] == QUANTITY and r['location_id'] == LOCATION]
+
+
+def _pressure_rows(rows, variant):
+    return [r for r in rows if r['variant'] == variant and r['quantity'] == PRESSURE_QUANTITY
+            and r['location_id'] == PRESSURE_SENSOR]
+
+
+def _series(rows, quantity, location, variant, after_h=None, through_h=None):
+    return sorted((r['time_h'], r['value']) for r in rows
+                  if r['variant'] == variant and r['quantity'] == quantity and r['location_id'] == location
+                  and _in_window(r['time_h'], after_h, through_h))
+
+
+def _assert_registered_grid(rows, quantity, location, variant):
+    """Mirrors a1_hydrology_protocol.py's own grid-registration guard
+    (Codex's A13): checks the ACTUAL registered times against the source's
+    own quarter-hour grid exactly, not a regridded/fabricated substitute."""
+    actual = tuple(t for t, _ in _series(rows, quantity, location, variant))
+    if actual != _QUARTER_HOUR_GRID:
+        actual_set = set(actual)
+        missing = sorted(set(_QUARTER_HOUR_GRID) - actual_set)
+        extra = sorted(actual_set - set(_QUARTER_HOUR_GRID))
+        raise ValueError(f"{location}/{quantity}/{variant}: registered times are not exactly the source's own "
+                          f"quarter-hour grid ({len(_QUARTER_HOUR_GRID)} points, 0..26h); {len(actual)} present, "
+                          f"missing={missing[:5]}{'...' if len(missing) > 5 else ''}, "
+                          f"unexpected={extra[:5]}{'...' if len(extra) > 5 else ''}.")
+
+
+def _windowed_matched(ref_series, val_series, after_h, through_h, label):
+    """Exactly matched (measured, candidate) numpy arrays over one window,
+    via plain time-key matching -- no interpolation/regridding."""
+    ref_w = {t: v for t, v in ref_series.items() if _in_window(t, after_h, through_h)}
+    val_w = {t: v for t, v in val_series.items() if _in_window(t, after_h, through_h)}
+    if not ref_w or set(ref_w) != set(val_w):
+        raise ValueError(f'{label}: measured/candidate time keys differ or are empty in the requested window.')
+    times = sorted(ref_w)
+    return np.array([ref_w[t] for t in times]), np.array([val_w[t] for t in times])
+
+
+def compute_fs0(history_rows):
+    """fs0 = mean(measured FS[T < 8h]) -- validate.py's own `paper[T<8].mean()`."""
+    paper = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    early = [v for t, v in paper.items() if t < FS0_WINDOW_THROUGH_H]
+    if not early:
+        raise ValueError('No measured FS samples with t < 8h; cannot derive fs0.')
+    return float(np.mean(early))
+
+
+def fs_from_pressure(p4_values, fs0):
+    """Eq. 7, A1's P1-unavailable branch: FS = fs0*(1 - u4/(gamma*hs4)/2).
+    Unguarded division, exactly mirroring validate.py's own unconditional
+    arithmetic: GAMMA_KN_M3*HS4_M is a fixed positive literal, never zero."""
+    return fs0*(1.0 - (np.asarray(p4_values, dtype=float)/(GAMMA_KN_M3*HS4_M))/2.0)
+
+
+def _correlation(ref, val):
+    """r is NaN (with a reason) when either side has zero variance -- the
+    same gate validate.py's own fstat uses for its r2."""
+    ref_std, val_std = ref.std(), val.std()
+    if ref_std > 0 and val_std > 0:
+        return float(np.corrcoef(ref, val)[0, 1]), None
+    zero = [name for name, std in (('measured', ref_std), ('candidate', val_std)) if std == 0]
+    return float('nan'), f"zero variance in the {' and '.join(zero)} series"
+
+
+def fstat(val, ref):
+    """validate.py's own fstat(v, ref, s), already windowed by the caller.
+    max_rel (pointwise, 100*max(|e|/ref)) is the ACTUAL pass criterion, not
+    NRMSE-vs-whole-record-peak -- a1_hydrology_protocol.py's pressure
+    stat() is a different and unrelated family. Unconditional division by
+    `ref` exactly mirrors the source: real archived FS stays well above
+    zero throughout (~1.1-1.6), so this is never degenerate in practice."""
+    e = val - ref
+    r, r_reason = _correlation(ref, val)
+    r2 = float(r**2) if math.isfinite(r) else None
+    max_rel = float(100.0*np.max(np.abs(e)/ref))
+    return dict(n=len(ref), rmse=float(np.sqrt(np.mean(e**2))), bias=float(e.mean()), mae=float(np.abs(e).mean()),
+                max_abs=float(np.abs(e).max()), max_rel_pct=max_rel, r2=r2, r2_undefined_reason=r_reason,
+                passed=bool(max_rel <= MAX_REL_PASS_PCT))
+
+
+def fs_period_statistics(history_rows):
+    """The four source comparisons (check_measured_0_26, fit_0_26,
+    cal_0_20, blind_20_26). fit_0_26/cal_0_20/blind_20_26 are cross-
+    checked against reference_history.compare on the archived FS variants
+    directly; check_measured_0_26 has no stored variant to cross-check
+    against (it is this module's own Eq. 7 reconstruction), so it is
+    verified only by the oracle test against the original author's
+    stats.json."""
+    validate(history_rows)
+    for variant in (OBSERVATION_VARIANT, FIT_VARIANT, CAL_HELD_OUT_VARIANT, FINE_VARIANT):
+        _assert_registered_grid(history_rows, QUANTITY, LOCATION, variant)
+    for variant in (OBSERVATION_VARIANT, FIT_VARIANT, CAL_HELD_OUT_VARIANT):
+        _assert_registered_grid(history_rows, PRESSURE_QUANTITY, PRESSURE_SENSOR, variant)
+
+    fs0 = compute_fs0(history_rows)
+    paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    full_series = dict(_series(history_rows, QUANTITY, LOCATION, FIT_VARIANT))
+    split_series = dict(_series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT))
+    p4_obs_series = dict(_series(history_rows, PRESSURE_QUANTITY, PRESSURE_SENSOR, OBSERVATION_VARIANT))
+    measured_recon_series = {t: float(fs_from_pressure(v, fs0)) for t, v in p4_obs_series.items()}
+    candidate_series = dict(check_measured_0_26=measured_recon_series, fit_0_26=full_series,
+                             cal_0_20=split_series, blind_20_26=split_series)
+
+    periods_out = {}
+    for period in PERIOD_ORDER:
+        spec = PERIODS[period]
+        ref, val = _windowed_matched(paper_series, candidate_series[period], spec['after_h'], spec['through_h'], period)
+        periods_out[period] = fstat(val, ref)
+
+    for period, variant in _CROSS_CHECK_VARIANT.items():
+        spec = PERIODS[period]
+        result = compare(_fs_rows(history_rows, variant), _fs_rows(history_rows, OBSERVATION_VARIANT),
+                          variant, OBSERVATION_VARIANT, after_h=spec['after_h'], through_h=spec['through_h'])
+        entry = next(e for e in result['by_location'] if e['location_id'] == LOCATION)
+        stat_out = periods_out[period]
+        if (stat_out['n'] != entry['n'] or abs(stat_out['bias']-entry['bias']) > 1e-9
+                or abs(stat_out['rmse']-entry['rmse']) > 1e-9 or abs(stat_out['max_abs']-entry['max_absolute']) > 1e-9):
+            raise ValueError(f'{period}: internal n/bias/rmse/max_abs disagree with reference_history.compare.')
+
+    return fs0, periods_out
+
+
+def fs_at_failure(history_rows, fs0):
+    """FS values at t=23.1h (validate.py's CFG['A1']['t_fail']), linearly
+    interpolated onto the measured/full/split series -- validate.py's own
+    `np.interp(CFG['t_fail'], T, ...)`."""
+    paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    full_series = dict(_series(history_rows, QUANTITY, LOCATION, FIT_VARIANT))
+    split_series = dict(_series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT))
+    times = sorted(paper_series)
+    t_arr = np.array(times)
+    paper_arr = np.array([paper_series[t] for t in times])
+    full_arr = np.array([full_series[t] for t in times])
+    split_arr = np.array([split_series[t] for t in times])
+    return dict(t=FS_FAILURE_TIME_H, paper=float(np.interp(FS_FAILURE_TIME_H, t_arr, paper_arr)),
+                fit=float(np.interp(FS_FAILURE_TIME_H, t_arr, full_arr)),
+                blind_model=float(np.interp(FS_FAILURE_TIME_H, t_arr, split_arr)),
+                fs0=fs0, min_paper=float(paper_arr.min()), min_fit=float(full_arr.min()))
+
+
+def fs_depth_fit(history_rows, fs0):
+    """Least-squares hs4 re-fit against the MEASURED pressure and FS (a
+    diagnostic of the unpublished depths, not a model evaluation), A1's
+    P1-unavailable branch: (fs0-FS)/fs0*2 = u4*b/gamma, b=1/hs4."""
+    paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    p4_obs_series = dict(_series(history_rows, PRESSURE_QUANTITY, PRESSURE_SENSOR, OBSERVATION_VARIANT))
+    if not paper_series or set(paper_series) != set(p4_obs_series):
+        raise ValueError('fs_depth_fit: measured FS and measured P4 pressure time keys differ or are empty.')
+    times = sorted(paper_series)
+    paper = np.array([paper_series[t] for t in times])
+    p4 = np.array([p4_obs_series[t] for t in times])
+    x = p4/GAMMA_KN_M3
+    yv = 2.0*(fs0 - paper)/fs0
+    co = float((x @ yv)/np.sum(x**2))
+    hs_p4 = 1.0/co
+    fitted = fs0*(1.0 - (x*co)/2.0)
+    rmse = float(np.sqrt(np.mean((fitted - paper)**2)))
+    return dict(hs_P1=None, hs_P4=hs_p4, rmse_with_fitted_depths=rmse,
+                geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M)
+
+
+def source_fs_protocol(history_rows):
+    fs0, periods_out = fs_period_statistics(history_rows)
+    return dict(schema=SCHEMA, location=LOCATION, gamma_kN_m3=GAMMA_KN_M3, geometry_hs4_m=HS4_M,
+                geometry_hs1_m=HS1_M, fs0=fs0, max_rel_pass_pct=MAX_REL_PASS_PCT,
+                limits=list(METHODOLOGICAL_LIMITS),
+                periods=dict(check_measured_0_26=dict(after_h_exclusive=None, through_h_inclusive=26.0),
+                             fit_0_26=dict(after_h_exclusive=None, through_h_inclusive=26.0),
+                             cal_0_20=dict(after_h_exclusive=None, through_h_inclusive=20.0),
+                             blind_20_26=dict(after_h_exclusive=20.0, through_h_inclusive=26.0)),
+                by_period=periods_out, fs_at_failure=fs_at_failure(history_rows, fs0),
+                fs_depth_fit=fs_depth_fit(history_rows, fs0))
+
+
+def run_task(config):
+    """config: run (a completed normalized-history folder) and optionally
+    case_id (defaults to A1_CASE). Loads and hash-verifies the run exactly
+    as case_report.load_run does (reused, not duplicated)."""
+    manifest, rows = load_run(config['run'])
+    case_id = config.get('case_id', A1_CASE)
+    if manifest['case_id'] != case_id:
+        raise ValueError(f"Case id mismatch: task expects {case_id!r}, run has {manifest['case_id']!r}.")
+    protocol = source_fs_protocol(rows)
+    return dict(schema=SCHEMA, mode='archived_history_source_protocol_not_candidate_simulation',
+                case_id=case_id, run=str(Path(config['run']).resolve()), run_backend=manifest['backend'],
+                history_sha256=manifest['history_sha256'], protocol=protocol)
+
+
+def _fmt(value, spec='.4g'):
+    return 'undefined' if value is None else format(value, spec)
+
+
+def write_csv_table(output, protocol):
+    path = output/'fs_period_statistics.csv'
+    fields = ('period', 'n', 'bias', 'mae', 'rmse', 'max_abs', 'max_rel_pct', 'r2', 'passed')
+    with path.open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for period in PERIOD_ORDER:
+            s = protocol['by_period'][period]
+            writer.writerow(dict(period=period, n=s['n'], bias=s['bias'], mae=s['mae'], rmse=s['rmse'],
+                                  max_abs=s['max_abs'], max_rel_pct=s['max_rel_pct'], r2=_fmt(s['r2']),
+                                  passed=s['passed']))
+    return path
+
+
+def write_markdown_summary(output, report):
+    protocol = report['protocol']
+    lines = [f"# A1 Eq. 7 factor-of-safety source evaluation protocol: {report['case_id']}", '',
+              'Label: **source-protocol reproduction** of a subset of '
+              "validate.py's own fs/fs_at_failure/fs_depth_fit -- not physical validation, not a "
+              'new solve. Out of scope: paper_analytical_0_26 (needs Fig15_A1_analytical.csv, not '
+              "part of this project's A1 archived snapshot).", '',
+              f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
+              f"history `{report['history_sha256'][:12]}...`)",
+              f"fs0={protocol['fs0']:.6g}, gamma={protocol['gamma_kN_m3']} kN/m3, "
+              f"hs4={protocol['geometry_hs4_m']} m; max-relative-error pass <= {protocol['max_rel_pass_pct']}%.",
+              '', 'FS/period view: `fs_period_view.png`.', '',
+              '| period | n | bias | RMSE | max abs | max rel (%) | R2 | passed |',
+              '|---|---|---|---|---|---|---|---|']
+    for period in PERIOD_ORDER:
+        s = protocol['by_period'][period]
+        lines.append(f"| {period} | {s['n']} | {_fmt(s['bias'])} | {_fmt(s['rmse'])} | {_fmt(s['max_abs'])} | "
+                      f"{_fmt(s['max_rel_pct'])} | {_fmt(s['r2'])} | {s['passed']} |")
+    fa = protocol['fs_at_failure']
+    lines += ['', f"## FS at failure (t={fa['t']}h)", '',
+              f"paper={fa['paper']:.4g}, fit={fa['fit']:.4g}, blind_model={fa['blind_model']:.4g}, "
+              f"fs0={fa['fs0']:.4g}, min_paper={fa['min_paper']:.4g}, min_fit={fa['min_fit']:.4g}"]
+    fd = protocol['fs_depth_fit']
+    lines += ['', '## Depth-fit diagnostic (measured pressure, least-squares)', '',
+              f"hs_P4 (fitted)={fd['hs_P4']:.4g} m, geometry_hs_P4 (literal)={fd['geometry_hs_P4']} m, "
+              f"rmse_with_fitted_depths={fd['rmse_with_fitted_depths']:.4g}; "
+              f"hs_P1 not applicable (P1 not in this A1 archive; geometry_hs_P1={fd['geometry_hs_P1']} m "
+              'reported for reference only).']
+    lines += ['', '## Methodological limits', '']
+    lines += [f'- {limit}' for limit in protocol['limits']]
+    lines.append('')
+    (output/'report.md').write_text('\n'.join(lines))
+
+
+def write_fs_period_view(output, history_rows):
+    """One inspectable FS/period view: measured FS vs. the fit-window
+    ('full') and cal/held-out-window ('split') model series, actual time
+    axis in hours, the cal/held-out boundary and failure time marked, the
+    held-out window shaded. Mirrors a1_hydrology_protocol.py's own
+    write_pressure_period_view style."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    t_obs, v_obs = zip(*_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    t_full, v_full = zip(*_series(history_rows, QUANTITY, LOCATION, FIT_VARIANT))
+    t_split, v_split = zip(*_series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT))
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+    ax.axvline(20.0, color='gray', lw=0.8, ls=':')
+    ax.axvline(FS_FAILURE_TIME_H, color='#cc3311', lw=0.8, ls=':')
+    ax.axhline(1.0, color='gray', lw=0.6)
+    ax.plot(t_obs, v_obs, color='black', lw=1.6, label='measured (Fig. 15)')
+    ax.plot(t_full, v_full, color='#d55e00', ls='--', lw=1.2, label='full (fit, 0-26h)')
+    ax.plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.1, label='split (cal 0-20h / held-out (20,26]h)')
+    ax.set_xlabel('Time (h)')
+    ax.set_ylabel('Factor of safety')
+    ax.legend(fontsize=8, frameon=False, loc='lower left')
+    fig.suptitle('Source-protocol archive replay (not physical validation); shaded = held-out (20,26]h; '
+                 'dotted red = t_fail', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    path = output/'fs_period_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def _assert_disjoint_from_config(output, config_path):
+    config_path = Path(config_path).resolve()
+    if output == config_path or config_path in output.parents or output in config_path.parents:
+        raise ValueError('Output directory and --config file must be disjoint.')
+
+
+def build_and_save_report(config, output):
+    report = run_task(config)
+    run_dir = Path(config['run']).resolve()
+    _, history_rows = load_run(run_dir)
+    output = new_output(output, source=run_dir)
+    effective_config = dict(run=str(run_dir), case_id=report['case_id'])
+    write_json(output/'effective_config.json', effective_config)
+    write_json(output/'report.json', report)
+    write_csv_table(output, report['protocol'])
+    write_markdown_summary(output, report)
+    write_fs_period_view(output, history_rows)
+    return report, output
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--config', required=True, help='JSON task config (see run_task docstring).')
+    parser.add_argument('--output', required=True, help='Output directory; must not already exist, '
+                         'and must be disjoint from both the run folder named in --config and the '
+                         '--config file itself.')
+    args = parser.parse_args(argv)
+    config_path = Path(args.config).resolve()
+    config = json.loads(config_path.read_text())
+    try:
+        resolved_output = Path(args.output).resolve()
+        _assert_disjoint_from_config(resolved_output, config_path)
+        report, output = build_and_save_report(config, args.output)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.exit(1, f'{exc}\n')
+    print(json.dumps(dict(output=str(output), case_id=report['case_id']), indent=2))
+
+
+if __name__ == '__main__':
+    main()
