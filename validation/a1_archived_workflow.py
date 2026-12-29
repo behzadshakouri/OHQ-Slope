@@ -8,21 +8,32 @@ reference histories. Never calls backend.workflow's live execution
 branches, never starts a new solve/optimizer/native run, and never
 invents a new statistic -- it only calls each accepted module's own
 run_task/writers and reports their own fields back unchanged. A stage
-succeeding in software (its Python call returning without raising) is
+succeeding in software (its Python call returning without raising, AND
+-- for calibration_objective, the only composed stage with its own
+internal status field -- not itself reporting a backend failure) is
 tracked separately from that stage's own scientific pass/fail criteria
 (hydrology's source_pass_fit/source_pass_held_out, FS's by-period
 passed); a software success never turns a retained source-criterion
 failure into a pass, and a stage failure is recorded, never hidden or
-reported as completion. Per Codex's 310 review: execution completeness
-is itself tracked explicitly (all_stages_completed/criteria_evaluated_
-count) so that EVERY stage failing cannot read as "all known source
-criteria pass" merely because nothing was actually evaluated; the
-config rejects any unsupported key (seismic included) before any stage
-runs or output is created; each named calibration stage's model_variant/
-through_h_inclusive binding is enforced, not merely trusted; and each
-stage's own exported subfolder artifacts are verified identical to the
-already-computed consolidated report (same resolved config), never an
-independent, possibly-differently-configured rerun.
+reported as completion.
+
+Per Codex's 310/312 review: execution completeness is tracked explicitly
+(all_stages_completed/criteria_evaluated_count/coverage_gaps) so that
+all_known_source_criteria_pass is True ONLY when every stage completed
+AND every expected sensor/period slot (hydro.SENSORS x {fit,held_out},
+fsprot.PERIOD_ORDER) was actually evaluated with a bool/None value --
+never merely because *something* was evaluated. A known failure is
+always surfaced as False regardless of coverage elsewhere (never hidden
+behind an unrelated gap); otherwise incomplete coverage reads as None
+(incomplete/unknown), never as a fabricated pass. The config rejects any
+unsupported key (seismic included) before any stage runs or output is
+created; each named calibration stage's model_variant/through_h_inclusive
+binding is enforced, not merely trusted; each stage's own exported
+subfolder artifacts are verified identical to the already-computed
+consolidated report (same resolved config, with the default bootstrap
+seed itself made explicit, never left implicit); and the top-level
+manifest is written only after every export -- subfolder artifacts AND
+the root markdown summary -- has actually succeeded.
 """
 import argparse
 import json
@@ -41,6 +52,13 @@ _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split
 _TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
+# The fixed, named set of source criteria this workflow knows how to check -- read from
+# each accepted module's own constant, never duplicated by hand, so a future change to
+# either module's own sensor/period set is reflected here automatically.
+EXPECTED_HYDROLOGY_SENSORS = tuple(hydro.SENSORS)
+EXPECTED_HYDROLOGY_TAGS = ('source_pass_fit', 'source_pass_held_out')
+EXPECTED_FS_PERIODS = tuple(fsprot.PERIOD_ORDER)
+EXPECTED_CRITERIA_COUNT = len(EXPECTED_HYDROLOGY_SENSORS) * len(EXPECTED_HYDROLOGY_TAGS) + len(EXPECTED_FS_PERIODS)
 
 
 def _reject_unsupported_keys(mapping, allowed, label):
@@ -76,15 +94,26 @@ def _validate_config(config):
 
 
 def _run_stage(name, fn, config):
-    """A stage failure (the same domain-validation errors each module's own
-    CLI already catches) is recorded as stage_failed, never raised past
-    this point and never silently treated as success. Anything else (a
-    genuine bug) is not caught here and must crash the workflow loudly."""
+    """A stage failure is recorded as stage_failed, never raised past this
+    point and never silently treated as success -- whether it raises one
+    of the same domain-validation errors each module's own CLI already
+    catches, OR (calibration_objective only) returns normally but with
+    its own internal status != 'ok' (a backend/solver failure the module
+    itself already detects and scores via a fallback loss, without
+    raising). Either way the stage's own report/diagnostic is kept (not
+    discarded) for whichever fields are still meaningful. Anything else
+    (a genuine bug) is not caught here and must crash the workflow
+    loudly."""
     try:
-        return dict(stage=name, status='ok', report=fn(config), error=None)
+        report = fn(config)
     except (OSError, ValueError, KeyError) as exc:
         return dict(stage=name, status='stage_failed', report=None,
                      error=f'{type(exc).__name__}: {exc}')
+    if isinstance(report, dict) and 'status' in report and report['status'] != 'ok':
+        return dict(stage=name, status='stage_failed', report=report,
+                     error=f"Backend-reported failure (status={report['status']!r}): "
+                           f"{report.get('detail', 'no detail')}")
+    return dict(stage=name, status='ok', report=report, error=None)
 
 
 def run_workflow(config):
@@ -94,17 +123,19 @@ def run_workflow(config):
     {model_variant, through_h_inclusive, candidate_u, and optionally
     parameter_provenance/candidate_parameters} bound to that name's fixed
     spec -- see _CALIBRATION_STAGE_BINDING), and optionally bootstrap_seed
-    (passed through to the hydrology stage). No other key is accepted
-    (see _validate_config): a seismic or any other unsupported request is
-    rejected here, before any stage runs.
+    (passed through to the hydrology stage; defaults to hydro.BOOTSTRAP_
+    SEED, recorded explicitly in stage_configs either way). No other key
+    is accepted (see _validate_config): a seismic or any other
+    unsupported request is rejected here, before any stage runs.
 
     Independently hash-verifies `run` up front (load_run, the same check
     every stage module repeats internally) so a provenance mismatch
     between that and what a stage reports is caught as an internal
     consistency bug, not silently accepted. Returns `stage_configs`: the
-    exact, resolved config each stage ran with, reused unchanged by
-    build_and_save_report so a stage's own exported artifacts can never
-    silently use a different seed/config than this consolidated report."""
+    exact, resolved (defaults made explicit) config each stage ran with,
+    reused unchanged by build_and_save_report so a stage's own exported
+    artifacts can never silently use a different seed/config than this
+    consolidated report."""
     _validate_config(config)
     case_id = config.get('case_id', A1_CASE)
     run_dir = str(Path(config['run']).resolve())
@@ -116,10 +147,8 @@ def run_workflow(config):
     stage_configs = {f'calibration_objective_{name}': dict(config['calibration_stages'][name],
                                                              case_id=case_id, run=run_dir)
                       for name in CALIBRATION_STAGE_NAMES}
-    hydro_config = dict(case_id=case_id, run=run_dir)
-    if config.get('bootstrap_seed') is not None:
-        hydro_config['bootstrap_seed'] = config['bootstrap_seed']
-    stage_configs['hydrology_protocol'] = hydro_config
+    stage_configs['hydrology_protocol'] = dict(
+        case_id=case_id, run=run_dir, bootstrap_seed=config.get('bootstrap_seed', hydro.BOOTSTRAP_SEED))
     stage_configs['fs_protocol'] = dict(case_id=case_id, run=run_dir)
 
     stage_functions = {**{f'calibration_objective_{name}': calib.run_task for name in CALIBRATION_STAGE_NAMES},
@@ -144,20 +173,26 @@ def _scientific_summary(stages):
     """Pulls each stage's OWN pass/fail/loss fields through unchanged --
     never a new threshold or recomputed statistic. calibration_objective
     reports a fixed-parameter RMSE/loss audit with no pass/fail criterion
-    of its own, so none is invented here. hydrology_protocol and
+    of its own, so none is invented here (a backend-failed calibration
+    stage keeps whatever loss/detail it still reported, per Codex's 312
+    review, rather than discarding it). hydrology_protocol and
     fs_protocol each already declare explicit booleans; those are
     collected as-is, including every failure and every undefined (None)
     criterion.
 
-    Per Codex's 310 review: all_known_source_criteria_pass is True ONLY
-    when every stage actually completed AND at least one criterion was
-    actually evaluated -- never when every stage failed (previously an
-    empty failing/undefined pair read as a vacuous pass) and never when a
-    criterion-bearing stage returned nothing to check. Otherwise it is
-    None (incomplete/unknown), distinct from a genuine evaluated False."""
+    Per Codex's 312 review: all_known_source_criteria_pass is True ONLY
+    when every stage completed AND every expected sensor/period slot
+    (EXPECTED_HYDROLOGY_SENSORS x EXPECTED_HYDROLOGY_TAGS, EXPECTED_FS_
+    PERIODS) was actually present with a bool/None value -- a nonzero
+    criteria_evaluated_count is not by itself sufficient; a missing,
+    extra, or malformed slot is a coverage_gaps entry. A known failure
+    (an explicit False among what WAS evaluated) always makes the result
+    False, regardless of a coverage gap elsewhere -- a retained failure
+    is never hidden behind an unrelated incompleteness. Otherwise,
+    incomplete coverage reads as None (incomplete/unknown), never True."""
     by_stage = {s['stage']: s for s in stages}
     summary = dict(calibration_objective={}, hydrology_protocol={}, fs_protocol={})
-    failing, undefined = [], []
+    failing, undefined, gaps = [], [], []
     criteria_evaluated = 0
 
     def _track(tag, value):
@@ -167,6 +202,8 @@ def _scientific_summary(stages):
             failing.append(tag)
         elif value is None:
             undefined.append(tag)
+        elif value is not True:
+            gaps.append(f'{tag}: value {value!r} is not bool/None')
 
     for name in CALIBRATION_STAGE_NAMES:
         stage = by_stage[f'calibration_objective_{name}']
@@ -175,27 +212,71 @@ def _scientific_summary(stages):
             summary['calibration_objective'][name] = dict(
                 status=report['status'], pooled_rmse_kPa=report['pooled_rmse_kPa'], loss=report['loss'])
         else:
-            summary['calibration_objective'][name] = dict(status='stage_failed')
+            entry = dict(status='stage_failed')
+            if stage['report'] is not None:
+                entry['loss'] = stage['report'].get('loss')
+                entry['detail'] = stage['report'].get('detail')
+            summary['calibration_objective'][name] = entry
 
     hydrology = by_stage['hydrology_protocol']
-    if hydrology['status'] == 'ok':
-        for sensor, entry in hydrology['report']['protocol']['by_sensor'].items():
-            fit, held_out = entry['source_pass_fit'], entry['source_pass_held_out']
-            summary['hydrology_protocol'][sensor] = dict(source_pass_fit=fit, source_pass_held_out=held_out)
-            _track(f'hydrology_protocol.{sensor}.fit', fit)
-            _track(f'hydrology_protocol.{sensor}.held_out', held_out)
+    if hydrology['status'] != 'ok':
+        gaps.append('hydrology_protocol: stage did not complete')
+    else:
+        by_sensor = hydrology['report']['protocol']['by_sensor']
+        missing = set(EXPECTED_HYDROLOGY_SENSORS) - set(by_sensor)
+        extra = set(by_sensor) - set(EXPECTED_HYDROLOGY_SENSORS)
+        if missing:
+            gaps.append(f'hydrology_protocol: missing sensor(s) {sorted(missing)}')
+        if extra:
+            gaps.append(f'hydrology_protocol: unexpected sensor(s) {sorted(extra)}')
+        for sensor in EXPECTED_HYDROLOGY_SENSORS:
+            entry = by_sensor.get(sensor)
+            if entry is None:
+                continue
+            values = {}
+            for tag in EXPECTED_HYDROLOGY_TAGS:
+                if tag not in entry:
+                    gaps.append(f'hydrology_protocol.{sensor}.{tag}: missing')
+                else:
+                    values[tag] = entry[tag]
+            if len(values) == len(EXPECTED_HYDROLOGY_TAGS):
+                summary['hydrology_protocol'][sensor] = dict(source_pass_fit=values['source_pass_fit'],
+                                                               source_pass_held_out=values['source_pass_held_out'])
+                _track(f'hydrology_protocol.{sensor}.fit', values['source_pass_fit'])
+                _track(f'hydrology_protocol.{sensor}.held_out', values['source_pass_held_out'])
 
     fs = by_stage['fs_protocol']
-    if fs['status'] == 'ok':
-        for period, entry in fs['report']['protocol']['by_period'].items():
-            passed = entry['passed']
-            summary['fs_protocol'][period] = dict(passed=passed)
-            _track(f'fs_protocol.{period}.passed', passed)
+    if fs['status'] != 'ok':
+        gaps.append('fs_protocol: stage did not complete')
+    else:
+        by_period = fs['report']['protocol']['by_period']
+        missing = set(EXPECTED_FS_PERIODS) - set(by_period)
+        extra = set(by_period) - set(EXPECTED_FS_PERIODS)
+        if missing:
+            gaps.append(f'fs_protocol: missing period(s) {sorted(missing)}')
+        if extra:
+            gaps.append(f'fs_protocol: unexpected period(s) {sorted(extra)}')
+        for period in EXPECTED_FS_PERIODS:
+            entry = by_period.get(period)
+            if entry is None:
+                continue
+            if 'passed' not in entry:
+                gaps.append(f'fs_protocol.{period}.passed: missing')
+                continue
+            summary['fs_protocol'][period] = dict(passed=entry['passed'])
+            _track(f'fs_protocol.{period}.passed', entry['passed'])
 
     all_stages_completed = all(s['status'] == 'ok' for s in stages)
-    all_pass = (not failing and not undefined) if (all_stages_completed and criteria_evaluated > 0) else None
+    full_expected_coverage = not gaps and criteria_evaluated == EXPECTED_CRITERIA_COUNT
+    if failing:
+        all_pass = False  # a known failure is never hidden behind an unrelated coverage gap
+    elif all_stages_completed and full_expected_coverage:
+        all_pass = True
+    else:
+        all_pass = None  # incomplete/unknown -- never a fabricated pass
 
     return dict(all_stages_completed=all_stages_completed, criteria_evaluated_count=criteria_evaluated,
+                expected_criteria_count=EXPECTED_CRITERIA_COUNT, coverage_gaps=gaps,
                 known_failing_source_criteria=sorted(failing), undefined_source_criteria=sorted(undefined),
                 all_known_source_criteria_pass=all_pass, **summary)
 
@@ -210,17 +291,20 @@ def _assert_disjoint_from_config(output, config_path, run_dir):
 def build_and_save_report(config, output):
     """Writes each already-ok stage's OWN full artifact set (CSV/markdown/
     plot) into a disjoint stage subfolder FIRST -- reusing each accepted
-    module's own writer, never a new exporter -- then writes the
-    consolidated manifest (effective_config.json/workflow_report.json/
-    workflow_summary.md) LAST, only once every export has actually
-    succeeded. This ordering means a failed export can never leave behind
-    a top-level manifest claiming a status it did not actually finish
-    producing. hydrology_protocol/fs_protocol's own subfolder writers
-    necessarily recompute (they have no "write an already-computed
-    report" entrypoint of their own) -- using the IDENTICAL resolved
-    stage_configs this function's own run_workflow call already used, and
-    the result is verified byte-for-byte identical to the already-
-    computed consolidated report before being trusted."""
+    module's own writer, never a new exporter, gated on that stage's own
+    software_stage_status (never on "is the report object None", since a
+    backend-reported calibration failure still carries a report) -- then
+    writes the root exports (effective_config.json, workflow_summary.md)
+    and the consolidated workflow_report.json manifest LAST of all,
+    strictly after every subfolder export AND the root summary have
+    actually succeeded. This ordering means a failure anywhere in export
+    can never leave behind a workflow_report.json claiming a status that
+    was not actually finished producing. hydrology_protocol/fs_protocol's
+    own subfolder writers necessarily recompute (they have no "write an
+    already-computed report" entrypoint of their own) -- using the
+    IDENTICAL resolved stage_configs this function's own run_workflow
+    call already used, and the result is verified byte-for-byte identical
+    to the already-computed consolidated report before being trusted."""
     report = run_workflow(config)
     run_dir = Path(config['run']).resolve()
     output = new_output(output, source=run_dir)
@@ -229,30 +313,28 @@ def build_and_save_report(config, output):
 
     for name in CALIBRATION_STAGE_NAMES:
         stage = f'calibration_objective_{name}'
-        stage_report = report['stage_reports'][stage]
-        if stage_report is None:
+        if report['software_stage_status'][stage]['status'] != 'ok':
             artifact_locations[stage], export_status[stage] = None, 'not_exported_stage_failed'
             continue
         sub = output/stage
         sub.mkdir()
-        write_json(sub/'report.json', stage_report)
+        write_json(sub/'report.json', report['stage_reports'][stage])
         artifact_locations[stage], export_status[stage] = f'{stage}/report.json', 'exported'
 
     for stage, module in (('hydrology_protocol', hydro), ('fs_protocol', fsprot)):
-        stage_report = report['stage_reports'][stage]
-        if stage_report is None:
+        if report['software_stage_status'][stage]['status'] != 'ok':
             artifact_locations[stage], export_status[stage] = None, 'not_exported_stage_failed'
             continue
         rerun_report, _ = module.build_and_save_report(stage_configs[stage], output/stage)
-        if rerun_report != stage_report:
+        if rerun_report != report['stage_reports'][stage]:
             raise ValueError(f'Internal consistency failure: the {stage} subfolder export does not match the '
                               f'already-computed consolidated report for the identical resolved config.')
         artifact_locations[stage], export_status[stage] = f'{stage}/', 'exported'
 
     final_report = dict(report, artifact_locations=artifact_locations, export_status=export_status)
     write_json(output/'effective_config.json', dict(input_config=config, resolved_stage_configs=stage_configs))
-    write_json(output/'workflow_report.json', final_report)
     write_markdown_summary(output, final_report)
+    write_json(output/'workflow_report.json', final_report)  # LAST: the completion manifest
     return final_report, output
 
 
@@ -266,7 +348,8 @@ def write_markdown_summary(output, report):
               '', f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)", '',
               f"**Execution complete: {summary['all_stages_completed']}** "
-              f"({summary['criteria_evaluated_count']} source criteria evaluated).", '',
+              f"({summary['criteria_evaluated_count']}/{summary['expected_criteria_count']} "
+              f"expected source criteria evaluated).", '',
               '## Software stage status / export / artifact location', '',
               '| stage | status | error | export | artifact |', '|---|---|---|---|---|']
     for stage, status in report['software_stage_status'].items():
@@ -275,6 +358,8 @@ def write_markdown_summary(output, report):
     lines += ['', '## Scientific source criteria (retained as-is; a software pass never implies these; '
               'None means incomplete/not evaluated, never assumed passing)', '',
               f"All known source criteria pass: **{summary['all_known_source_criteria_pass']}**", '']
+    if summary['coverage_gaps']:
+        lines.append(f"Coverage gaps: {'; '.join(summary['coverage_gaps'])}")
     if summary['known_failing_source_criteria']:
         lines.append(f"Known failing: {', '.join(summary['known_failing_source_criteria'])}")
     if summary['undefined_source_criteria']:

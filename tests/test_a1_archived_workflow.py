@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, _run_stage, _scientific_summary,
+from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, EXPECTED_CRITERIA_COUNT,
+    EXPECTED_FS_PERIODS, EXPECTED_HYDROLOGY_SENSORS, _run_stage, _scientific_summary,
     _validate_config, build_and_save_report, main, run_workflow)
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
@@ -51,6 +52,22 @@ def _failed(stage, error='ValueError: boom'):
     return dict(stage=stage, status='stage_failed', report=None, error=error)
 
 
+def _full_hydrology_stage(overrides=None):
+    """Every expected sensor/tag present and True, unless overridden --
+    sparse fixtures (missing sensors) are deliberately NOT "complete"."""
+    by_sensor = {s: dict(source_pass_fit=True, source_pass_held_out=True) for s in EXPECTED_HYDROLOGY_SENSORS}
+    for sensor, entry in (overrides or {}).items():
+        by_sensor[sensor].update(entry)
+    return _ok('hydrology_protocol', dict(protocol=dict(by_sensor=by_sensor)))
+
+
+def _full_fs_stage(overrides=None):
+    by_period = {p: dict(passed=True) for p in EXPECTED_FS_PERIODS}
+    for period, entry in (overrides or {}).items():
+        by_period[period].update(entry)
+    return _ok('fs_protocol', dict(protocol=dict(by_period=by_period)))
+
+
 class RunStageTests(unittest.TestCase):
     def test_ok_call_is_recorded_as_ok(self):
         out = _run_stage('x', lambda cfg: {'value': cfg['n']}, {'n': 3})
@@ -80,30 +97,45 @@ class RunStageTests(unittest.TestCase):
 
 class ScientificSummaryTests(unittest.TestCase):
     def test_all_pass_gives_a_clean_overall_pass(self):
+        """Codex 312: a sparse fixture (one sensor, one period) must NOT
+        read as full coverage -- this now needs every expected slot."""
         stages = [
             _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
             _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
-            _ok('hydrology_protocol', dict(protocol=dict(by_sensor={
-                'P2': dict(source_pass_fit=True, source_pass_held_out=True)}))),
-            _ok('fs_protocol', dict(protocol=dict(by_period={'fit_0_26': dict(passed=True)}))),
+            _full_hydrology_stage(), _full_fs_stage(),
         ]
         summary = _scientific_summary(stages)
         self.assertEqual(summary['known_failing_source_criteria'], [])
         self.assertEqual(summary['undefined_source_criteria'], [])
-        self.assertTrue(summary['all_known_source_criteria_pass'])
+        self.assertEqual(summary['coverage_gaps'], [])
+        self.assertEqual(summary['criteria_evaluated_count'], EXPECTED_CRITERIA_COUNT)
+        self.assertIs(summary['all_known_source_criteria_pass'], True)
 
     def test_a_retained_failure_is_never_hidden_as_an_overall_pass(self):
         stages = [
             _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
             _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
-            _ok('hydrology_protocol', dict(protocol=dict(by_sensor={
-                'P2': dict(source_pass_fit=True, source_pass_held_out=False)}))),
-            _ok('fs_protocol', dict(protocol=dict(by_period={'blind_20_26': dict(passed=False)}))),
+            _full_hydrology_stage({'P2': dict(source_pass_held_out=False)}),
+            _full_fs_stage({'blind_20_26': dict(passed=False)}),
         ]
         summary = _scientific_summary(stages)
         self.assertIn('hydrology_protocol.P2.held_out', summary['known_failing_source_criteria'])
         self.assertIn('fs_protocol.blind_20_26.passed', summary['known_failing_source_criteria'])
-        self.assertFalse(summary['all_known_source_criteria_pass'])
+        self.assertIs(summary['all_known_source_criteria_pass'], False)
+
+    def test_a_failure_stays_false_even_with_an_unrelated_coverage_gap(self):
+        """A known failure must win over "incomplete" -- it is surfaced as
+        False, never softened to None just because something ELSE is
+        also missing."""
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _full_hydrology_stage({'P2': dict(source_pass_held_out=False)}),
+            _ok('fs_protocol', dict(protocol=dict(by_period={}))),  # fs stage ok but nothing evaluated
+        ]
+        summary = _scientific_summary(stages)
+        self.assertIn('fs_protocol: missing period(s)', ' '.join(summary['coverage_gaps']))
+        self.assertIs(summary['all_known_source_criteria_pass'], False)
 
     def test_an_undefined_criterion_is_reported_separately_from_a_failure(self):
         stages = [
@@ -115,7 +147,54 @@ class ScientificSummaryTests(unittest.TestCase):
         summary = _scientific_summary(stages)
         self.assertEqual(summary['known_failing_source_criteria'], [])
         self.assertEqual(summary['undefined_source_criteria'], ['fs_protocol.cal_0_20.passed'])
-        self.assertFalse(summary['all_known_source_criteria_pass'])
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+
+    def test_sparse_coverage_with_nothing_failing_is_incomplete_not_a_pass(self):
+        """Codex 312's exact probe: hydrology empty, FS only one (passing)
+        period -- criteria_evaluated_count=1>0 must NOT read as a pass."""
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.0, loss=0.0)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.0, loss=0.0)),
+            _ok('hydrology_protocol', dict(protocol=dict(by_sensor={}))),
+            _ok('fs_protocol', dict(protocol=dict(by_period={'fit_0_26': dict(passed=True)}))),
+        ]
+        summary = _scientific_summary(stages)
+        self.assertTrue(summary['all_stages_completed'])
+        self.assertEqual(summary['criteria_evaluated_count'], 1)
+        self.assertEqual(summary['known_failing_source_criteria'], [])
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+        self.assertTrue(summary['coverage_gaps'])
+
+    def test_a_missing_tag_on_an_otherwise_present_sensor_is_a_coverage_gap(self):
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _ok('hydrology_protocol', dict(protocol=dict(by_sensor={
+                **{s: dict(source_pass_fit=True, source_pass_held_out=True)
+                   for s in EXPECTED_HYDROLOGY_SENSORS if s != 'P2'},
+                'P2': dict(source_pass_fit=True)}))),  # held_out missing entirely
+            _full_fs_stage(),
+        ]
+        summary = _scientific_summary(stages)
+        self.assertIn('hydrology_protocol.P2.source_pass_held_out: missing', summary['coverage_gaps'])
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+
+    def test_a_returned_backend_failure_is_recorded_as_stage_failed_keeping_its_diagnostic(self):
+        """Codex 312: a stage that returns NORMALLY (no exception) but with
+        its own report['status']!='ok' must still read as stage_failed,
+        not ok -- via _run_stage, exercised end to end here."""
+        def backend_failed(cfg):
+            return dict(status='failed', pooled_rmse_kPa=None, loss=20.0, detail='SolverFailure: did not converge')
+        stage = _run_stage('calibration_objective_full_26h', backend_failed, {})
+        self.assertEqual(stage['status'], 'stage_failed')
+        self.assertIn('SolverFailure', stage['error'])
+        stages = [stage, _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+                  _full_hydrology_stage(), _full_fs_stage()]
+        summary = _scientific_summary(stages)
+        self.assertEqual(summary['calibration_objective']['full_26h'],
+                          dict(status='stage_failed', loss=20.0, detail='SolverFailure: did not converge'))
+        self.assertFalse(summary['all_stages_completed'])
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
 
     def test_a_failed_calibration_stage_is_recorded_not_given_a_number(self):
         stages = [
@@ -350,6 +429,70 @@ class SeedAndExportConsistencyTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     build_and_save_report(config, output)
             self.assertFalse((output/'workflow_report.json').exists())
+
+    def test_no_manifest_is_left_behind_when_the_root_summary_exporter_raises(self):
+        """Codex 312: workflow_report.json was previously written BEFORE
+        write_markdown_summary, so a failure in that exporter could still
+        leave a manifest claiming success. Must now be written last."""
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            output = Path(tmp)/'wf'
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))), \
+                 mock.patch('validation.a1_archived_workflow.write_markdown_summary',
+                             side_effect=OSError('disk full writing workflow_summary.md (simulated)')):
+                with self.assertRaises(OSError):
+                    build_and_save_report(config, output)
+            self.assertFalse((output/'workflow_report.json').exists())
+            # the per-stage subfolders written before the root summary are still on disk
+            self.assertTrue((output/'calibration_objective_full_26h'/'report.json').is_file())
+
+    def test_default_bootstrap_seed_is_recorded_explicitly_not_left_implicit(self):
+        """Codex 312: the resolved hydrology stage config must always
+        carry bootstrap_seed, even when the caller did not set one."""
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            report = run_workflow(dict(_workflow_config(run_dir)))  # no bootstrap_seed in the input config
+        import validation.a1_hydrology_protocol as hydro_module
+        self.assertEqual(report['stage_configs']['hydrology_protocol']['bootstrap_seed'], hydro_module.BOOTSTRAP_SEED)
+
+    def test_a_backend_failed_calibration_stage_is_not_exported(self):
+        """Codex 312: export must gate on software_stage_status, never on
+        "is the report object None" -- a backend-reported failure still
+        carries a report but must not be exported as if it succeeded."""
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            def backend_failed(cfg):
+                return dict(status='failed', pooled_rmse_kPa=None, loss=20.0, detail='SolverFailure')
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=backend_failed), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))):
+                report, output = build_and_save_report(config, Path(tmp)/'wf')
+            self.assertEqual(report['software_stage_status']['calibration_objective_full_26h']['status'],
+                              'stage_failed')
+            self.assertEqual(report['export_status']['calibration_objective_full_26h'],
+                              'not_exported_stage_failed')
+            self.assertFalse((output/'calibration_objective_full_26h').exists())
 
 
 class CliExitStatusTests(unittest.TestCase):

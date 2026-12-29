@@ -19,6 +19,8 @@ def with_stability_engine(request,rows):
 
 def validate_request(request):
     if not isinstance(request,dict):raise ValueError('Scenario must be an object.')
+    if 'seismic_load' in request:
+        raise ValueError('seismic_load is reserved for a future extension and is not implemented; remove it from the request.')
     if request.get('analysis') == 'seepage_2d':
         if set(request) != {'analysis', 'section'}:
             raise ValueError('A 2D seepage request must contain analysis and section.')
