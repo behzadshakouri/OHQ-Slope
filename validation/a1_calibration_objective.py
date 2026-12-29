@@ -68,7 +68,17 @@ import struct
 from pathlib import Path
 
 from validation.external_cases import A1_CASE, new_output
-from validation.reference_history import compare, read_history, sha256, write_json
+from validation.reference_history import compare, read_history, sha256, validate, write_json
+
+# The only parameter_provenance sub-fields run_task's declared-provenance
+# check knows how to verify (see _check_declared_provenance). `path` is
+# deliberately NOT one of these: it is a machine-specific absolute
+# filesystem path (not portable across machines/Dropbox syncs), and the
+# run's own manifest-verified source_sha256 already pins the snapshot's
+# identity -- any other declared key is rejected rather than silently
+# ignored (Progress/301's own A11: "declared parameter `path` must be
+# validated/guarded or explicitly unsupported").
+_SUPPORTED_PROVENANCE_KEYS = frozenset({'source_file', 'sha256', 'variant'})
 
 SCHEMA = 'ohq-slope.a1-calibration-objective.v1'
 SENSORS = ('P2', 'P3', 'P4', 'P5')
@@ -190,34 +200,38 @@ def parameters_match(a, b, max_ulps=MAX_PARAMETER_ULPS):
 
 def _finite_pressure_rows(rows, variant):
     """Rows for one model variant, pressure-only, restricted to SENSORS,
-    with ORIGINAL (unclipped) values -- each validated finite first. Does
-    not mutate `rows`. Shared by the clipped source objective below and the
-    raw signed diagnostic, so both validate identically before either
-    transforms or compares anything."""
-    out = []
-    for r in rows:
-        if r['variant'] != variant or r['quantity'] != 'pore_pressure' or r['location_id'] not in SENSORS:
-            continue
-        if not math.isfinite(r['value']):
-            raise ValueError(f"Non-finite archived pressure value for {r['location_id']} at "
-                              f"t={r['time_h']}h (variant {variant!r}).")
-        out.append(dict(r))
-    return out
+    with ORIGINAL (unclipped) values. Does not mutate `rows`. Shared by the
+    clipped source objective below and the raw signed diagnostic, so both
+    validate identically before either transforms or compares anything.
+    Runs reference_history's own full-history validate() on ALL of `rows`
+    first (shape/unit/finite/duplicate-time), not just the subset this
+    function goes on to filter to -- both because a caller that bypassed
+    read_history() (which already validates on load) must not have a
+    malformed row elsewhere in the same history silently skipped just
+    because it fell outside this function's own filter, and because it
+    must run BEFORE any clip: max(-inf, 0.0) is exactly 0.0 in Python, an
+    ordinary-looking finite result, so clipping an unvalidated value first
+    would silently launder a non-finite archived value into one instead
+    of rejecting it."""
+    validate(rows)
+    return [dict(r) for r in rows
+            if r['variant'] == variant and r['quantity'] == 'pore_pressure' and r['location_id'] in SENSORS]
 
 
 def _clipped_pressure_rows(rows, variant):
-    """_finite_pressure_rows, then clipped to >=0 (the source's
-    max(interpolated pressure, 0) observation operator). Validates
-    finiteness on the UNCLIPPED value first: max(-inf, 0.0) is exactly
-    0.0 in Python -- an ordinary-looking finite result -- so clipping
-    before validating would silently launder a non-finite archived value
-    into one instead of rejecting it (max(nan, 0.0) is the converse case,
-    nan, which a later finiteness check would still catch; -inf would
-    not be)."""
+    """_finite_pressure_rows (whose validate() call already guarantees
+    every value, including this one, is finite before any clip runs),
+    then clipped to >=0 (the source's max(interpolated pressure, 0)
+    observation operator)."""
     return [dict(r, value=max(r['value'], 0.0)) for r in _finite_pressure_rows(rows, variant)]
 
 
 def _observation_rows(rows):
+    """Mirrors _finite_pressure_rows's own full-history validate() first,
+    for the same reason: a direct caller must not have a malformed row
+    elsewhere in `rows` silently skipped just because it is not an
+    'observations' row."""
+    validate(rows)
     return [dict(r) for r in rows if r['variant'] == 'observations'
             and r['quantity'] == 'pore_pressure' and r['location_id'] in SENSORS]
 
@@ -419,6 +433,10 @@ def _check_declared_provenance(config, backend):
     unexamined."""
     provenance = config.get('parameter_provenance')
     if provenance is not None:
+        unsupported = sorted(set(provenance) - _SUPPORTED_PROVENANCE_KEYS)
+        if unsupported:
+            raise ValueError(f'parameter_provenance declares unsupported field(s) {unsupported}; '
+                              f'only {sorted(_SUPPORTED_PROVENANCE_KEYS)} can be verified.')
         actual = dict(source_file='params_A1.json', sha256=backend.snapshot_hash, variant=backend.snapshot_key)
         for key, actual_value in actual.items():
             if key in provenance and provenance[key] != actual_value:

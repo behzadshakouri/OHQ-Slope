@@ -164,10 +164,34 @@ class ArchivedPressureObjectiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing sensor.*'P5'"):
             archived_pressure_objective(rows, 'model_raw', through_h=2.0)
 
+    def test_rejects_negative_infinity_model_value_rather_than_silently_clipping_to_zero(self):
+        # The genuinely dangerous case, not just nan: max(-inf, 0.0) == 0.0
+        # in Python -- an ordinary-looking finite result -- so clipping
+        # before validating would launder a -inf value into a normal one.
+        rows = _synthetic_history()
+        rows[0] = row(0.0, 'pore_pressure', 'P2', 'model_raw', float('-inf'))
+        with self.assertRaisesRegex(ValueError, 'must be finite'):
+            archived_pressure_objective(rows, 'model_raw', through_h=2.0)
+
+    def test_rejects_malformed_row_elsewhere_in_history_even_though_it_would_be_filtered_out(self):
+        # A1's A11 ("use existing history validation before public API
+        # filtering"): a row that this module's own filter would exclude
+        # (wrong quantity here) must still be caught by the full-history
+        # validate() -- not silently skipped just because it falls outside
+        # archived_pressure_objective's own (variant, pore_pressure,
+        # SENSORS) filter.
+        rows = _synthetic_history()
+        rows.append(row(0.0, 'factor_of_safety', 'slope', 'model_raw', float('nan')))
+        with self.assertRaisesRegex(ValueError, 'must be finite'):
+            archived_pressure_objective(rows, 'model_raw', through_h=2.0)
+
     def test_rejects_nonfinite_raw_value_before_clipping(self):
+        # Caught by reference_history's own full-history validate(), run
+        # before any clip -- not a value-specific message, but it must
+        # still raise before a nan/-inf value could be clipped away.
         rows = _synthetic_history()
         rows[0] = row(0.0, 'pore_pressure', 'P2', 'model_raw', float('nan'))
-        with self.assertRaisesRegex(ValueError, 'Non-finite archived pressure value'):
+        with self.assertRaisesRegex(ValueError, 'must be finite'):
             archived_pressure_objective(rows, 'model_raw', through_h=2.0)
 
     def test_signed_bias_reported_separately_from_unsigned_rmse(self):
@@ -207,7 +231,7 @@ class SignedPressureDiagnosticTests(unittest.TestCase):
     def test_rejects_nonfinite_raw_value(self):
         rows = _synthetic_history()
         rows[0] = row(0.0, 'pore_pressure', 'P2', 'model_raw', float('nan'))
-        with self.assertRaisesRegex(ValueError, 'Non-finite archived pressure value'):
+        with self.assertRaisesRegex(ValueError, 'must be finite'):
             signed_pressure_diagnostic(rows, 'model_raw', through_h=2.0)
 
     def test_rejects_when_a_tracked_sensor_is_missing_from_both_sides(self):
@@ -436,6 +460,17 @@ class DeclaredProvenanceTests(unittest.TestCase):
             bogus = dict(decode_parameters(FULL_BOUND_U), Ks=99.0)
             config = self._config(run, candidate_parameters=bogus)
             with self.assertRaisesRegex(ValueError, 'does not match what candidate_u actually decodes to'):
+                run_task(config)
+
+    def test_rejects_declared_provenance_path_as_unsupported(self):
+        # 301/A11: a declared `path` (a machine-specific absolute
+        # filesystem path) must be validated/guarded or explicitly
+        # unsupported -- this module takes the latter, rather than
+        # silently ignoring a key it does not know how to verify.
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            config = self._config(run, parameter_provenance=dict(path='/some/other/machine/params_A1.json'))
+            with self.assertRaisesRegex(ValueError, 'unsupported field'):
                 run_task(config)
 
     def test_rejects_declared_candidate_parameters_with_truncated_layers(self):
