@@ -58,6 +58,39 @@ class FsFormulaTests(unittest.TestCase):
         self.assertIsNone(out['r2_undefined_reason'])
         self.assertGreater(out['r2'], 0.9)
 
+    def test_negative_reference_fs_is_explicitly_undefined_not_a_fabricated_pass(self):
+        # Codex's 306 review: fstat(ones(3), -ones(3)) previously returned
+        # max_rel_pct=-200 and passed=True -- a silently flipped-sign
+        # denominator fabricating a pass for a nonsensical reference.
+        out = fstat(np.ones(3), -np.ones(3))
+        self.assertIsNone(out['max_rel_pct'])
+        self.assertIsNone(out['passed'])
+        self.assertIsNotNone(out['max_rel_undefined_reason'])
+        # Other fields (not pass/fail) remain real, finite numbers -- only
+        # the percentage-error criterion itself is undefined.
+        self.assertTrue(math.isfinite(out['rmse']))
+        self.assertTrue(math.isfinite(out['bias']))
+
+    def test_zero_reference_fs_is_also_explicitly_undefined(self):
+        out = fstat(np.array([1.0, 1.1, 0.9]), np.array([1.0, 1.0, 0.0]))
+        self.assertIsNone(out['max_rel_pct'])
+        self.assertIsNone(out['passed'])
+        self.assertIsNotNone(out['max_rel_undefined_reason'])
+
+    def test_a_single_nonpositive_sample_in_an_otherwise_valid_window_still_triggers_it(self):
+        # Not just an all-nonpositive window: ANY nonpositive reference
+        # sample anywhere in the window must trip the guard, since the
+        # unguarded source formula divides pointwise.
+        out = fstat(np.array([1.5, 1.5, 1.5, 1.5]), np.array([1.5, 1.5, -0.001, 1.5]))
+        self.assertIsNone(out['max_rel_pct'])
+        self.assertIsNone(out['passed'])
+
+    def test_compute_fs0_rejects_a_nonpositive_or_nonfinite_mean(self):
+        rows = [row(t, 'factor_of_safety', 'slope', 'observations', v)
+                for t, v in zip((0.0, 2.0, 4.0), (-1.0, -1.0, -1.0))]
+        with self.assertRaisesRegex(ValueError, 'fs0 must be finite and positive'):
+            compute_fs0(rows)
+
 
 # A real-shaped 105-point quarter-hour grid, FS and P4 pressure both
 # strictly positive throughout (matching the real archive's own range),
@@ -175,6 +208,31 @@ class FsAtFailureAndDepthFitTests(unittest.TestCase):
         self.assertAlmostEqual(out['rmse_with_fitted_depths'], 0.0, places=9)
         self.assertEqual(out['geometry_hs_P1'], HS1_M)
         self.assertEqual(out['geometry_hs_P4'], HS4_M)
+        self.assertIsNone(out['depth_fit_undefined_reason'])
+
+    def test_fs_depth_fit_is_explicitly_undefined_for_all_zero_measured_pressure(self):
+        # Codex's 306 review: an all-zero P4 pressure record (zero
+        # regressor norm) previously produced hs_P4=NaN/rmse=NaN by silent
+        # division -- now explicit null + reason instead.
+        rows = []
+        for t in _TIMES:
+            rows.append(row(t, 'pore_pressure', 'P4', 'observations', 0.0))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'observations', 1.4))
+        out = fs_depth_fit(rows, 1.4)
+        self.assertIsNone(out['hs_P4'])
+        self.assertIsNone(out['rmse_with_fitted_depths'])
+        self.assertIsNotNone(out['depth_fit_undefined_reason'])
+        # geometry constants are still reported for reference even when the
+        # fit itself is undefined.
+        self.assertEqual(out['geometry_hs_P4'], HS4_M)
+
+    def test_fs_depth_fit_output_is_json_safe_even_when_undefined(self):
+        rows = []
+        for t in _TIMES:
+            rows.append(row(t, 'pore_pressure', 'P4', 'observations', 0.0))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'observations', 1.4))
+        out = fs_depth_fit(rows, 1.4)
+        json.dumps(out, allow_nan=False)  # must not raise: no NaN/Infinity anywhere
 
 
 class SourceFsProtocolTests(unittest.TestCase):
@@ -192,10 +250,11 @@ class SourceFsProtocolTests(unittest.TestCase):
         self.assertIn('fs_depth_fit', report)
 
 
-def _write_fake_run(output, *, case_id=A1_CASE, spoil_hash=False, state='completed', backend='external_a1_fem'):
+def _write_fake_run(output, *, case_id=A1_CASE, spoil_hash=False, state='completed', backend='external_a1_fem',
+                     rows=None):
     output = Path(output)
     output.mkdir(parents=True)
-    rows = _structural_history()
+    rows = _structural_history() if rows is None else rows
     write_history(output/'history.csv', rows)
     manifest = dict(schema='ohq-slope.reference-history.v1', case_id=case_id, backend=backend, state=state,
                     history_sha256='0'*64 if spoil_hash else __import__('validation.reference_history',
@@ -272,6 +331,44 @@ class RunTaskAndCliTests(unittest.TestCase):
             before = (run/'manifest.json').read_bytes()
             run_task(dict(run=str(run)))
             self.assertEqual((run/'manifest.json').read_bytes(), before)
+
+    def test_no_output_directory_is_created_when_the_config_is_rejected(self):
+        # Codex's 306 review: build_and_save_report must reject (via
+        # run_task) BEFORE new_output creates anything on disk.
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run', spoil_hash=True)
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            output = Path(tmp)/'out'
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(output)])
+            self.assertFalse(output.exists())
+
+    def test_cli_end_to_end_on_a_zero_pressure_archive_writes_a_json_safe_undefined_report(self):
+        # A full CLI run on a degenerate (all-zero P4 pressure) but
+        # otherwise registered-grid-valid archive must still succeed and
+        # produce a finite, JSON-safe report -- never crash on a NaN/
+        # Infinity, and never silently fabricate a pass.
+        rows = []
+        for t, v in zip(_TIMES, _PAPER_FS):
+            rows.append(row(t, 'factor_of_safety', 'slope', 'observations', v))
+            rows.append(row(t, 'pore_pressure', 'P4', 'observations', 0.0))
+            rows.append(row(t, 'pore_pressure', 'P4', 'full', 0.0))
+            rows.append(row(t, 'pore_pressure', 'P4', 'split', 0.0))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'full', v))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'split', v))
+            rows.append(row(t, 'factor_of_safety', 'slope', 'fine', v))
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run', rows=rows)
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            report_text = (output/'report.json').read_text()
+            report = json.loads(report_text)
+            json.dumps(report, allow_nan=False)  # re-serializes cleanly: no NaN/Infinity reached the file
+            self.assertIsNone(report['protocol']['fs_depth_fit']['hs_P4'])
+            self.assertIsNotNone(report['protocol']['fs_depth_fit']['depth_fit_undefined_reason'])
 
 
 @unittest.skipUnless(REAL_RUN.is_dir() and ORACLE_PATH.is_file(),

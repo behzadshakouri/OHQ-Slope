@@ -185,7 +185,11 @@ def compute_fs0(history_rows):
     early = [v for t, v in paper.items() if t < FS0_WINDOW_THROUGH_H]
     if not early:
         raise ValueError('No measured FS samples with t < 8h; cannot derive fs0.')
-    return float(np.mean(early))
+    fs0 = float(np.mean(early))
+    if not math.isfinite(fs0) or fs0 <= 0:
+        raise ValueError(f'fs0 must be finite and positive for Eq. 7 normalization (used as both a '
+                          f'multiplicative prefactor and a depth-fit denominator); got {fs0!r}.')
+    return fs0
 
 
 def fs_from_pressure(p4_values, fs0):
@@ -209,16 +213,27 @@ def fstat(val, ref):
     """validate.py's own fstat(v, ref, s), already windowed by the caller.
     max_rel (pointwise, 100*max(|e|/ref)) is the ACTUAL pass criterion, not
     NRMSE-vs-whole-record-peak -- a1_hydrology_protocol.py's pressure
-    stat() is a different and unrelated family. Unconditional division by
-    `ref` exactly mirrors the source: real archived FS stays well above
-    zero throughout (~1.1-1.6), so this is never degenerate in practice."""
+    stat() is a different and unrelated family. Division by `ref` exactly
+    mirrors the source's own unconditional arithmetic for a VALID (strictly
+    positive) reference FS series -- real archived FS stays well above
+    zero throughout (~1.1-1.6), so this never degenerates in practice.
+    Codex's 306 review: dividing by a nonpositive reference silently flips
+    the error fraction's sign, so e.g. fstat(ones(3), -ones(3)) would
+    otherwise report max_rel=-200% and a fabricated passed=True. A
+    nonpositive value anywhere in the reference window makes max_rel/passed
+    explicitly undefined (null + reason) instead -- never abs(ref), an
+    epsilon, or any other silent denominator change."""
     e = val - ref
     r, r_reason = _correlation(ref, val)
     r2 = float(r**2) if math.isfinite(r) else None
-    max_rel = float(100.0*np.max(np.abs(e)/ref))
+    if np.any(ref <= 0):
+        max_rel, max_rel_reason, passed = None, 'reference FS has a nonpositive value in this window; the percentage-error criterion is undefined.', None
+    else:
+        max_rel = float(100.0*np.max(np.abs(e)/ref))
+        max_rel_reason, passed = None, bool(max_rel <= MAX_REL_PASS_PCT)
     return dict(n=len(ref), rmse=float(np.sqrt(np.mean(e**2))), bias=float(e.mean()), mae=float(np.abs(e).mean()),
-                max_abs=float(np.abs(e).max()), max_rel_pct=max_rel, r2=r2, r2_undefined_reason=r_reason,
-                passed=bool(max_rel <= MAX_REL_PASS_PCT))
+                max_abs=float(np.abs(e).max()), max_rel_pct=max_rel, max_rel_undefined_reason=max_rel_reason,
+                r2=r2, r2_undefined_reason=r_reason, passed=passed)
 
 
 def fs_period_statistics(history_rows):
@@ -281,10 +296,20 @@ def fs_at_failure(history_rows, fs0):
                 fs0=fs0, min_paper=float(paper_arr.min()), min_fit=float(full_arr.min()))
 
 
+def _undefined_depth_fit(reason):
+    return dict(hs_P1=None, hs_P4=None, rmse_with_fitted_depths=None,
+                geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M, depth_fit_undefined_reason=reason)
+
+
 def fs_depth_fit(history_rows, fs0):
     """Least-squares hs4 re-fit against the MEASURED pressure and FS (a
     diagnostic of the unpublished depths, not a model evaluation), A1's
-    P1-unavailable branch: (fs0-FS)/fs0*2 = u4*b/gamma, b=1/hs4."""
+    P1-unavailable branch: (fs0-FS)/fs0*2 = u4*b/gamma, b=1/hs4. Codex's
+    306 review: an all-zero measured-pressure record (zero regressor norm)
+    previously produced hs_P4=NaN/rmse=NaN by silent division; this is now
+    explicit null + reason instead, never NaN/Infinity in a successful
+    report -- never a changed material constant, denominator epsilon or
+    solver tolerance."""
     paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
     p4_obs_series = dict(_series(history_rows, PRESSURE_QUANTITY, PRESSURE_SENSOR, OBSERVATION_VARIANT))
     if not paper_series or set(paper_series) != set(p4_obs_series):
@@ -293,13 +318,21 @@ def fs_depth_fit(history_rows, fs0):
     paper = np.array([paper_series[t] for t in times])
     p4 = np.array([p4_obs_series[t] for t in times])
     x = p4/GAMMA_KN_M3
+    norm = float(np.sum(x**2))
+    if not math.isfinite(norm) or norm <= 0:
+        return _undefined_depth_fit('measured P4 pressure is identically zero (or non-finite) over the whole '
+                                     'record; the depth-fit regressor has zero norm.')
     yv = 2.0*(fs0 - paper)/fs0
-    co = float((x @ yv)/np.sum(x**2))
+    co = float((x @ yv)/norm)
+    if not math.isfinite(co) or co == 0:
+        return _undefined_depth_fit('fitted coefficient is zero or non-finite; hs4 = 1/coefficient is undefined.')
     hs_p4 = 1.0/co
     fitted = fs0*(1.0 - (x*co)/2.0)
     rmse = float(np.sqrt(np.mean((fitted - paper)**2)))
+    if not math.isfinite(hs_p4) or not math.isfinite(rmse):
+        return _undefined_depth_fit('fitted depth or RMSE is non-finite.')
     return dict(hs_P1=None, hs_P4=hs_p4, rmse_with_fitted_depths=rmse,
-                geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M)
+                geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M, depth_fit_undefined_reason=None)
 
 
 def source_fs_protocol(history_rows):
@@ -371,10 +404,12 @@ def write_markdown_summary(output, report):
               f"fs0={fa['fs0']:.4g}, min_paper={fa['min_paper']:.4g}, min_fit={fa['min_fit']:.4g}"]
     fd = protocol['fs_depth_fit']
     lines += ['', '## Depth-fit diagnostic (measured pressure, least-squares)', '',
-              f"hs_P4 (fitted)={fd['hs_P4']:.4g} m, geometry_hs_P4 (literal)={fd['geometry_hs_P4']} m, "
-              f"rmse_with_fitted_depths={fd['rmse_with_fitted_depths']:.4g}; "
+              f"hs_P4 (fitted)={_fmt(fd['hs_P4'])} m, geometry_hs_P4 (literal)={fd['geometry_hs_P4']} m, "
+              f"rmse_with_fitted_depths={_fmt(fd['rmse_with_fitted_depths'])}; "
               f"hs_P1 not applicable (P1 not in this A1 archive; geometry_hs_P1={fd['geometry_hs_P1']} m "
               'reported for reference only).']
+    if fd['depth_fit_undefined_reason'] is not None:
+        lines.append(f"Depth fit undefined: {fd['depth_fit_undefined_reason']}")
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
