@@ -28,7 +28,9 @@ ROLES = {
     'run_A1.py': 'replace: OHQ-Slope CLI numerical wrapper',
     'validate.py': 'adapt: normalized histories/scoring; preserve original diagnostic semantics',
     'common.py': 'replace: strict registered time-grid loader',
-    'calibrate_A1.py': 'defer: reproduce forward case before calibration integration',
+    'calibrate_A1.py': 'partial: decode/boundary-penalty/pressure-objective adapter built '
+        '(validation/a1_calibration_objective.py) against archived histories; its CMA-ES '
+        'optimizer, *.pkl checkpoint state and any new forward solve remain future work',
     'make_report.py': 'retain externally: paper report generation',
     'rep_lib.py': 'retain externally: paper report helper',
     'cal12.py': 'blocked wrapper: missing core solver modules and reference inputs',
