@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, PERIOD_ORDER, SENSORS,
-    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _raw_signed_diagnostic,
+    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time, _raw_signed_diagnostic,
     _stat, _verify_positive_part_relationship,
     main, run_task, sensor_period_statistics, source_hydrology_protocol)
 from validation.external_cases import A1_CASE
@@ -68,6 +68,28 @@ class StatFormulaTests(unittest.TestCase):
         self.assertAlmostEqual(got['intercept'], 5.0, places=10)
         # NOTE: rmse here is stat()'s own m-o error, NOT the regression
         # residual -- a perfect o/m linear relationship does not make it 0.
+
+    def test_onset_time_hand_verified_interpolated_crossing(self):
+        # Crosses lvl=0.5 strictly between indices 1 (0.3) and 2 (0.7):
+        # interp(0.5, [0.3,0.7], [1,2]) = 1 + (0.5-0.3)/(0.7-0.3) = 1.5.
+        times = np.array([0.0, 1.0, 2.0, 3.0])
+        values = np.array([0.0, 0.3, 0.7, 0.9])
+        self.assertAlmostEqual(_onset_time(times, values), 1.5)
+
+    def test_onset_time_is_zero_when_the_very_first_sample_already_exceeds(self):
+        times = np.array([0.0, 1.0, 2.0])
+        values = np.array([0.6, 0.7, 0.9])
+        self.assertEqual(_onset_time(times, values), 0.0)
+
+    def test_onset_time_is_none_when_the_series_never_exceeds_the_threshold(self):
+        times = np.array([0.0, 1.0, 2.0])
+        values = np.array([0.1, 0.2, 0.3])
+        self.assertIsNone(_onset_time(times, values))
+
+    def test_onset_time_respects_a_non_default_level(self):
+        times = np.array([0.0, 1.0, 2.0, 3.0])
+        values = np.array([0.0, 1.0, 2.0, 3.0])  # exact integers -> exact crossing
+        self.assertAlmostEqual(_onset_time(times, values, lvl=1.5), 1.5)
 
     def test_slope_and_intercept_undefined_when_observed_series_has_zero_variance(self):
         # SAME fixture as the r2/kge zero-variance test above: the source's
@@ -292,6 +314,21 @@ class SensorPeriodStatisticsTests(unittest.TestCase):
         for period in PERIOD_ORDER:
             s = p2['periods'][period]
             self.assertAlmostEqual(s['nrmse_pct'], 100 * s['rmse'] / whole_peak)
+
+    def test_onset_peak_u26_is_wired_in_with_the_right_shape(self):
+        # Structural-wiring check only -- _onset_time's own exact numeric
+        # behavior is covered directly above; the real archive's actual
+        # values are covered in RealArchivedHistoryReproductionTests below.
+        rows = _structural_history()
+        diag = sensor_period_statistics(rows)['P2']['onset_peak_u26']
+        self.assertEqual(set(diag), {'onset_meas_h', 'onset_model_h', 'onset_meas_undefined_reason',
+                                      'onset_model_undefined_reason', 'peak_meas_kPa', 'peak_model_kPa',
+                                      'u26_meas_kPa', 'u26_model_kPa'})
+        self.assertIsInstance(diag['peak_meas_kPa'], float)
+        self.assertIsInstance(diag['u26_meas_kPa'], float)
+        # (diag['u26_meas_kPa'] must be the LAST, t=26h, sample -- not a max/first.)
+        self.assertAlmostEqual(diag['u26_meas_kPa'], _OBS[-1])
+        self.assertAlmostEqual(diag['peak_meas_kPa'], max(_OBS))
 
     def test_all_four_sensors_present_and_identical_given_the_identical_fixture(self):
         rows = _structural_history()
@@ -560,6 +597,32 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
                 self.assertIsInstance(s['intercept'], float)
                 self.assertTrue(math.isfinite(s['slope']))
                 self.assertTrue(math.isfinite(s['intercept']))
+
+    def test_p2_model_never_reaches_onset_but_its_observations_genuinely_do(self):
+        # P2's MODEL series is constant zero (see the test above this
+        # class) so its own onset is correctly undefined -- but P2's real
+        # SENSOR reading is not constant and does cross 0.5 kPa late in
+        # the record (the model simply fails to reproduce P2 at all,
+        # already known from source_pass_fit/held_out both being False
+        # for P2 -- this is real evidence of that same known gap, not a
+        # new finding).
+        diag = self.by_sensor['P2']['onset_peak_u26']
+        self.assertIsNone(diag['onset_model_h'])
+        self.assertIn('model series never exceeds', diag['onset_model_undefined_reason'])
+        self.assertEqual(diag['peak_model_kPa'], 0.0)
+        self.assertIsNotNone(diag['onset_meas_h'])
+        self.assertGreater(diag['peak_meas_kPa'], 0.0)
+
+    def test_onset_peak_u26_defined_for_the_other_three_sensors_and_matches_whole_record_peak(self):
+        for sensor in ('P3', 'P4', 'P5'):
+            diag = self.by_sensor[sensor]['onset_peak_u26']
+            self.assertIsNone(diag['onset_meas_undefined_reason'])
+            self.assertIsNone(diag['onset_model_undefined_reason'])
+            self.assertTrue(0.0 <= diag['onset_meas_h'] <= 26.0)
+            self.assertTrue(0.0 <= diag['onset_model_h'] <= 26.0)
+            # peak_meas_kPa must be the SAME number whole_record_observed_
+            # peak_kPa already reports (one underlying whole_o array).
+            self.assertEqual(diag['peak_meas_kPa'], self.by_sensor[sensor]['whole_record_observed_peak_kPa'])
 
     def test_run_task_on_the_real_archive(self):
         report = run_task(dict(run=str(REAL_RUN)))

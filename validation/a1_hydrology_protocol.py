@@ -14,6 +14,10 @@ validate.py computes inside its stat(o, m, rng, peak):
     (slope, intercept) = stats.linregress(o, m) -- the ordinary-least-
         squares fit of m on o (undefined under the SAME zero-variance gate
         as r/r2)
+    onset(u, lvl=0.5) = first interpolated crossing of lvl (None if u never
+        exceeds lvl) -- computed once per sensor over the WHOLE 0-26h fit-
+        window series (not per-period), for both the observed and 'full'-
+        model series, alongside their peak and t=26h ('u26') values
     (ci_lo, ci_hi) = 95% RMSE CI, moving-block bootstrap: contiguous
         non-wrapping blocks of 8 samples, ceil(n/8) starts, concatenate then
         truncate to n, 1000 draws, a SINGLE shared np.random.default_rng(1)
@@ -37,8 +41,11 @@ UNIQUE ordinary-least-squares solution (see _linregress), so a closed-form
 numpy computation is mathematically identical to, not an approximation
 of, what stats.linregress itself would return -- cross-verified against
 numpy.polyfit and numpy.linalg.lstsq (two independent numpy code paths)
-plus hand-derived synthetic cases in
-tests/test_a1_hydrology_protocol.py.
+plus hand-derived synthetic cases. Worker315 (29 Dec 2026, self-directed)
+likewise closed the onset/peak/u26 gap: validate.py's own onset() is
+plain numpy (np.flatnonzero + np.interp, no scipy call in the source
+either), so it needed neither scipy nor an oracle -- see _onset_time, also
+hand-verified in tests/test_a1_hydrology_protocol.py.
 
 Scope
 -----
@@ -59,8 +66,9 @@ signed_pressure_diagnostic) explicitly kept separate from the clipped
 source metrics; explicit null+reason for every statistic that can be
 undefined (zero variance/mean/peak, or fewer than 8 samples for the block
 bootstrap -- never a bare NaN or a fabricated zero/pass); the closed-form,
-scipy-free regression slope/intercept (_linregress, Worker314) under that
-same explicit null+reason convention; explicit
+scipy-free regression slope/intercept (_linregress, Worker314) and onset/
+peak/u26 diagnostics (_onset_time, Worker315) under that same explicit
+null+reason convention; explicit
 methodological limits carried as data (METHODOLOGICAL_LIMITS, in every
 report, not just this docstring); source_pass_fit/source_pass_held_out
 criterion flags (fit requires BOTH the full-mesh and fine-mesh fit-window
@@ -79,10 +87,10 @@ markdown summary and the pressure/period view PNG.
 Not built (future work, not authorized here): validate.py's Shapiro
 normality (needs either scipy, blocked here, or a from-scratch W-statistic
 approximation with no oracle to verify it against -- unlike slope/
-intercept, that is not a closed-form, self-verifying computation), the
-Eq. 7 factor-of-safety reconstruction/depth-fit, onset/peak diagnostics,
-or its own figures/Excel workbook. Running any new forward solve, fitting
-new material parameters, or promoting any result into the native/global
+intercept and onset, that is not a closed-form, self-verifying
+computation), the Eq. 7 factor-of-safety reconstruction/depth-fit, or its
+own figures/Excel workbook. Running any new forward solve, fitting new
+material parameters, or promoting any result into the native/global
 pipeline or the app/engine pin.
 """
 import argparse
@@ -175,23 +183,34 @@ def _series(rows, variant, sensor, after_h=None, through_h=None):
     return pts
 
 
-def _matched_arrays(rows, model_variant, sensor, after_h, through_h):
-    """Exactly matched (observed, model) numpy arrays for one sensor over
-    one window, via the same exact time-key matching reference_history
+def _matched_arrays_with_times(rows, model_variant, sensor, after_h, through_h):
+    """Exactly matched (time, observed, model) numpy arrays for one sensor
+    over one window, via the same exact time-key matching reference_history
     .compare uses (no interpolation/regridding) -- needed because R2/NSE/
     KGE and the bootstrap all require the raw paired series, not just
     compare()'s own pooled errors. compare() itself is still called in
     sensor_period_statistics as the authoritative cross-check for n/bias/
     rmse/max_absolute, so this never substitutes a weaker duplicate loader
     for those -- it only supplies what compare() does not: the pairs
-    themselves."""
+    themselves (and, since 314's onset/peak/u26 diagnostics need it, the
+    shared ascending time axis those pairs share). _matched_arrays is a
+    thin wrapper below, so there is exactly one place that does this
+    time-key matching."""
     obs = dict(_series(rows, OBSERVATION_VARIANT, sensor, after_h, through_h))
     mod = dict(_series(rows, model_variant, sensor, after_h, through_h))
     if not obs or set(obs) != set(mod):
         raise ValueError(f"{sensor}: observation/model ('{model_variant}') time keys differ or are empty "
                           f'in the requested window.')
     times = sorted(obs)
-    return np.array([obs[t] for t in times]), np.array([mod[t] for t in times])
+    return np.array(times), np.array([obs[t] for t in times]), np.array([mod[t] for t in times])
+
+
+def _matched_arrays(rows, model_variant, sensor, after_h, through_h):
+    """Exactly matched (observed, model) numpy arrays -- see
+    _matched_arrays_with_times; this wrapper exists because most callers
+    never need the time axis itself."""
+    _, obs, mod = _matched_arrays_with_times(rows, model_variant, sensor, after_h, through_h)
+    return obs, mod
 
 
 def _verify_positive_part_relationship(rows, variant, raw_variant, sensor):
@@ -308,6 +327,23 @@ def _linregress(o, m):
     return None, None, f"zero variance in the {' and '.join(zero)} series"
 
 
+def _onset_time(times, values, lvl=0.5):
+    """validate.py's own onset(u, lvl=0.5): `i = np.flatnonzero(u > lvl);
+    j = i[0]; interp(lvl, [u[j-1],u[j]], [T[j-1],T[j]]) if j>0 else 0.0`,
+    scipy-free (plain numpy, no scipy call in the source either). Returns
+    None (never a fabricated 0.0 or NaN) if the series never exceeds lvl.
+    `values[j-1] <= lvl < values[j]` by construction (j is the FIRST
+    exceeding index), so the 2-point np.interp call always sees an
+    increasing xp pair, exactly mirroring the source's own assumption."""
+    exceeds = np.flatnonzero(values > lvl)
+    if exceeds.size == 0:
+        return None
+    j = int(exceeds[0])
+    if j == 0:
+        return 0.0
+    return float(np.interp(lvl, [values[j-1], values[j]], [times[j-1], times[j]]))
+
+
 def _stat(o, m, rng, peak):
     """validate.py's own stat(o, m, rng, peak), scipy-free (closed-form OLS
     for slope/intercept -- see _linregress), 1:1 with Progress/303's
@@ -379,8 +415,17 @@ def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
     rng = np.random.default_rng(seed)
     by_sensor = {}
     for sensor in SENSORS:
-        whole_o, _ = _matched_arrays(history_rows, FIT_VARIANT, sensor, None, 26.0)
+        whole_t, whole_o, whole_m = _matched_arrays_with_times(history_rows, FIT_VARIANT, sensor, None, 26.0)
         peak = float(whole_o.max())
+        onset_meas, onset_model = _onset_time(whole_t, whole_o), _onset_time(whole_t, whole_m)
+        onset_peak_u26 = dict(
+            onset_meas_h=onset_meas, onset_model_h=onset_model,
+            onset_meas_undefined_reason=None if onset_meas is not None
+                else 'observed series never exceeds the 0.5 kPa onset threshold',
+            onset_model_undefined_reason=None if onset_model is not None
+                else 'model series never exceeds the 0.5 kPa onset threshold',
+            peak_meas_kPa=peak, peak_model_kPa=float(whole_m.max()),
+            u26_meas_kPa=float(whole_o[-1]), u26_model_kPa=float(whole_m[-1]))
         periods_out = {}
         for period in PERIOD_ORDER:
             spec = PERIODS[period]
@@ -401,7 +446,8 @@ def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
         by_sensor[sensor] = dict(periods=periods_out, fine_nrmse_pct=fine_nrmse_pct,
                                   fine_nrmse_undefined_reason=fine_nrmse_reason,
                                   source_pass_fit=pass_fit, source_pass_held_out=pass_held_out,
-                                  whole_record_observed_peak_kPa=peak)
+                                  whole_record_observed_peak_kPa=peak,
+                                  onset_peak_u26=onset_peak_u26)
     return by_sensor
 
 
@@ -470,7 +516,7 @@ def write_markdown_summary(output, report):
     lines = [f"# A1 hydrology-only source evaluation protocol: {report['case_id']}", '',
               'Label: **source-protocol reproduction** of a subset of '
               "validate.py's own stat() -- not physical validation, not a new solve. "
-              'Out of scope: Shapiro normality, FS reconstruction, onset diagnostics, workbook.', '',
+              'Out of scope: Shapiro normality, FS reconstruction, workbook.', '',
               f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)",
               f"Bootstrap: seed={protocol['bootstrap_seed']}, block={protocol['bootstrap_block']}, "
@@ -490,6 +536,18 @@ def write_markdown_summary(output, report):
         lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | | | | | |")
         lines.append(f"| {sensor} | **source_pass_fit={entry['source_pass_fit']}, "
                       f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | | | | | |")
+    lines += ['', '## Onset / peak / end-of-record diagnostics', '',
+               'Whole 0-26h record, fit-window (`full`) model series only -- validate.py\'s own '
+               'onset(o[k])/onset(M[\'full\'][k]) (first 0.5 kPa threshold crossing, linearly '
+               'interpolated) plus peak and t=26h value. Not a pass/fail criterion.', '',
+               '| sensor | onset meas (h) | onset model (h) | peak meas (kPa) | peak model (kPa) | '
+               'u(26h) meas (kPa) | u(26h) model (kPa) |',
+               '|---|---|---|---|---|---|---|']
+    for sensor, entry in protocol['by_sensor'].items():
+        d = entry['onset_peak_u26']
+        lines.append(f"| {sensor} | {_fmt(d['onset_meas_h'])} | {_fmt(d['onset_model_h'])} | "
+                      f"{_fmt(d['peak_meas_kPa'])} | {_fmt(d['peak_model_kPa'])} | "
+                      f"{_fmt(d['u26_meas_kPa'])} | {_fmt(d['u26_model_kPa'])} |")
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
