@@ -82,6 +82,84 @@ class LoadGeometryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Degenerate element'):
                 load_geometry(source)
 
+    def test_rejects_collinear_triangle(self):
+        # Three distinct node ids are not sufficient: the triangle must have
+        # nonzero actual area. Move node 3 onto the line through nodes 1-2.
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            rows[3] = ['3', '20', '0']  # node 3 now collinear with nodes 1,2 on y=0
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'Degenerate element.*zero area'):
+                load_geometry(source)
+
+    def test_rejects_nonfinite_node_coordinate(self):
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            rows[1][1] = 'nan'
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'Non-finite coordinate'):
+                load_geometry(source)
+
+    def test_rejects_duplicate_node_id(self):
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            rows.append(['1', '99', '99'])  # node id 1 reused with different coords
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'Duplicate node id'):
+                load_geometry(source)
+
+    def test_rejects_duplicate_element_id(self):
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'mesh_elements.csv').open()))
+            rows.append(['1', '1', '2', '4'])  # element id 1 reused
+            with (source / 'mesh_elements.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'Duplicate element id'):
+                load_geometry(source)
+
+    def test_rejects_duplicate_monitoring_point_id(self):
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'monitoring_points.csv').open()))
+            rows.append(['P1', '6', '6'])  # point id P1 reused with different coords
+            with (source / 'monitoring_points.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'Duplicate monitoring point id'):
+                load_geometry(source)
+
+    def test_rejects_zero_length_boundary_edge_with_distinct_ids(self):
+        # Node id 5 is distinct from node 1 but placed at the same coordinates,
+        # and referenced only by a boundary edge (no element touches it), so
+        # this exercises the edge-length check in isolation from the
+        # element-area check: a same-id check alone would miss this.
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            node_rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            node_rows.append(['5', '0', '0'])  # coincides with node 1
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(node_rows)
+            edge_rows = list(csv.reader((source / 'mesh_boundary_edges.csv').open()))
+            edge_rows.append(['slope', 'rain function 2', '1', '5'])
+            with (source / 'mesh_boundary_edges.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(edge_rows)
+            with self.assertRaisesRegex(ValueError, 'Boundary edge has zero length'):
+                load_geometry(source)
+
+    def test_load_geometry_does_not_mutate_source(self):
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            before = {p.name: p.read_bytes() for p in source.iterdir()}
+            load_geometry(source)
+            after = {p.name: p.read_bytes() for p in source.iterdir()}
+            self.assertEqual(before, after)
+
     def test_rejects_missing_input_file(self):
         with TemporaryDirectory() as tmp:
             source = write_fixture(Path(tmp) / 'source')

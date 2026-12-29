@@ -26,6 +26,7 @@ plotted as supplied, not reinterpreted.
 import argparse
 import csv
 import json
+import math
 from pathlib import Path
 
 import matplotlib
@@ -49,8 +50,19 @@ FULL_VIEW = (-3, 128, -3, 68)
 DETAIL_VIEW = (38, 80, 36, 68)
 
 
+def _check_finite(x, y, what):
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise ValueError(f'Non-finite coordinate for {what}: ({x}, {y})')
+
+
 def load_geometry(source):
-    """Read the four delivered CSVs; reject unknown groups or dangling node ids."""
+    """Read the four delivered CSVs; reject unknown groups, dangling node ids,
+    non-finite coordinates, duplicate node/element/point ids, and exactly
+    degenerate geometry (zero-area elements, zero-length boundary edges).
+
+    Degeneracy is rejected only when exact (area or length == 0); no
+    tolerance is invented, and no point is moved, added or removed.
+    """
     source = Path(source).resolve()
     for name in INPUT_FILES:
         if not (source / name).is_file():
@@ -59,34 +71,51 @@ def load_geometry(source):
     nodes = {}
     with (source / 'mesh_nodes.csv').open(newline='') as f:
         for r in csv.DictReader(f):
-            nodes[int(r['node_id'])] = (float(r['x_m']), float(r['y_m']))
+            node_id = int(r['node_id'])
+            if node_id in nodes:
+                raise ValueError(f'Duplicate node id: {node_id}')
+            x, y = float(r['x_m']), float(r['y_m'])
+            _check_finite(x, y, f'node {node_id}')
+            nodes[node_id] = (x, y)
     if not nodes:
         raise ValueError('mesh_nodes.csv has no rows.')
 
     elements = []
+    element_ids = []
+    seen_element_ids = set()
     with (source / 'mesh_elements.csv').open(newline='') as f:
         for r in csv.DictReader(f):
+            element_id = int(r['element_id'])
+            if element_id in seen_element_ids:
+                raise ValueError(f'Duplicate element id: {element_id}')
+            seen_element_ids.add(element_id)
             tri = (int(r['node1']), int(r['node2']), int(r['node3']))
             if len(set(tri)) != 3:
-                raise ValueError(f'Degenerate element {r["element_id"]}: repeated node id.')
+                raise ValueError(f'Degenerate element {element_id}: repeated node id.')
             elements.append(tri)
+            element_ids.append(element_id)
     if not elements:
         raise ValueError('mesh_elements.csv has no rows.')
 
     boundary = []
     with (source / 'mesh_boundary_edges.csv').open(newline='') as f:
         for r in csv.DictReader(f):
-            if r['node1'] == r['node2']:
-                raise ValueError('Boundary edge has identical endpoints.')
             boundary.append(dict(group=r['group'], boundary_condition=r['boundary_condition'],
                                   node1=int(r['node1']), node2=int(r['node2'])))
     if not boundary:
         raise ValueError('mesh_boundary_edges.csv has no rows.')
 
     points = []
+    seen_points = set()
     with (source / 'monitoring_points.csv').open(newline='') as f:
         for r in csv.DictReader(f):
-            points.append(dict(point=r['point'], x=float(r['x_m']), y=float(r['y_m'])))
+            name = r['point']
+            if name in seen_points:
+                raise ValueError(f'Duplicate monitoring point id: {name}')
+            seen_points.add(name)
+            x, y = float(r['x_m']), float(r['y_m'])
+            _check_finite(x, y, f'monitoring point {name}')
+            points.append(dict(point=name, x=x, y=y))
     if not points:
         raise ValueError('monitoring_points.csv has no rows.')
 
@@ -99,6 +128,19 @@ def load_geometry(source):
     dangling = sorted(referenced - set(nodes))
     if dangling:
         raise ValueError(f'Element/boundary references node id(s) absent from mesh_nodes.csv: {dangling[:10]}')
+
+    # From here every referenced node id is known present in `nodes`, so the
+    # degeneracy checks below cannot KeyError on a dangling reference.
+    for element_id, (a, b, c) in zip(element_ids, elements):
+        (x1, y1), (x2, y2), (x3, y3) = nodes[a], nodes[b], nodes[c]
+        twice_area = x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2)
+        if twice_area == 0:
+            raise ValueError(f'Degenerate element {element_id}: zero area for nodes {(a, b, c)}.')
+
+    for edge in boundary:
+        (x1, y1), (x2, y2) = nodes[edge['node1']], nodes[edge['node2']]
+        if math.hypot(x2 - x1, y2 - y1) == 0:
+            raise ValueError(f"Boundary edge has zero length: nodes {(edge['node1'], edge['node2'])}.")
 
     return dict(nodes=nodes, elements=elements, boundary=boundary, points=points)
 
