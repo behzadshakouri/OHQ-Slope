@@ -5,8 +5,10 @@ import struct
 import tempfile
 import unittest
 
+import openpyxl
+
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
-from validation.case_report import build_report, load_run, score
+from validation.case_report import build_report, load_run, score, _safe_text
 
 
 def png_height(path):
@@ -147,6 +149,61 @@ class BuildReportTests(unittest.TestCase):
                 self.assertEqual({e['location_id'] for e in report['score']['by_location'] if e['quantity'] == 'pore_pressure'}, {'P1', 'P2'})
             self.assertLess(png_height(Path(temp)/'filtered'/'plot_pore_pressure.png'),
                             png_height(Path(temp)/'both'/'plot_pore_pressure.png'))
+
+
+class WorkbookTests(unittest.TestCase):
+    def test_neutralizes_formula_trigger_characters_only(self):
+        for risky in ('=cmd', '+1', '-1', '@sum', '\tx'):
+            self.assertTrue(_safe_text(risky).startswith("'"))
+        for safe in ('case_a', '/abs/path', 'pore_pressure', ''):
+            self.assertEqual(_safe_text(safe), safe)
+
+    def test_xlsx_is_opt_in_and_does_not_change_default_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            build_report(run, Path(temp)/'without', 'model', 'observations')
+            self.assertFalse((Path(temp)/'without'/'report.xlsx').exists())
+            build_report(run, Path(temp)/'with', 'model', 'observations', xlsx=True)
+            self.assertTrue((Path(temp)/'with'/'report.xlsx').exists())
+            for name in ('report.json', 'report.md', 'scores_by_location.csv',
+                         'plot_pore_pressure.png', 'plot_factor_of_safety.png'):
+                self.assertTrue((Path(temp)/'with'/name).exists())
+
+    def test_workbook_round_trips_exact_values_including_negative_pressure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            before = sha256(run/'history.csv')
+            report = build_report(run, Path(temp)/'out', 'model', 'observations', xlsx=True)
+            self.assertEqual(sha256(run/'history.csv'), before)  # input never mutated
+
+            wb = openpyxl.load_workbook(Path(temp)/'out'/'report.xlsx')
+            self.assertEqual(set(wb.sheetnames),
+                              {'Provenance', 'Histories', 'Scores by location', 'Pooled scores', 'Limits'})
+
+            prov = {r[0].value: r[1].value for r in wb['Provenance'].iter_rows(values_only=False) if r[0].value}
+            self.assertEqual(prov['case_id'], 'case_a')
+            self.assertEqual(prov['run_history_sha256'], report['run_history_sha256'])
+            self.assertEqual(prov['pore_pressure_model_variant'], 'model')
+
+            hist_rows = list(wb['Histories'].iter_rows(values_only=True))
+            header, body = hist_rows[0], hist_rows[1:]
+            self.assertEqual(header, ('side', 'time_h', 'quantity', 'location_id', 'variant', 'unit', 'value'))
+            pressure_values = [r[6] for r in body if r[2] == 'pore_pressure' and r[0] == 'run']
+            self.assertEqual(sorted(pressure_values), [-4, -2])  # FIXTURE's negative model pressures, untouched
+
+            pooled_rows = {r[0]: r for r in wb['Pooled scores'].iter_rows(min_row=2, values_only=True)}
+            self.assertAlmostEqual(pooled_rows['pore_pressure'][3], report['score']['pooled']['pore_pressure']['bias'])
+
+    def test_explicit_quantity_selection_reflected_in_histories_sheet(self):
+        with tempfile.TemporaryDirectory() as temp:
+            rows = FIXTURE + [row(0, 'pore_pressure', 'P1', 'model_raw', -14), row(1, 'pore_pressure', 'P1', 'model_raw', -12)]
+            run = make_run(Path(temp)/'run', 'case_a', rows)
+            build_report(run, Path(temp)/'out', {'pore_pressure': 'model_raw', 'factor_of_safety': 'model'},
+                          'observations', xlsx=True)
+            wb = openpyxl.load_workbook(Path(temp)/'out'/'report.xlsx')
+            variants_used = {r[4] for r in wb['Histories'].iter_rows(min_row=2, values_only=True)
+                              if r[2] == 'pore_pressure' and r[0] == 'run'}
+            self.assertEqual(variants_used, {'model_raw'})
 
 
 if __name__ == '__main__':

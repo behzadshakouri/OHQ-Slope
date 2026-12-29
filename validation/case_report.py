@@ -21,11 +21,13 @@ from pathlib import Path
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import openpyxl
 
 from validation.reference_history import SCHEMA, UNITS, compare, read_history, sha256, write_json
 from validation.external_cases import new_output
 
 LABELS = ('reproduction', 'calibration', 'numerical_agreement')
+_FORMULA_TRIGGERS = ('=', '+', '-', '@', '\t', '\r')
 
 
 def load_run(folder):
@@ -143,6 +145,65 @@ def write_table(output, result):
     return path
 
 
+def _safe_text(value):
+    """Neutralize spreadsheet-formula injection: a text cell whose first
+    character is one Excel/LibreOffice treats as a formula/DDE trigger gets
+    a leading apostrophe, exactly as a person typing it into Excel would to
+    force literal text. Never applied to numeric cells (negative pressures
+    stay real numbers, never at risk)."""
+    text = str(value)
+    return "'" + text if text[:1] in _FORMULA_TRIGGERS else text
+
+
+def write_workbook(output, report, rows, ref_rows):
+    """Optional, additive export: the exact already-validated report/rows,
+    reorganized into sheets. No refit/interpolation/clipping/pooling beyond
+    what score() already did; no metric beyond report['score'] itself."""
+    wb = openpyxl.Workbook()
+    prov = wb.active
+    prov.title = 'Provenance'
+    for key in ('schema', 'label', 'case_id', 'backend', 'run', 'run_history_sha256',
+                'reference', 'reference_history_sha256'):
+        prov.append((key, _safe_text(report[key])))
+    prov.append(('after_h_exclusive', report['score']['after_h_exclusive']))
+    prov.append(('through_h_inclusive', report['score']['through_h_inclusive']))
+    for quantity, variants in report['score']['by_quantity_variants'].items():
+        prov.append((f'{quantity}_model_variant', _safe_text(variants['model_variant'])))
+        prov.append((f'{quantity}_observation_variant', _safe_text(variants['observation_variant'])))
+
+    histories = wb.create_sheet('Histories')
+    histories.append(('side', 'time_h', 'quantity', 'location_id', 'variant', 'unit', 'value'))
+    for side, source_rows in (('run', rows), ('reference', ref_rows)):
+        for quantity, variants in report['score']['by_quantity_variants'].items():
+            chosen = variants['model_variant'] if side == 'run' else variants['observation_variant']
+            for r in source_rows:
+                if r['quantity'] == quantity and r['variant'] == chosen:
+                    histories.append((_safe_text(side), r['time_h'], _safe_text(quantity),
+                                       _safe_text(r['location_id']), _safe_text(chosen), r['unit'], r['value']))
+
+    by_location = wb.create_sheet('Scores by location')
+    fields = ('quantity', 'location_id', 'unit', 'n', 'bias', 'rmse', 'max_absolute')
+    by_location.append(fields)
+    for e in report['score']['by_location']:
+        by_location.append(tuple(_safe_text(e[k]) if k in ('quantity', 'location_id', 'unit') else e[k] for k in fields))
+
+    pooled = wb.create_sheet('Pooled scores')
+    pooled.append(('quantity', 'unit', 'n', 'bias', 'rmse', 'max_absolute'))
+    for quantity, m in report['score']['pooled'].items():
+        pooled.append((_safe_text(quantity), _safe_text(m['unit']), m['n'], m['bias'], m['rmse'], m['max_absolute']))
+
+    limits = wb.create_sheet('Limits')
+    for line in (f"Label: {report['label']} -- not physical validation.",
+                 'Metrics are exactly n/bias/rmse/max_absolute; no R2/NSE/KGE/bootstrap/onset diagnostic.',
+                 'sign convention: left (run/model) minus right (reference/observation).',
+                 'No refit, interpolation, clipping or cross-quantity pooling beyond what compare() already does.'):
+        limits.append((_safe_text(line),))
+
+    path = output/'report.xlsx'
+    wb.save(path)
+    return path
+
+
 def write_markdown(output, report):
     lines = [f"# Case report: {report['case_id']}", '',
               f"Label: **{report['label']}** (not physical validation).", '',
@@ -161,7 +222,7 @@ def write_markdown(output, report):
 
 
 def build_report(run, output, model_variant, observation_variant, *, reference=None,
-                  after_h=None, through_h=None, label='reproduction', locations=None):
+                  after_h=None, through_h=None, label='reproduction', locations=None, xlsx=False):
     if label not in LABELS:
         raise ValueError(f'label must be one of {LABELS}; physical validation is never claimed here.')
     run = Path(run).resolve()  # new_output only resolves `output`; resolve `run`/`reference` ourselves
@@ -186,6 +247,8 @@ def build_report(run, output, model_variant, observation_variant, *, reference=N
     write_table(output, result)
     write_plots(output, rows, ref_rows, result, after_h, through_h, locations)
     write_markdown(output, report)
+    if xlsx:
+        write_workbook(output, report, rows, ref_rows)
     return report
 
 
@@ -201,6 +264,7 @@ def main(argv=None):
     parser.add_argument('--through-h', type=float)
     parser.add_argument('--label', default='reproduction', choices=LABELS)
     parser.add_argument('--locations', help='Comma-separated location ids to plot; default all present.')
+    parser.add_argument('--xlsx', action='store_true', help='Also export report.xlsx alongside the default outputs.')
     args = parser.parse_args(argv)
 
     def parse_variant(text):
@@ -211,7 +275,8 @@ def main(argv=None):
     try:
         result = build_report(args.run, args.output, parse_variant(args.model_variant), args.observation_variant,
                                reference=args.reference, after_h=args.after_h, through_h=args.through_h,
-                               label=args.label, locations=args.locations.split(',') if args.locations else None)
+                               label=args.label, locations=args.locations.split(',') if args.locations else None,
+                               xlsx=args.xlsx)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f'{type(error).__name__}: {error}\n')
     print(json.dumps(dict(output=str(args.output), case_id=result['case_id'], label=result['label']), indent=2))
