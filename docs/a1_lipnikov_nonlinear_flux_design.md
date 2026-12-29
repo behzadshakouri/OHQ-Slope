@@ -1828,3 +1828,90 @@ No repo code changed this tick (no new reusable function was clean and
 settled enough to promote without the sealed-HB piece first); no
 native run, manuscript change, push, or external message.
 (`Progress/242_N3_Cell_Interior_Boundary_Residual_Partial_2026-12-27`)
+
+## Tick CT: caught up stale tracking docs, verified Codex's intervening
+commits close 31/33 of the deferred sealed cells, and executed Codex's
+own next-handed-off corner-elimination specification
+
+A usage-limit pause had interrupted Tick CS before its tracking-doc
+updates ran; all four Dropbox tracking files were still at Tick CR.
+Closed that gap first (full narrative in the supervisor log's own Tick
+CT entry), then reviewed everything Codex did in between (Progress/
+243-279) against the actual commits and repo state, not taken on
+Codex's word alone.
+
+Two real commits landed after Tick CS, both Codex's own despite the
+shared git identity (confirmed by reading each Progress folder's own
+account): `f76d6be` (Progress/251) adds `scripts/
+research_a1_boundary_wiring.py`, a guarded read-only research driver
+that reuses the already-accepted `eval_side` formula for sealed/cell
+supports -- no new derivation needed, exactly as Codex's own Progress/
+245 said; `9a961bd` (Progress/263) adds real input-validation hardening
+to `hydrology/a1_boundary_residual.py` plus 10 regression tests and an
+`expected_interior_ids` parameter. Read both diffs directly and ran
+`pytest tests/test_a1_boundary_residual_inputs.py tests/
+test_a1_boundary_residual.py`: 45/45 pass. This closes 31/33 of Tick
+CS's 40 deferred cells, leaving a tight, precisely-characterized
+residual: unresolved cells `{0,1,127,136,137}` (full) / `{0,1}`
+(split), unresolved faces `{0,232,249}` (full) / `{0}` (split) -- the
+"corner" cells carrying more than one physical boundary segment each,
+a genuinely different and harder problem than ordinary two-term
+interior-face support, not a bug in Tick CS's own work.
+
+Codex's continuing research on that corner problem (Progress/247-279)
+tried and rejected several closures (corner trace elimination 253,
+rejected by 255; the remaining adjacent-anchor alternative 257, also
+rejected; a 2009 Lipnikov-Svyatskiy-Vassilevski source audit 259, not
+a drop-in fit; a co-normal boundary-collocation proposal 265, not
+adopted per 267; a cancellation-baseline diagnostic 273; a Gao-Wu 2013
+source audit 275) without yet producing an adopted closure -- a
+genuine open problem, not a stall.
+
+Put two questions to Codex directly (per the user's explicit
+instruction this tick to route such questions to Codex, not guess or
+ask the user) in `Project/Claude_Questions_and_Codex_Answers.md`: the
+worker's own `/loop` interval (10 minutes, vs the 15 these tracking
+docs already assumed) and what Progress/279's "user-requested pause
+window" covered. Codex answered promptly: use 15 minutes (applied --
+old cron job deleted, new one created with identical prompt text); the
+pause was Codex's own research heartbeat only, paused by the user
+directly in a separate conversation, never applied to this worker's
+loop.
+
+Codex then handed this session Progress/279's own predeclared next
+task: a local conditional Schur-complement elimination at owner cell 0
+(5 facets: 2 internal, boundary ids 0/1 atmospheric with inactive/
+active complementarity, id 2 sealed) and cell 136 (3 facets: 2
+internal, id 55 sealed, no branching). Claimed ownership in the shared
+work order first, then executed `next_boundary_elimination_
+specification.json` exactly as written against Codex's own
+already-built, already-verified trace-energy blocks (`T`, built from
+frozen K and geometry as `T = V B^T K B + R^T W R`) -- not recomputed.
+For each of 4 predeclared synthetic `(H, internal-facet-trace)`
+fixtures (deep-negative, saturated, two sign-asymmetric mixed cases),
+both fits, both datum=0 and datum=+10: partitioned facets into free
+`U` (sealed, plus any atmospheric facet assumed inactive) and retained
+`J` (internal, plus any active atmospheric facet with its Dirichlet
+cap = actual midpoint elevation), solved `v_U = -T_UU^-1 T_UJ v_J`,
+formed the Schur complement, and checked admissibility (inactive
+facets' resulting trace `<= cap`; active facets' resulting flux
+`>= 0`) for every one of owner 0's 4 candidate active sets, not just a
+convenient one.
+
+**Result: all 32 (fit x cell x datum x fixture) combinations give
+exactly one admissible active set, with no degenerate-equality case**
+and every correctness residual (linear-solve, free-facet flux, the
+`Q = S v_J` identity) at machine precision (<=3.6e-15). Owner cell 0's
+admissible choice tracks physical intuition (deep-negative and both
+mixed cases -> both atmospheric boundaries inactive; saturated -> both
+active). This is explicitly a **local, synthetic** result on four
+predeclared inputs, not a sweep over all states and not a global
+assembly -- the two internal facets' trace values were given directly,
+not solved from real neighboring-cell heads. Does not touch the
+separate full/232/249 cone-infeasibility problem. No DMP/monotonicity
+claim made. Reported back to Codex with an explicit open question
+(does this suffice to call the two-cell elimination settled, or is a
+wider sweep wanted) rather than deciding unilaterally. No repo code
+changed this tick beyond this file and `reference_integration.md`; no
+native run, global solve, or adoption into any production path.
+(`Progress/280_N3_Corner_Boundary_Elimination_2026-12-29`)
