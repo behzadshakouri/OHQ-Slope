@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -5,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, _run_stage, _scientific_summary,
-    build_and_save_report, main, run_workflow)
+    _validate_config, build_and_save_report, main, run_workflow)
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
 
@@ -126,6 +128,42 @@ class ScientificSummaryTests(unittest.TestCase):
         self.assertEqual(summary['calibration_objective']['full_26h'], dict(status='stage_failed'))
         self.assertEqual(summary['calibration_objective']['split_20h']['pooled_rmse_kPa'], 0.2)
 
+    def test_every_stage_failing_is_incomplete_never_a_fabricated_pass(self):
+        """Codex 310: previously an empty failing/undefined pair from four
+        stage_failed stages (nothing to check) read as all_known_source_
+        criteria_pass=True. Must now be None (incomplete/unknown)."""
+        stages = [_failed('calibration_objective_full_26h'), _failed('calibration_objective_split_20h'),
+                  _failed('hydrology_protocol'), _failed('fs_protocol')]
+        summary = _scientific_summary(stages)
+        self.assertFalse(summary['all_stages_completed'])
+        self.assertEqual(summary['criteria_evaluated_count'], 0)
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+        self.assertEqual(summary['known_failing_source_criteria'], [])
+        self.assertEqual(summary['undefined_source_criteria'], [])
+
+    def test_one_failed_required_stage_makes_the_overall_pass_unknown_not_true(self):
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _failed('hydrology_protocol'),
+            _ok('fs_protocol', dict(protocol=dict(by_period={'fit_0_26': dict(passed=True)}))),
+        ]
+        summary = _scientific_summary(stages)
+        self.assertFalse(summary['all_stages_completed'])
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+
+    def test_all_stages_ok_but_zero_criteria_evaluated_is_also_unknown_not_true(self):
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _ok('hydrology_protocol', dict(protocol=dict(by_sensor={}))),
+            _ok('fs_protocol', dict(protocol=dict(by_period={}))),
+        ]
+        summary = _scientific_summary(stages)
+        self.assertTrue(summary['all_stages_completed'])
+        self.assertEqual(summary['criteria_evaluated_count'], 0)
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+
 
 class RunWorkflowTests(unittest.TestCase):
     def test_all_four_stages_share_the_same_run_and_case_id(self):
@@ -188,6 +226,177 @@ class RunWorkflowTests(unittest.TestCase):
             run_dir = _make_run(Path(tmp)/'run', case_id='other_case', rows=_FIXTURE_ROWS)
             with self.assertRaisesRegex(ValueError, 'Case id mismatch'):
                 run_workflow(_workflow_config(run_dir))
+
+
+class ConfigValidationTests(unittest.TestCase):
+    """Codex 310: a seismic_load (or any other unsupported) config key must
+    be rejected, never silently ignored; a named calibration stage must be
+    rejected if it does not carry its own fixed model_variant/window
+    binding -- so full_26h cannot be handed the split_20h spec under its
+    name (or vice versa)."""
+
+    def test_unsupported_root_key_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = dict(_workflow_config(run_dir), seismic_load=dict(enabled=True, kh=0.1))
+            with self.assertRaisesRegex(ValueError, 'seismic_load'):
+                _validate_config(config)
+            with self.assertRaisesRegex(ValueError, 'seismic_load'):
+                run_workflow(config)
+
+    def test_unsupported_nested_calibration_key_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            config['calibration_stages']['full_26h']['solver_override'] = 'native'
+            with self.assertRaisesRegex(ValueError, 'solver_override'):
+                run_workflow(config)
+
+    def test_missing_or_extra_calibration_stage_name_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            del config['calibration_stages']['split_20h']
+            with self.assertRaisesRegex(ValueError, 'calibration_stages must declare exactly'):
+                run_workflow(config)
+
+    def test_full_26h_cannot_be_given_the_split_20h_spec(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            config['calibration_stages']['full_26h'] = dict(config['calibration_stages']['split_20h'])
+            with self.assertRaisesRegex(ValueError, r"full_26h.*full_raw"):
+                run_workflow(config)
+
+    def test_split_20h_cannot_be_given_the_full_26h_spec(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            config['calibration_stages']['split_20h'] = dict(config['calibration_stages']['full_26h'])
+            with self.assertRaisesRegex(ValueError, r"split_20h.*split_raw"):
+                run_workflow(config)
+
+
+class SeedAndExportConsistencyTests(unittest.TestCase):
+    """Codex 310: with a non-default bootstrap_seed, the consolidated
+    report's hydrology stage and that stage's own exported subfolder
+    report must use the IDENTICAL resolved config (previously the
+    subfolder export silently reran with the module's default seed)."""
+
+    def test_hydrology_subfolder_export_sees_the_same_resolved_seed_as_the_consolidated_report(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = dict(_workflow_config(run_dir), bootstrap_seed=7)
+            seen_seeds = []
+
+            def spy_hydro(cfg):
+                seen_seeds.append(cfg.get('bootstrap_seed'))
+                return _fake_report(cfg, run_dir)
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=spy_hydro), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report',
+                             side_effect=lambda cfg, out: (spy_hydro(cfg), Path(out))), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))):
+                build_and_save_report(config, Path(tmp)/'wf')
+            self.assertEqual(seen_seeds, [7, 7])
+
+    def test_a_drifted_subfolder_export_is_caught_as_an_internal_consistency_failure(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            def drifted(cfg, out):
+                report = dict(_fake_report(cfg, run_dir), pooled_rmse_kPa=999.0)
+                return report, Path(out)
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report', side_effect=drifted), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))):
+                with self.assertRaisesRegex(ValueError, 'Internal consistency failure.*hydrology_protocol'):
+                    build_and_save_report(config, Path(tmp)/'wf')
+
+    def test_no_manifest_is_left_behind_when_a_subfolder_export_raises(self):
+        """If export writing fails partway through, workflow_report.json
+        (the top-level manifest) must not exist claiming a status that was
+        never actually finished producing."""
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config(run_dir)
+            output = Path(tmp)/'wf'
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            def export_fails(cfg, out):
+                raise OSError('disk full (simulated)')
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report',
+                             side_effect=export_fails), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok):
+                with self.assertRaises(OSError):
+                    build_and_save_report(config, output)
+            self.assertFalse((output/'workflow_report.json').exists())
+
+
+class CliExitStatusTests(unittest.TestCase):
+    def test_cli_exits_nonzero_when_a_stage_fails_to_execute(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, _workflow_config(run_dir))
+
+            def ok(cfg):
+                return _fake_report(cfg, run_dir)
+
+            def boom(cfg):
+                raise ValueError('hydrology stage domain failure')
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=boom), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(['--config', str(config_path), '--output', str(Path(tmp)/'wf')])
+            self.assertEqual(ctx.exception.code, 1)
+
+    def test_cli_exits_zero_when_every_stage_executes_even_if_a_criterion_fails(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, _workflow_config(run_dir))
+
+            def ok(cfg):
+                return dict(_fake_report(cfg, run_dir), protocol=dict(
+                    by_sensor={}, by_period={'blind_20_26': dict(passed=False)}))
+
+            with mock.patch('validation.a1_archived_workflow.calib.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.hydro.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.run_task', side_effect=ok), \
+                 mock.patch('validation.a1_archived_workflow.fsprot.build_and_save_report',
+                             side_effect=lambda cfg, out: (ok(cfg), Path(out))):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    main(['--config', str(config_path), '--output', str(Path(tmp)/'wf')])  # must not raise
+            printed = json.loads(buf.getvalue())
+            self.assertTrue(printed['all_stages_completed'])
+            self.assertFalse(printed['all_known_source_criteria_pass'])
 
 
 class BuildAndSaveReportTests(unittest.TestCase):
@@ -277,6 +486,29 @@ class RealArchivedWorkflowTests(unittest.TestCase):
             report, output = build_and_save_report(config, Path(tmp)/'wf')
             self.assertTrue((output/'fs_protocol'/'fs_period_view.png').is_file())
             self.assertTrue((output/'hydrology_protocol'/'pressure_period_view.png').is_file())
+            self.assertEqual(report['export_status'],
+                              {k: 'exported' for k in report['software_stage_status']})
+            self.assertEqual(report['artifact_locations']['hydrology_protocol'], 'hydrology_protocol/')
+
+    def test_nondefault_seed_consolidated_report_matches_the_exported_hydrology_subreport(self):
+        """Real reproduction of Codex 310's exact probe: bootstrap_seed=7
+        must reach BOTH the consolidated report and the hydrology
+        subfolder's own saved report.json identically."""
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
+        config = dict(case_id=A1_CASE, run=full_cfg['run'], bootstrap_seed=7,
+                      calibration_stages=dict(
+                          full_26h=dict(model_variant=full_cfg['model_variant'],
+                                        through_h_inclusive=full_cfg['through_h_inclusive'],
+                                        candidate_u=full_cfg['candidate_u']),
+                          split_20h=dict(model_variant=split_cfg['model_variant'],
+                                         through_h_inclusive=split_cfg['through_h_inclusive'],
+                                         candidate_u=split_cfg['candidate_u'])))
+        with TemporaryDirectory() as tmp:
+            report, output = build_and_save_report(config, Path(tmp)/'wf')
+            exported = json.loads((output/'hydrology_protocol'/'report.json').read_text())
+            self.assertEqual(exported['protocol']['bootstrap_seed'], 7)
+            self.assertEqual(exported, report['stage_reports']['hydrology_protocol'])
 
 
 if __name__ == '__main__':
