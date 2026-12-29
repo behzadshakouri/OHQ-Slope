@@ -34,24 +34,36 @@ tests/test_a1_hydrology_protocol.py.
 Scope
 -----
 Built: sensor_period_statistics / source_hydrology_protocol (the bounded
-304 family above, for P2-P5 pore pressure only), a raw-vs-positive-part
-variant relationship guard (_verify_positive_part_relationship -- so a
-variant name cannot silently substitute a different observation operator;
-the signed/raw diagnostic itself remains a_calibration_objective's own
-separate signed_pressure_diagnostic, not duplicated here, since validate.py's
-own stat() never operates on raw values either), explicit null+reason for
-every statistic that can be undefined (zero variance/mean/peak, or fewer
-than 8 samples for the block bootstrap -- never a bare NaN or a fabricated
-zero/pass), source_pass_fit/source_pass_held_out criterion flags (fit
-requires BOTH the full-mesh and fine-mesh fit-window NRMSE <=15%; held-out
-requires the split held-out window NRMSE <=15%; these are SOURCE-PROTOCOL
-flags, not new native/physical qualification gates), and a JSON-config-
-driven CLI (reusing case_report.load_run for completed-run/hash/schema
-validation and reference_history.compare as the authoritative cross-check
-for each sensor/period's own n/bias/rmse/max_absolute, plus
+304 family above, for P2-P5 pore pressure only); a raw-vs-positive-part
+variant relationship guard (_verify_positive_part_relationship -- exact
+equality, not a tolerance band, since the real archive's own variants
+satisfy it bit-for-bit) so a variant name cannot silently substitute a
+different observation operator; a source quarter-hour-grid registration
+check (_assert_registered_grid, against _QUARTER_HOUR_GRID) so a
+model/observation PAIR agreeing with EACH OTHER on a short or irregular
+set of times cannot silently pass -- the block bootstrap's own block-of-8
+is only "2h" on the actual uniform grid; a raw/signed diagnostic PERSISTED
+per sensor/period (_raw_signed_diagnostic, reusing reference_history
+.compare directly on the *_raw variant -- not a new raw-stat/bootstrap
+family, and not a duplicate of a1_calibration_objective's own separate
+signed_pressure_diagnostic) explicitly kept separate from the clipped
+source metrics; explicit null+reason for every statistic that can be
+undefined (zero variance/mean/peak, or fewer than 8 samples for the block
+bootstrap -- never a bare NaN or a fabricated zero/pass); explicit
+methodological limits carried as data (METHODOLOGICAL_LIMITS, in every
+report, not just this docstring); source_pass_fit/source_pass_held_out
+criterion flags (fit requires BOTH the full-mesh and fine-mesh fit-window
+NRMSE <=15%; held-out requires the split held-out window NRMSE <=15%;
+these are SOURCE-PROTOCOL flags, not new native/physical qualification
+gates); an inspectable pressure/period view (write_pressure_period_view --
+all four sensors, actual time axis, cal/held-out boundary marked); and a
+JSON-config-driven CLI (reusing case_report.load_run for completed-run/
+hash/schema validation and reference_history.compare as the authoritative
+cross-check for each sensor/period's own n/bias/rmse/max_absolute, plus
 external_cases.new_output's output/source disjointness guard and its own
 --config-file guard) that runs this protocol against an existing completed
-history and saves report.json, a CSV table and a short markdown summary.
+history and saves report.json, an effective_config.json, a CSV table, a
+markdown summary and the pressure/period view PNG.
 
 Not built (future work, not authorized here): validate.py's regression
 slope/intercept (scipy-blocked, see above), Shapiro normality, the Eq. 7
@@ -87,10 +99,37 @@ FINE_VARIANT, FINE_RAW_VARIANT = 'fine', 'fine_raw'
 # 0-20h inclusive, held_out = split (20,26]h -- after_h exclusive/through_h
 # inclusive, exactly reference_history.compare's own window contract.
 PERIODS = {
-    'fit': dict(after_h=None, through_h=26.0, variant=FIT_VARIANT),
-    'cal': dict(after_h=None, through_h=20.0, variant=CAL_HELD_OUT_VARIANT),
-    'held_out': dict(after_h=20.0, through_h=26.0, variant=CAL_HELD_OUT_VARIANT),
+    'fit': dict(after_h=None, through_h=26.0, variant=FIT_VARIANT, raw_variant=FIT_RAW_VARIANT),
+    'cal': dict(after_h=None, through_h=20.0, variant=CAL_HELD_OUT_VARIANT, raw_variant=CAL_HELD_OUT_RAW_VARIANT),
+    'held_out': dict(after_h=20.0, through_h=26.0, variant=CAL_HELD_OUT_VARIANT, raw_variant=CAL_HELD_OUT_RAW_VARIANT),
 }
+# The source's own quarter-hour time grid (Milad_delivery_2026-12-20's
+# common.py: `T = np.arange(0, 26.01, 0.25)`, 105 points 0..26h inclusive --
+# reproduced here as a plain formula, not imported: common.py's own obs()
+# does a relative-path CSV glob this project does not rely on, and this is
+# the EXPECTED registered-sample grid to check against, never used to
+# interpolate/regrid/fabricate a value). Verified exactly equal to the real
+# archive's own registered times (every variant, every sensor). Codex's
+# A13: a block of 8 samples means 2h ONLY on this actual uniform grid, so
+# every sensor/variant must be checked against it directly -- a mere
+# model/observation key-agreement check (_matched_arrays) could otherwise
+# silently pass with the same sample missing on BOTH sides.
+_QUARTER_HOUR_GRID = tuple(round(i*0.25, 10) for i in range(105))
+assert len(_QUARTER_HOUR_GRID) == 105 and _QUARTER_HOUR_GRID[0] == 0.0 and _QUARTER_HOUR_GRID[-1] == 26.0
+
+# Methodological limits carried as DATA in every report (Codex's A13), not
+# only as README prose -- so a reader of report.json/report.md itself sees
+# them, not just this module's own documentation.
+METHODOLOGICAL_LIMITS = (
+    'The whole-record (0-26h) observed peak is used as the NRMSE denominator for every period, '
+    'including cal/held-out -- this intentionally uses information from inside the held-out '
+    'window, so this is not a leakage-free independent forecasting validation protocol.',
+    'The moving-block bootstrap 95% RMSE CIs are seeded-reproducible interval estimates of this '
+    'archived comparison only; they are not forecast or conformal prediction intervals and are '
+    'not a claim about future/unseen data.',
+    "This reproduces the source script's own archived-history comparison exactly; it is archive "
+    'reproduction, not independent physical validation against field data.',
+)
 # Canonical traversal order for the shared-RNG bootstrap: sensor outer loop,
 # then period inner loop, EXACTLY mirroring validate.py's own nested
 # dict/list-comprehension order (`for k in KEYS: {p: stat(...) for p, ... in
@@ -143,23 +182,63 @@ def _matched_arrays(rows, model_variant, sensor, after_h, through_h):
 
 
 def _verify_positive_part_relationship(rows, variant, raw_variant, sensor):
-    """Confirms `variant` truly is max(`raw_variant`, 0) pointwise for this
-    sensor over the WHOLE history (not just one window), so a caller cannot
-    silently pass a positive-part variant that does not actually correspond
-    to the declared raw variant -- a different observation operator under a
-    same-looking name. This is a guard, not a statistic: validate.py's own
-    stat() never runs on raw values either, so no separate raw statistic
-    family is computed here (the signed diagnostic stays
-    a1_calibration_objective.signed_pressure_diagnostic's own, not
-    duplicated)."""
+    """Confirms `variant` is EXACTLY max(`raw_variant`, 0) pointwise for
+    this sensor over the WHOLE history (not just one window), so a caller
+    cannot silently pass a positive-part variant that does not actually
+    correspond to the declared raw variant -- a different observation
+    operator under a same-looking name. Exact equality, not a tolerance
+    band: the real archive's own serialized full/split/fine variants match
+    their _raw counterparts' positive part bit-for-bit (verified directly,
+    worst diff 0.0 across every sensor/variant/time); Codex's A13 is
+    explicit that no arbitrary acceptance band should be introduced here to
+    paper over a genuine difference, were one ever found. This is a guard,
+    not a statistic: validate.py's own stat() never runs on raw values
+    either, so no separate raw STATISTIC family is computed here -- the
+    raw/signed DIAGNOSTIC persisted per period (see
+    _raw_signed_diagnostic) reuses compare() directly rather than
+    duplicating a1_calibration_objective.signed_pressure_diagnostic's own
+    kernel."""
     clipped = dict(_series(rows, variant, sensor))
     raw = dict(_series(rows, raw_variant, sensor))
     if not clipped or set(clipped) != set(raw):
         raise ValueError(f"{sensor}: variants '{variant}'/'{raw_variant}' have missing or mismatched time keys.")
     for t, clipped_v in clipped.items():
-        if abs(clipped_v - max(raw[t], 0.0)) > 1e-9:
-            raise ValueError(f"{sensor}: variant '{variant}' is not the positive part of '{raw_variant}' "
+        if clipped_v != max(raw[t], 0.0):
+            raise ValueError(f"{sensor}: variant '{variant}' is not exactly the positive part of '{raw_variant}' "
                               f'at t={t}h ({clipped_v!r} != max({raw[t]!r}, 0)).')
+
+
+def _assert_registered_grid(rows, variant, sensor):
+    """Checks this sensor's ACTUAL registered times for `variant` against
+    the source's own quarter-hour grid (_QUARTER_HOUR_GRID) exactly -- not
+    a regridded/fabricated substitute, just confirming what should already
+    be there is. Checked once per (sensor, variant) against the FULL
+    105-point 0..26h grid: sufficient for every period's own sub-window
+    too, since each period is just a contiguous time-filter of this same
+    verified series (fit = all of it, cal/held_out = a prefix/suffix)."""
+    actual = tuple(t for t, _ in _series(rows, variant, sensor))
+    if actual != _QUARTER_HOUR_GRID:
+        actual_set = set(actual)
+        missing = sorted(set(_QUARTER_HOUR_GRID) - actual_set)
+        extra = sorted(actual_set - set(_QUARTER_HOUR_GRID))
+        raise ValueError(f"{sensor}/{variant}: registered times are not exactly the source's own quarter-hour "
+                          f"grid (common.py's T, {len(_QUARTER_HOUR_GRID)} points, 0..26h); {len(actual)} present, "
+                          f"missing={missing[:5]}{'...' if len(missing) > 5 else ''}, "
+                          f"unexpected={extra[:5]}{'...' if len(extra) > 5 else ''}.")
+
+
+def _raw_signed_diagnostic(rows, raw_variant, sensor, after_h, through_h):
+    """The ORIGINAL signed (unclipped) pressure error for one sensor/
+    window, reusing reference_history.compare directly on the raw variant
+    -- stays separate from the positive-part source metrics (Codex's 303/
+    A13), and reuses the existing comparison kernel rather than
+    duplicating it (no new raw-stat/bootstrap family: just compare()'s own
+    n/bias/rmse/max_absolute, persisted alongside the clipped source
+    metrics for the SAME period window)."""
+    result = compare(_pressure_rows(rows, raw_variant), _pressure_rows(rows, OBSERVATION_VARIANT),
+                      raw_variant, OBSERVATION_VARIANT, after_h=after_h, through_h=through_h)
+    entry = next(e for e in result['by_location'] if e['location_id'] == sensor)
+    return dict(n=entry['n'], bias=entry['bias'], rmse=entry['rmse'], max_absolute=entry['max_absolute'])
 
 
 def _block_bootstrap_rmse_ci(errors, rng):
@@ -252,6 +331,10 @@ def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
                                   (FINE_VARIANT, FINE_RAW_VARIANT)):
         for sensor in SENSORS:
             _verify_positive_part_relationship(history_rows, variant, raw_variant, sensor)
+            _assert_registered_grid(history_rows, variant, sensor)
+            _assert_registered_grid(history_rows, raw_variant, sensor)
+    for sensor in SENSORS:
+        _assert_registered_grid(history_rows, OBSERVATION_VARIANT, sensor)
 
     cross_by_period = {period: compare(_pressure_rows(history_rows, spec['variant']),
                                         _pressure_rows(history_rows, OBSERVATION_VARIANT),
@@ -271,6 +354,8 @@ def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
             stat_out = _stat(o, m, rng, peak)
             cross_entry = next(e for e in cross_by_period[period]['by_location'] if e['location_id'] == sensor)
             _cross_check(stat_out, cross_entry, sensor, period)
+            stat_out['raw_signed_diagnostic'] = _raw_signed_diagnostic(
+                history_rows, spec['raw_variant'], sensor, spec['after_h'], spec['through_h'])
             periods_out[period] = stat_out
         fine_o, fine_m = _matched_arrays(history_rows, FINE_VARIANT, sensor, None, 26.0)
         fine_rmse = float(np.sqrt(np.mean((fine_m-fine_o)**2)))
@@ -289,7 +374,7 @@ def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
 def source_hydrology_protocol(history_rows, seed=BOOTSTRAP_SEED):
     return dict(schema=SCHEMA, sensors=list(SENSORS), pressure_unit='kPa', bootstrap_seed=seed,
                 bootstrap_block=BOOTSTRAP_BLOCK, bootstrap_draws=BOOTSTRAP_DRAWS,
-                nrmse_pass_pct=NRMSE_PASS_PCT,
+                nrmse_pass_pct=NRMSE_PASS_PCT, limits=list(METHODOLOGICAL_LIMITS),
                 periods=dict(fit=dict(after_h_exclusive=None, through_h_inclusive=26.0),
                              cal=dict(after_h_exclusive=None, through_h_inclusive=20.0),
                              held_out=dict(after_h_exclusive=20.0, through_h_inclusive=26.0)),
@@ -322,20 +407,25 @@ def _fmt(value, spec='.4g'):
 def write_csv_table(output, protocol):
     path = output/'sensor_period_statistics.csv'
     fields = ('sensor', 'period', 'n', 'bias_kPa', 'mae_kPa', 'rmse_kPa', 'max_abs_kPa', 'nrmse_pct',
-              'r2', 'nse', 'kge', 'rmse_ci95_lo_kPa', 'rmse_ci95_hi_kPa')
+              'r2', 'nse', 'kge', 'rmse_ci95_lo_kPa', 'rmse_ci95_hi_kPa',
+              'raw_signed_bias_kPa', 'raw_signed_rmse_kPa', 'raw_signed_max_abs_kPa')
     with path.open('w', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for sensor, entry in protocol['by_sensor'].items():
             for period in PERIOD_ORDER:
                 s = entry['periods'][period]
+                raw = s['raw_signed_diagnostic']
                 writer.writerow(dict(sensor=sensor, period=period, n=s['n'], bias_kPa=s['bias'], mae_kPa=s['mae'],
                                       rmse_kPa=s['rmse'], max_abs_kPa=s['max_abs'], nrmse_pct=s['nrmse_pct'],
                                       r2=s['r2'], nse=s['nse'], kge=s['kge'],
-                                      rmse_ci95_lo_kPa=s['rmse_ci95_lo'], rmse_ci95_hi_kPa=s['rmse_ci95_hi']))
+                                      rmse_ci95_lo_kPa=s['rmse_ci95_lo'], rmse_ci95_hi_kPa=s['rmse_ci95_hi'],
+                                      raw_signed_bias_kPa=raw['bias'], raw_signed_rmse_kPa=raw['rmse'],
+                                      raw_signed_max_abs_kPa=raw['max_absolute']))
             writer.writerow(dict(sensor=sensor, period='fine_0_26h_diagnostic', n='', bias_kPa='', mae_kPa='',
                                   rmse_kPa='', max_abs_kPa='', nrmse_pct=entry['fine_nrmse_pct'],
-                                  r2='', nse='', kge='', rmse_ci95_lo_kPa='', rmse_ci95_hi_kPa=''))
+                                  r2='', nse='', kge='', rmse_ci95_lo_kPa='', rmse_ci95_hi_kPa='',
+                                  raw_signed_bias_kPa='', raw_signed_rmse_kPa='', raw_signed_max_abs_kPa=''))
     return path
 
 
@@ -349,19 +439,58 @@ def write_markdown_summary(output, report):
               f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)",
               f"Bootstrap: seed={protocol['bootstrap_seed']}, block={protocol['bootstrap_block']}, "
-              f"draws={protocol['bootstrap_draws']}; NRMSE pass <= {protocol['nrmse_pass_pct']}%.", '',
-              '| sensor | period | n | bias (kPa) | RMSE (kPa) | NRMSE (%) | R2 | NSE | KGE |',
-              '|---|---|---|---|---|---|---|---|---|']
+              f"draws={protocol['bootstrap_draws']}; NRMSE pass <= {protocol['nrmse_pass_pct']}%.",
+              '', 'Pressure/period view: `pressure_period_view.png`.', '',
+              '| sensor | period | n | bias (kPa) | RMSE (kPa) | NRMSE (%) | R2 | NSE | KGE | '
+              'raw signed bias (kPa) | raw signed RMSE (kPa) |',
+              '|---|---|---|---|---|---|---|---|---|---|---|']
     for sensor, entry in protocol['by_sensor'].items():
         for period in PERIOD_ORDER:
             s = entry['periods'][period]
+            raw = s['raw_signed_diagnostic']
             lines.append(f"| {sensor} | {period} | {s['n']} | {_fmt(s['bias'])} | {_fmt(s['rmse'])} | "
-                          f"{_fmt(s['nrmse_pct'])} | {_fmt(s['r2'])} | {_fmt(s['nse'])} | {_fmt(s['kge'])} |")
-        lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | |")
+                          f"{_fmt(s['nrmse_pct'])} | {_fmt(s['r2'])} | {_fmt(s['nse'])} | {_fmt(s['kge'])} | "
+                          f"{_fmt(raw['bias'])} | {_fmt(raw['rmse'])} |")
+        lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | | | |")
         lines.append(f"| {sensor} | **source_pass_fit={entry['source_pass_fit']}, "
-                      f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | |")
+                      f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | | | |")
+    lines += ['', '## Methodological limits', '']
+    lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
     (output/'report.md').write_text('\n'.join(lines))
+
+
+def write_pressure_period_view(output, history_rows):
+    """One inspectable pressure/period view (Codex's 303/A13): all four
+    sensors' observations vs. the fit-window ('full') and cal/held-out-
+    window ('split') model series, actual time axis in hours, the
+    cal/held-out boundary (t=20h) marked and the held-out window (20,26]h
+    shaded. Mirrors case_report.write_plots's own style; not one of
+    validate.py's own publication figures (still out of scope)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex=True)
+    for ax, sensor in zip(axes.ravel(), SENSORS):
+        t_obs, v_obs = zip(*_series(history_rows, OBSERVATION_VARIANT, sensor))
+        t_full, v_full = zip(*_series(history_rows, FIT_VARIANT, sensor))
+        t_split, v_split = zip(*_series(history_rows, CAL_HELD_OUT_VARIANT, sensor))
+        ax.axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+        ax.axvline(20.0, color='gray', lw=0.8, ls=':')
+        ax.plot(t_obs, v_obs, color='black', lw=1.4, label='observations')
+        ax.plot(t_full, v_full, color='#d55e00', ls='--', lw=1.1, label='full (fit, 0-26h)')
+        ax.plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.0, label='split (cal 0-20h / held-out (20,26]h)')
+        ax.set_title(sensor, fontsize=9, loc='left')
+        ax.set_xlabel('Time (h)')
+        ax.set_ylabel('Pore pressure (kPa)')
+    axes.ravel()[0].legend(fontsize=6.5, frameon=False, loc='upper left')
+    fig.suptitle('Source-protocol archive replay (not physical validation); shaded = held-out (20,26]h',
+                 fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    path = output/'pressure_period_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
 
 
 def _assert_disjoint_from_config(output, config_path):
@@ -376,10 +505,15 @@ def _assert_disjoint_from_config(output, config_path):
 def build_and_save_report(config, output):
     report = run_task(config)
     run_dir = Path(config['run']).resolve()
+    _, history_rows = load_run(run_dir)
     output = new_output(output, source=run_dir)
+    effective_config = dict(run=str(run_dir), case_id=report['case_id'],
+                             bootstrap_seed=report['protocol']['bootstrap_seed'])
+    write_json(output/'effective_config.json', effective_config)
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])
     write_markdown_summary(output, report)
+    write_pressure_period_view(output, history_rows)
     return report, output
 
 

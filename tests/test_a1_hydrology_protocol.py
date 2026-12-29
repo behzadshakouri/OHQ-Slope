@@ -6,11 +6,12 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from validation.a1_hydrology_protocol import (PERIOD_ORDER, SENSORS,
-    _block_bootstrap_rmse_ci, _matched_arrays, _stat, _verify_positive_part_relationship,
+from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, PERIOD_ORDER, SENSORS,
+    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _raw_signed_diagnostic,
+    _stat, _verify_positive_part_relationship,
     main, run_task, sensor_period_statistics, source_hydrology_protocol)
 from validation.external_cases import A1_CASE
-from validation.reference_history import read_history, row, sha256, write_history, write_json
+from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
@@ -99,21 +100,29 @@ class StatFormulaTests(unittest.TestCase):
         self.assertEqual(a, b)
 
 
-# A 14-point grid (step 2h, 0..26) shared by the structural tests below:
-# fit (through_h=26 incl.) sees all 14; cal (through_h=20 incl.) sees 11
-# (t=0..20); held_out ((20,26] excl./incl.) sees only 3 (t=22,24,26) --
-# deliberately BELOW BOOTSTRAP_BLOCK(8), so this single fixture exercises
-# both the defined (fit/cal) and undefined (held_out) bootstrap paths via
-# the real fixed period boundaries, with no special-casing.
-_TIMES = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0]
-_OBS = [1.0, 2.0, 3.0, 2.0, 4.0, 3.0, 5.0, 4.0, 6.0, 5.0, 7.0, 6.0, 8.0, 7.0]
-# full/_raw: matches observations closely but with one negative raw value
-# at t=0 (so the positive-part clip is nontrivial) and small, varying error.
-_FULL_RAW = [-0.5, 2.2, 2.8, 2.3, 3.7, 3.2, 4.8, 4.3, 5.7, 5.2, 6.8, 6.3, 7.8, 7.2]
-_FINE_RAW = [-0.6, 2.1, 2.9, 2.2, 3.8, 3.1, 4.9, 4.2, 5.8, 5.1, 6.9, 6.2, 7.9, 7.1]
-# split/_raw: matches well for t<=20, then diverges sharply in the held-out
-# window (t=22,24,26) so held_out's own stats are non-degenerate.
-_SPLIT_RAW = [-0.4, 1.9, 3.1, 1.8, 4.1, 2.9, 5.1, 3.9, 6.1, 4.9, 7.1, 20.0, -5.0, 30.0]
+# The source's OWN quarter-hour grid (105 points, 0..26h -- see the
+# module's _QUARTER_HOUR_GRID/_assert_registered_grid, added per Codex's
+# A13: a history on any other grid is now rejected outright, so every
+# structural fixture must use this exact grid too). fit sees all 105;
+# cal (through_h=20 incl.) sees 81 (indices 0..80); held_out ((20,26]
+# excl./incl.) sees the remaining 24 (indices 81..104) -- both comfortably
+# >= BOOTSTRAP_BLOCK(8), so (unlike an arbitrary coarser grid) the bootstrap
+# is always defined for every period on a real quarter-hour history; the
+# <8-sample-undefined path is covered directly at the unit level instead
+# (test_bootstrap_ci_undefined_below_block_size above).
+_TIMES = tuple(round(i*0.25, 10) for i in range(105))
+_OBS = tuple(2.0 + 0.5*math.sin(i*0.3) + 0.02*i for i in range(105))
+# full/_raw: obs shifted down (guarantees negative raw values early on, so
+# the positive-part clip is nontrivial) plus a small varying perturbation.
+_FULL_RAW = tuple(v - 2.3 + 0.1*math.cos(i*0.37) for i, v in enumerate(_OBS))
+_FINE_RAW = tuple(v - 2.35 + 0.1*math.cos(i*0.33) for i, v in enumerate(_OBS))
+# split/_raw: shifted down like full/fine through cal (i<=80, t<=20h --
+# guarantees negative values there too, same as full/fine_raw, so the
+# positive-part clip genuinely bites for 'split' as well), then diverges
+# sharply for held_out (i>80) so held_out's own stats are non-degenerate
+# and clearly distinguishable from cal's.
+_SPLIT_RAW = tuple((v - 2.1 + 0.1*math.cos(i*0.41)) if i <= 80 else (v + 8.0 + 0.1*math.sin(i))
+                    for i, v in enumerate(_OBS))
 
 
 def _structural_history():
@@ -139,7 +148,7 @@ class PositivePartRelationshipTests(unittest.TestCase):
         for r in rows:
             if r['variant'] == 'full' and r['location_id'] == 'P2' and r['time_h'] == 0.0:
                 r['value'] = 99.0  # no longer max(full_raw, 0) == max(-0.5, 0) == 0.0
-        with self.assertRaisesRegex(ValueError, 'is not the positive part'):
+        with self.assertRaisesRegex(ValueError, 'is not exactly the positive part'):
             _verify_positive_part_relationship(rows, 'full', 'full_raw', 'P2')
 
     def test_rejects_mismatched_time_keys(self):
@@ -148,22 +157,88 @@ class PositivePartRelationshipTests(unittest.TestCase):
             _verify_positive_part_relationship(rows, 'full', 'full_raw', 'P2')
 
 
+class RegisteredGridTests(unittest.TestCase):
+    """Codex's A13: a block of 8 samples means 2h ONLY on the actual
+    quarter-hour grid, so every sensor/variant must be checked against it
+    directly -- not just paired agreement with its own counterpart."""
+
+    def test_accepts_the_real_quarter_hour_grid(self):
+        rows = _structural_history()
+        _assert_registered_grid(rows, 'observations', 'P2')  # must not raise
+        _assert_registered_grid(rows, 'full', 'P2')
+        _assert_registered_grid(rows, 'full_raw', 'P2')
+
+    def test_rejects_a_missing_sample(self):
+        rows = [r for r in _structural_history() if not (r['variant'] == 'full' and r['location_id'] == 'P3' and r['time_h'] == 13.0)]
+        with self.assertRaisesRegex(ValueError, 'not exactly the source'):
+            _assert_registered_grid(rows, 'full', 'P3')
+
+    def test_rejects_an_irregular_grid_even_with_the_same_sample_count(self):
+        # Same COUNT (105) as the real grid, but shifted by one quarter-
+        # hour throughout -- a mere count check would miss this.
+        rows = [row(r['time_h'] + 0.25 if r['variant'] == 'full' and r['location_id'] == 'P2' else r['time_h'],
+                    r['quantity'], r['location_id'], r['variant'], r['value'])
+                for r in _structural_history()]
+        with self.assertRaisesRegex(ValueError, 'not exactly the source'):
+            _assert_registered_grid(rows, 'full', 'P2')
+
+
+class RawSignedDiagnosticTests(unittest.TestCase):
+    """Codex's 303/A13: the original signed-pressure diagnostic must be
+    PERSISTED per sensor/period, reusing compare() directly (not a new
+    raw-stat/bootstrap kernel) and kept separate from the clipped source
+    metrics."""
+
+    def test_matches_an_independent_compare_call_on_the_raw_variant(self):
+        rows = _structural_history()
+        got = _raw_signed_diagnostic(rows, 'full_raw', 'P2', after_h=None, through_h=26.0)
+        expected = compare([r for r in rows if r['variant'] == 'full_raw' and r['quantity'] == 'pore_pressure'],
+                            [r for r in rows if r['variant'] == 'observations' and r['quantity'] == 'pore_pressure'],
+                            'full_raw', 'observations', after_h=None, through_h=26.0)
+        expected_entry = next(e for e in expected['by_location'] if e['location_id'] == 'P2')
+        self.assertEqual(got, dict(n=expected_entry['n'], bias=expected_entry['bias'], rmse=expected_entry['rmse'],
+                                    max_absolute=expected_entry['max_absolute']))
+
+    def test_persisted_in_every_sensor_period_and_distinct_from_the_clipped_metrics(self):
+        rows = _structural_history()
+        for sensor in SENSORS:
+            for period in PERIOD_ORDER:
+                s = sensor_period_statistics(rows)[sensor]['periods'][period]
+                raw = s['raw_signed_diagnostic']
+                self.assertIn('bias', raw)
+                self.assertIn('rmse', raw)
+                self.assertIn('max_absolute', raw)
+                # The raw (unclipped) comparison must differ from the
+                # clipped source metric whenever clipping actually bit --
+                # this fixture's full/split/fine_raw all go negative early
+                # on, so the fit/cal windows (which include t=0) see this.
+                if period in ('fit', 'cal'):
+                    self.assertNotAlmostEqual(raw['bias'], s['bias'])
+
+    def test_limits_present_in_the_protocol_report(self):
+        rows = _structural_history()
+        report = source_hydrology_protocol(rows)
+        self.assertEqual(report['limits'], list(METHODOLOGICAL_LIMITS))
+        self.assertTrue(any('leakage' in limit or 'held-out' in limit for limit in report['limits']))
+        self.assertTrue(any('conformal' in limit for limit in report['limits']))
+        self.assertTrue(any('not independent physical validation' in limit for limit in report['limits']))
+
+
 class SensorPeriodStatisticsTests(unittest.TestCase):
     def test_fixed_period_sample_counts_and_boundary(self):
         rows = _structural_history()
         by_sensor = sensor_period_statistics(rows)
         p2 = by_sensor['P2']['periods']
-        self.assertEqual(p2['fit']['n'], 14)
-        self.assertEqual(p2['cal']['n'], 11)
-        self.assertEqual(p2['held_out']['n'], 3)  # (20,26]: t=22,24,26 only -- t=20 itself excluded
+        self.assertEqual(p2['fit']['n'], 105)
+        self.assertEqual(p2['cal']['n'], 81)
+        self.assertEqual(p2['held_out']['n'], 24)  # (20,26]: t=20.25..26.0 -- t=20.0 itself excluded
 
-    def test_bootstrap_defined_for_fit_and_cal_undefined_for_held_out(self):
+    def test_bootstrap_defined_for_every_period_on_a_full_quarter_hour_grid(self):
         rows = _structural_history()
         p2 = sensor_period_statistics(rows)['P2']['periods']
-        self.assertIsNone(p2['fit']['rmse_ci95_undefined_reason'])
-        self.assertIsNone(p2['cal']['rmse_ci95_undefined_reason'])
-        self.assertIsNotNone(p2['held_out']['rmse_ci95_undefined_reason'])
-        self.assertIsNone(p2['held_out']['rmse_ci95_lo'])
+        for period in PERIOD_ORDER:
+            self.assertIsNone(p2[period]['rmse_ci95_undefined_reason'])
+            self.assertIsNotNone(p2[period]['rmse_ci95_lo'])
 
     def test_nrmse_denominator_is_the_whole_record_peak_for_every_period(self):
         rows = _structural_history()
@@ -186,18 +261,18 @@ class SensorPeriodStatisticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sensor_period_statistics(rows)
 
-    def test_rejects_mismatched_observation_model_time_keys(self):
-        # Drop an 'observations' row (not a model row), so the earlier
-        # raw-vs-positive-part guard (which only compares 'full' against
-        # 'full_raw') cannot be the one that raises. The pooled, all-sensor
-        # compare() cross-check (computed once per period, before the
-        # per-sensor loop) is actually what raises first here, with its own
-        # message; _matched_arrays's "time keys differ" message is reached
-        # instead whenever the mismatch is confined to one sensor that
-        # compare()'s OWN pooled keys still happen to satisfy (see the next
-        # test for that case).
+    def test_rejects_an_observation_missing_one_sample(self):
+        # Drop a single 'observations' row for one sensor: _assert_
+        # registered_grid (called for every sensor/variant, before the
+        # pooled compare() cross-check even runs) is what catches this --
+        # every per-sensor grid check passing is what makes compare()'s own
+        # pooled-key check (and _matched_arrays's pairwise one) unreachable
+        # for a plain missing-sample scenario; both remain directly unit-
+        # tested on their own (test_matched_arrays_rejects_a_per_sensor_key
+        # _mismatch_directly below; reference_history.compare's pooled
+        # check is covered in tests/test_a1_calibration_objective.py).
         rows = [r for r in _structural_history() if not (r['variant'] == 'observations' and r['location_id'] == 'P2' and r['time_h'] == 4.0)]
-        with self.assertRaisesRegex(ValueError, 'identical nonempty'):
+        with self.assertRaisesRegex(ValueError, 'not exactly the source'):
             sensor_period_statistics(rows)
 
     def test_matched_arrays_rejects_a_per_sensor_key_mismatch_directly(self):
@@ -209,7 +284,7 @@ class SensorPeriodStatisticsTests(unittest.TestCase):
         # too; so this guard's own raise branch is only reachable by
         # calling it directly (as a defensive per-function contract, e.g.
         # for any future caller that skips the pooled precomputation).
-        rows = _structural_history() + [row(1.0, 'pore_pressure', 'P2', 'observations', 9.0)]
+        rows = _structural_history() + [row(1.1, 'pore_pressure', 'P2', 'observations', 9.0)]  # t=1.1 is off-grid
         with self.assertRaisesRegex(ValueError, 'time keys differ'):
             _matched_arrays(rows, 'full', 'P2', None, 26.0)
 
@@ -335,6 +410,12 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertEqual(report['schema'], 'ohq-slope.a1-hydrology-protocol.v1')
             self.assertTrue((output / 'sensor_period_statistics.csv').is_file())
             self.assertTrue((output / 'report.md').is_file())
+            self.assertTrue((output / 'pressure_period_view.png').is_file())
+            effective = json.loads((output / 'effective_config.json').read_text())
+            self.assertEqual(effective['run'], str(run))
+            self.assertEqual(effective['case_id'], A1_CASE)
+            self.assertEqual(effective['bootstrap_seed'], 1)
+            self.assertIn('Methodological limits', (output / 'report.md').read_text())
 
     def test_cli_rejects_output_already_existing(self):
         with TemporaryDirectory() as tmp:
@@ -432,6 +513,15 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         before = (REAL_RUN / 'manifest.json').read_bytes()
         run_task(dict(run=str(REAL_RUN)))
         self.assertEqual((REAL_RUN / 'manifest.json').read_bytes(), before)
+
+    def test_raw_signed_diagnostic_on_the_real_archive_differs_sharply_for_p2(self):
+        # P2's raw pressure is negative at every real sample (see the test
+        # above), so its raw signed bias/rmse must differ hugely from its
+        # (identically-zero-clipped) positive-part metrics -- the two stay
+        # genuinely separate, not just structurally present.
+        fit = self.by_sensor['P2']['periods']['fit']
+        self.assertNotAlmostEqual(fit['raw_signed_diagnostic']['bias'], fit['bias'])
+        self.assertGreater(fit['raw_signed_diagnostic']['rmse'], fit['rmse'])
 
 
 if __name__ == '__main__':
