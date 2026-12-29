@@ -11,6 +11,9 @@ validate.py computes inside its stat(o, m, rng, peak):
     r2 = corr(o, m)**2 (undefined if either side has zero variance)
     nse = 1 - sum(e^2) / sum((o - mean(o))^2)
     kge = Gupta et al. (2009) (undefined if r2 undefined or mean(o) <= 0)
+    (slope, intercept) = stats.linregress(o, m) -- the ordinary-least-
+        squares fit of m on o (undefined under the SAME zero-variance gate
+        as r/r2)
     (ci_lo, ci_hi) = 95% RMSE CI, moving-block bootstrap: contiguous
         non-wrapping blocks of 8 samples, ceil(n/8) starts, concatenate then
         truncate to n, 1000 draws, a SINGLE shared np.random.default_rng(1)
@@ -27,8 +30,14 @@ source_hydrology_stat_oracles.json (an attributed AST extraction of the
 real stat(), computed on the real completed archive, scipy-free -- see
 oracle_provenance.json: the host's installed numpy (2.2.6) is ABI-
 incompatible with the scipy version validate.py's own environment assumed,
-so the scipy-dependent regression slope/intercept were excluded from the
-oracle and are correspondingly out of scope here) in
+so the scipy-dependent regression slope/intercept were excluded from THAT
+oracle). Worker314 (29 Dec 2026, self-directed) closed this specific gap
+without needing scipy or an oracle run at all: slope/intercept are the
+UNIQUE ordinary-least-squares solution (see _linregress), so a closed-form
+numpy computation is mathematically identical to, not an approximation
+of, what stats.linregress itself would return -- cross-verified against
+numpy.polyfit and numpy.linalg.lstsq (two independent numpy code paths)
+plus hand-derived synthetic cases in
 tests/test_a1_hydrology_protocol.py.
 
 Scope
@@ -49,7 +58,9 @@ family, and not a duplicate of a1_calibration_objective's own separate
 signed_pressure_diagnostic) explicitly kept separate from the clipped
 source metrics; explicit null+reason for every statistic that can be
 undefined (zero variance/mean/peak, or fewer than 8 samples for the block
-bootstrap -- never a bare NaN or a fabricated zero/pass); explicit
+bootstrap -- never a bare NaN or a fabricated zero/pass); the closed-form,
+scipy-free regression slope/intercept (_linregress, Worker314) under that
+same explicit null+reason convention; explicit
 methodological limits carried as data (METHODOLOGICAL_LIMITS, in every
 report, not just this docstring); source_pass_fit/source_pass_held_out
 criterion flags (fit requires BOTH the full-mesh and fine-mesh fit-window
@@ -65,11 +76,13 @@ external_cases.new_output's output/source disjointness guard and its own
 history and saves report.json, an effective_config.json, a CSV table, a
 markdown summary and the pressure/period view PNG.
 
-Not built (future work, not authorized here): validate.py's regression
-slope/intercept (scipy-blocked, see above), Shapiro normality, the Eq. 7
-factor-of-safety reconstruction/depth-fit, onset/peak diagnostics, or its
-own figures/Excel workbook. Running any new forward solve, fitting new
-material parameters, or promoting any result into the native/global
+Not built (future work, not authorized here): validate.py's Shapiro
+normality (needs either scipy, blocked here, or a from-scratch W-statistic
+approximation with no oracle to verify it against -- unlike slope/
+intercept, that is not a closed-form, self-verifying computation), the
+Eq. 7 factor-of-safety reconstruction/depth-fit, onset/peak diagnostics,
+or its own figures/Excel workbook. Running any new forward solve, fitting
+new material parameters, or promoting any result into the native/global
 pipeline or the app/engine pin.
 """
 import argparse
@@ -276,12 +289,31 @@ def _correlation(o, m):
     return float('nan'), f"zero variance in the {' and '.join(zero)} series"
 
 
+def _linregress(o, m):
+    """validate.py's own sl = stats.linregress(o, m) (o on the x-axis, m on
+    y), scipy-free: slope/intercept are the UNIQUE ordinary-least-squares
+    solution, so a closed-form computation is not an approximation of
+    linregress's own slope/intercept, it IS that same quantity (only
+    pvalue/stderr, which this project never uses, would need scipy's own
+    t-distribution). Undefined under the SAME gate stat() already applies
+    to r/r2 (the source's own `if o.std() > 0 and m.std() > 0 else None`),
+    so a zero-variance series cannot fabricate a slope/intercept either."""
+    o_std, m_std = o.std(), m.std()
+    if o_std > 0 and m_std > 0:
+        var_o = float(np.mean((o - o.mean())**2))
+        cov_om = float(np.mean((o - o.mean())*(m - m.mean())))
+        slope = cov_om/var_o
+        return slope, float(m.mean()) - slope*float(o.mean()), None
+    zero = [name for name, std in (('observed', o_std), ('model', m_std)) if std == 0]
+    return None, None, f"zero variance in the {' and '.join(zero)} series"
+
+
 def _stat(o, m, rng, peak):
-    """validate.py's own stat(o, m, rng, peak), scipy-free (no regression
-    slope/intercept -- see module docstring's Scope), 1:1 with
-    Progress/303's extracted_source_stat_no_regression.py. `peak` is ALWAYS
-    the whole 0-26h observation record's own max (see
-    sensor_period_statistics), never this window's own max. Every
+    """validate.py's own stat(o, m, rng, peak), scipy-free (closed-form OLS
+    for slope/intercept -- see _linregress), 1:1 with Progress/303's
+    extracted_source_stat_no_regression.py plus the 314-added slope/
+    intercept. `peak` is ALWAYS the whole 0-26h observation record's own
+    max (see sensor_period_statistics), never this window's own max. Every
     statistic that can be undefined carries an explicit `*_undefined_reason`
     (None when defined) instead of a bare NaN or a fabricated zero/pass."""
     e = m - o
@@ -301,11 +333,13 @@ def _stat(o, m, rng, peak):
         kge, kge_reason = None, r_reason or 'whole-window observed series mean is not positive'
     nrmse_pct, nrmse_reason = _nrmse(rmse, peak)
     ci_lo, ci_hi, ci_reason = _block_bootstrap_rmse_ci(e, rng)
+    slope, intercept, slope_reason = _linregress(o, m)
     return dict(n=n, bias=float(e.mean()), mae=float(np.abs(e).mean()), rmse=rmse, max_abs=float(np.abs(e).max()),
                 nrmse_pct=nrmse_pct, nrmse_undefined_reason=nrmse_reason,
                 r2=r2, r2_undefined_reason=r_reason,
                 nse=nse, nse_undefined_reason=nse_reason,
                 kge=kge, kge_undefined_reason=kge_reason,
+                slope=slope, intercept=intercept, slope_intercept_undefined_reason=slope_reason,
                 rmse_ci95_lo=ci_lo, rmse_ci95_hi=ci_hi, rmse_ci95_undefined_reason=ci_reason)
 
 
@@ -407,7 +441,7 @@ def _fmt(value, spec='.4g'):
 def write_csv_table(output, protocol):
     path = output/'sensor_period_statistics.csv'
     fields = ('sensor', 'period', 'n', 'bias_kPa', 'mae_kPa', 'rmse_kPa', 'max_abs_kPa', 'nrmse_pct',
-              'r2', 'nse', 'kge', 'rmse_ci95_lo_kPa', 'rmse_ci95_hi_kPa',
+              'r2', 'nse', 'kge', 'slope', 'intercept', 'rmse_ci95_lo_kPa', 'rmse_ci95_hi_kPa',
               'raw_signed_bias_kPa', 'raw_signed_rmse_kPa', 'raw_signed_max_abs_kPa')
     with path.open('w', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -419,12 +453,14 @@ def write_csv_table(output, protocol):
                 writer.writerow(dict(sensor=sensor, period=period, n=s['n'], bias_kPa=s['bias'], mae_kPa=s['mae'],
                                       rmse_kPa=s['rmse'], max_abs_kPa=s['max_abs'], nrmse_pct=s['nrmse_pct'],
                                       r2=s['r2'], nse=s['nse'], kge=s['kge'],
+                                      slope=s['slope'], intercept=s['intercept'],
                                       rmse_ci95_lo_kPa=s['rmse_ci95_lo'], rmse_ci95_hi_kPa=s['rmse_ci95_hi'],
                                       raw_signed_bias_kPa=raw['bias'], raw_signed_rmse_kPa=raw['rmse'],
                                       raw_signed_max_abs_kPa=raw['max_absolute']))
             writer.writerow(dict(sensor=sensor, period='fine_0_26h_diagnostic', n='', bias_kPa='', mae_kPa='',
                                   rmse_kPa='', max_abs_kPa='', nrmse_pct=entry['fine_nrmse_pct'],
-                                  r2='', nse='', kge='', rmse_ci95_lo_kPa='', rmse_ci95_hi_kPa='',
+                                  r2='', nse='', kge='', slope='', intercept='',
+                                  rmse_ci95_lo_kPa='', rmse_ci95_hi_kPa='',
                                   raw_signed_bias_kPa='', raw_signed_rmse_kPa='', raw_signed_max_abs_kPa=''))
     return path
 
@@ -434,26 +470,26 @@ def write_markdown_summary(output, report):
     lines = [f"# A1 hydrology-only source evaluation protocol: {report['case_id']}", '',
               'Label: **source-protocol reproduction** of a subset of '
               "validate.py's own stat() -- not physical validation, not a new solve. "
-              'Out of scope: regression slope/intercept (scipy ABI-blocked on this host), '
-              'Shapiro normality, FS reconstruction, onset diagnostics, figures/workbook.', '',
+              'Out of scope: Shapiro normality, FS reconstruction, onset diagnostics, workbook.', '',
               f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)",
               f"Bootstrap: seed={protocol['bootstrap_seed']}, block={protocol['bootstrap_block']}, "
               f"draws={protocol['bootstrap_draws']}; NRMSE pass <= {protocol['nrmse_pass_pct']}%.",
               '', 'Pressure/period view: `pressure_period_view.png`.', '',
-              '| sensor | period | n | bias (kPa) | RMSE (kPa) | NRMSE (%) | R2 | NSE | KGE | '
+              '| sensor | period | n | bias (kPa) | RMSE (kPa) | NRMSE (%) | R2 | NSE | KGE | slope | intercept | '
               'raw signed bias (kPa) | raw signed RMSE (kPa) |',
-              '|---|---|---|---|---|---|---|---|---|---|---|']
+              '|---|---|---|---|---|---|---|---|---|---|---|---|---|']
     for sensor, entry in protocol['by_sensor'].items():
         for period in PERIOD_ORDER:
             s = entry['periods'][period]
             raw = s['raw_signed_diagnostic']
             lines.append(f"| {sensor} | {period} | {s['n']} | {_fmt(s['bias'])} | {_fmt(s['rmse'])} | "
                           f"{_fmt(s['nrmse_pct'])} | {_fmt(s['r2'])} | {_fmt(s['nse'])} | {_fmt(s['kge'])} | "
+                          f"{_fmt(s['slope'])} | {_fmt(s['intercept'])} | "
                           f"{_fmt(raw['bias'])} | {_fmt(raw['rmse'])} |")
-        lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | | | |")
+        lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | | | | | |")
         lines.append(f"| {sensor} | **source_pass_fit={entry['source_pass_fit']}, "
-                      f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | | | |")
+                      f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | | | | | |")
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')

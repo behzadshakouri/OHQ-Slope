@@ -36,6 +36,50 @@ class StatFormulaTests(unittest.TestCase):
         self.assertAlmostEqual(got['nrmse_pct'], 100 * math.sqrt(2 / 3) / 3.0)
         self.assertIsNone(got['nrmse_undefined_reason'])
 
+    def test_hand_verified_slope_and_intercept(self):
+        # Same o=[1,2,3], m=[0,3,3] oracle as above. OLS of m on o:
+        # cov(o,m)=mean([(1-2)(0-2),(2-2)(3-2),(3-2)(3-2)])=mean([2,0,1])=1
+        # var(o)=mean([1,0,1])=2/3 -> slope=1/(2/3)=1.5, intercept=2-1.5*2=-1.
+        o, m = np.array([1.0, 2.0, 3.0]), np.array([0.0, 3.0, 3.0])
+        rng = np.random.default_rng(1)
+        got = _stat(o, m, rng, peak=3.0)
+        self.assertAlmostEqual(got['slope'], 1.5)
+        self.assertAlmostEqual(got['intercept'], -1.0)
+        self.assertIsNone(got['slope_intercept_undefined_reason'])
+        # Cross-check the SAME two arrays against two independent numpy
+        # code paths (polyfit, lstsq) -- not just the hand derivation.
+        slope_pf, intercept_pf = np.polyfit(o, m, 1)
+        self.assertAlmostEqual(got['slope'], slope_pf)
+        self.assertAlmostEqual(got['intercept'], intercept_pf)
+        A = np.vstack([o, np.ones_like(o)]).T
+        slope_ls, intercept_ls = np.linalg.lstsq(A, m, rcond=None)[0]
+        self.assertAlmostEqual(got['slope'], slope_ls)
+        self.assertAlmostEqual(got['intercept'], intercept_ls)
+
+    def test_slope_and_intercept_are_exact_on_a_perfectly_linear_series(self):
+        # By construction m = 2*o + 5 exactly for every point -> the UNIQUE
+        # OLS solution is exactly slope=2, intercept=5 (zero residual), not
+        # just close to it.
+        o = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+        m = 2.0*o + 5.0
+        rng = np.random.default_rng(1)
+        got = _stat(o, m, rng, peak=15.0)
+        self.assertAlmostEqual(got['slope'], 2.0, places=10)
+        self.assertAlmostEqual(got['intercept'], 5.0, places=10)
+        # NOTE: rmse here is stat()'s own m-o error, NOT the regression
+        # residual -- a perfect o/m linear relationship does not make it 0.
+
+    def test_slope_and_intercept_undefined_when_observed_series_has_zero_variance(self):
+        # SAME fixture as the r2/kge zero-variance test above: the source's
+        # own stat() guards slope/intercept with the identical condition
+        # (`if o.std() > 0 and m.std() > 0 else None`) it uses for sl.
+        o, m = np.array([2.0, 2.0, 2.0, 2.0]), np.array([1.0, 2.0, 3.0, 2.5])
+        rng = np.random.default_rng(1)
+        got = _stat(o, m, rng, peak=2.0)
+        self.assertIsNone(got['slope'])
+        self.assertIsNone(got['intercept'])
+        self.assertIn('zero variance', got['slope_intercept_undefined_reason'])
+
     def test_nrmse_uses_the_peak_argument_not_this_windows_own_max(self):
         # A caller passing a WHOLE-RECORD peak that is larger than this
         # window's own observed max must change the NRMSE denominator --
@@ -416,6 +460,10 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertEqual(effective['case_id'], A1_CASE)
             self.assertEqual(effective['bootstrap_seed'], 1)
             self.assertIn('Methodological limits', (output / 'report.md').read_text())
+            csv_header = (output / 'sensor_period_statistics.csv').read_text().splitlines()[0]
+            self.assertIn('slope', csv_header)
+            self.assertIn('intercept', csv_header)
+            self.assertIn('| slope | intercept |', (output / 'report.md').read_text())
 
     def test_cli_rejects_output_already_existing(self):
         with TemporaryDirectory() as tmp:
@@ -488,10 +536,30 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         # Ground truth for why P2's r2/kge are null in the oracle: every raw
         # sample is negative, so the clipped ('full'/'split'/'fine') series
         # is identically 0 -> zero variance -> r (hence r2, kge) undefined.
+        # The SAME zero-variance model series makes slope/intercept
+        # undefined too (314): not in the oracle (scipy-blocked there), but
+        # governed by the identical guard, so this is the real evidence for
+        # it rather than only the synthetic StatFormulaTests fixture.
         for period in PERIOD_ORDER:
             s = self.by_sensor['P2']['periods'][period]
             self.assertIsNone(s['r2'])
             self.assertIsNone(s['kge'])
+            self.assertIsNone(s['slope'])
+            self.assertIsNone(s['intercept'])
+            self.assertIn('zero variance', s['slope_intercept_undefined_reason'])
+
+    def test_slope_and_intercept_are_defined_and_finite_for_the_other_three_sensors(self):
+        # P3/P4/P5 all have a non-degenerate modeled series in every period
+        # on the real archive, so slope/intercept must be defined numbers
+        # (never None, never NaN/inf) -- real evidence, not fabricated.
+        for sensor in ('P3', 'P4', 'P5'):
+            for period in PERIOD_ORDER:
+                s = self.by_sensor[sensor]['periods'][period]
+                self.assertIsNone(s['slope_intercept_undefined_reason'])
+                self.assertIsInstance(s['slope'], float)
+                self.assertIsInstance(s['intercept'], float)
+                self.assertTrue(math.isfinite(s['slope']))
+                self.assertTrue(math.isfinite(s['intercept']))
 
     def test_run_task_on_the_real_archive(self):
         report = run_task(dict(run=str(REAL_RUN)))
