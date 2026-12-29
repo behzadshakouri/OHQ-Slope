@@ -34,21 +34,27 @@ Built: decode_parameters, boundary_penalty, the archived-history pressure
 objective (via validation.reference_history.compare -- exact time-key
 matching, no interpolation/regridding, since archived histories already
 share the observations' time grid; all four of SENSORS are required, not
-just a matching subset), evaluate_candidate (mirrors score()'s decode +
-objective + penalty composition; a raised SolverFailure or a status!='ok'
-outcome both score as SOLVER_FAILURE_LOSS, while any other exception, e.g.
-a bad config or a provenance violation, propagates uncaught rather than
-being mistaken for a solver non-convergence), ArchivedHistoryBackend (a
-hash-verified replay of one already-completed run/variant, bound to and
-checked against that run's own params_A1.json snapshot via its manifest's
-source_sha256 -- refuses a candidate whose decoded parameters do not match
-that snapshot, rather than silently reporting the old fixed history's loss
-as if freshly computed for a different candidate), two backend test
-doubles (AlwaysFailingBackend, ToyParameterDependentBackend -- the latter's
-result actually varies with its input, to exercise that parameters are
-correctly threaded through), and a JSON-config-driven CLI (reusing
-external_cases.new_output's output/source disjointness guard) that
-evaluates this on existing completed histories.
+just a matching subset), a SEPARATE raw/signed pressure diagnostic
+(signed_pressure_diagnostic -- same exact comparison, unclipped, reported
+alongside but never substituted for the clipped loss), evaluate_candidate
+(mirrors score()'s decode + objective + penalty composition; a raised
+SolverFailure or a status!='ok' outcome both score as SOLVER_FAILURE_LOSS,
+while any other exception, e.g. a bad config or a provenance violation,
+propagates uncaught rather than being mistaken for a solver non-
+convergence), ArchivedHistoryBackend (a hash-verified replay of one
+already-completed run/variant, bound to and checked against that run's own
+params_A1.json snapshot via its manifest's source_sha256 -- refuses a
+candidate whose decoded parameters do not match that snapshot to within a
+documented ULP-scale tolerance (parameters_match), rather than silently
+reporting the old fixed history's loss as if freshly computed for a
+different candidate), two backend test doubles (AlwaysFailingBackend,
+ToyParameterDependentBackend -- the latter's result actually varies with
+its input, to exercise that parameters are correctly threaded through),
+and a JSON-config-driven CLI (reusing external_cases.new_output's
+output/source disjointness guard, plus its own guard against the --config
+file itself) that evaluates this on existing completed histories and can
+optionally be given declared parameter_provenance/candidate_parameters to
+cross-check against what the run/candidate_u actually produce.
 
 Not built (future work, not authorized here): running calibrate_A1.py's own
 CMA-ES optimizer or richards2d solver, loading/writing its *.pkl checkpoint
@@ -58,6 +64,7 @@ native/global pipeline or the app/engine pin.
 import argparse
 import json
 import math
+import struct
 from pathlib import Path
 
 from validation.external_cases import A1_CASE, new_output
@@ -66,6 +73,50 @@ from validation.reference_history import compare, read_history, sha256, write_js
 SCHEMA = 'ohq-slope.a1-calibration-objective.v1'
 SENSORS = ('P2', 'P3', 'P4', 'P5')
 HISTORY_SCHEMA = 'ohq-slope.reference-history.v1'
+_PARAMETER_KEYS = frozenset({'Ks', 'Ka', 'por', 'psi0', 'layers', 'hp'})
+
+# parameters_match's tolerance, in representable float64 steps (ULPs) per
+# field. Chosen from actually measured round-trip divergence, not guessed:
+# Progress/301_Codex_A1_Adapter_Final_Review_2026-12-29/review_evidence.json
+# found the real archived full/26h candidate decodes with 0 ULPs of
+# divergence from its bound params_A1.json snapshot in all 8 fields, and the
+# split/20h candidate with 1 ULP in Ks only. A candidate_u perturbation large
+# enough to matter is many orders of magnitude more than this: the same
+# review's own candidate_u[0] += 1e-8 probe moved the decoded Ks by ~2.9e8
+# ULPs. 4 ULPs gives headroom above the observed worst case (1) while
+# staying far below anything a genuinely different candidate could produce.
+MAX_PARAMETER_ULPS = 4
+
+
+def _ulps_between(a, b):
+    """Representable float64 steps between a and b (0 for bit-identical
+    values, 1 for adjacent representable doubles), via the standard
+    sign-and-magnitude-to-ordered-integer mapping (Bruce Dawson, "Comparing
+    Floating Point Numbers"). Correct across the zero crossing, though no
+    physical parameter here is negative."""
+    sign_flip = 0x8000000000000000
+    ai, bi = struct.unpack('<q', struct.pack('<d', a))[0], struct.unpack('<q', struct.pack('<d', b))[0]
+    if ai < 0:
+        ai = sign_flip - ai
+    if bi < 0:
+        bi = sign_flip - bi
+    return abs(ai - bi)
+
+
+def _validate_parameters_shape(parameters):
+    """Raises unless `parameters` is exactly a decode_parameters()-shaped
+    dict: the 5 scalar keys plus 'layers' with exactly 3 finite elements,
+    all values finite. Catches, for example, a 1-element layers list before
+    it reaches a zip()-based comparison, which would otherwise silently
+    truncate to it instead of raising (found in Progress/301's review)."""
+    if not isinstance(parameters, dict) or set(parameters) != _PARAMETER_KEYS:
+        raise ValueError(f'Expected a decode_parameters()-shaped dict with keys {sorted(_PARAMETER_KEYS)}.')
+    layers = parameters['layers']
+    if not isinstance(layers, (list, tuple)) or len(layers) != 3:
+        raise ValueError(f"'layers' must have exactly 3 elements, got {layers!r}.")
+    scalars = [parameters[k] for k in ('Ks', 'Ka', 'por', 'psi0', 'hp')] + list(layers)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in scalars):
+        raise ValueError(f'All parameter values must be finite numbers: {parameters!r}.')
 
 # (name, is_log, lo, hi) per normalized parameter, in calibrate_A1.py's own
 # lo/hi order. is_log=True means the bound is log-space (lo/hi below are the
@@ -124,39 +175,62 @@ def boundary_penalty(u):
     return 2.0 * sum(max(ui - 1.0, 0.0) + max(-ui, 0.0) for ui in u)
 
 
-def parameters_match(a, b, rel_tol=1e-6, abs_tol=1e-9):
-    """True if two decode_parameters()-shaped dicts agree within a tolerance
-    wide enough for decode round-trip rounding (~1e-15 relative, observed)
-    but far tighter than any two physically distinct candidates would be."""
+def parameters_match(a, b, max_ulps=MAX_PARAMETER_ULPS):
+    """True if two decode_parameters()-shaped dicts agree to within
+    max_ulps representable float64 steps in every field -- see
+    MAX_PARAMETER_ULPS for why a ULP-scale bound, and not a relative/
+    absolute tolerance, is the appropriate policy here."""
+    _validate_parameters_shape(a)
+    _validate_parameters_shape(b)
     scalars = ('Ks', 'Ka', 'por', 'psi0', 'hp')
-    if not all(math.isclose(a[k], b[k], rel_tol=rel_tol, abs_tol=abs_tol) for k in scalars):
+    if not all(_ulps_between(a[k], b[k]) <= max_ulps for k in scalars):
         return False
-    return all(math.isclose(x, y, rel_tol=rel_tol, abs_tol=abs_tol)
-               for x, y in zip(a['layers'], b['layers']))
+    return all(_ulps_between(x, y) <= max_ulps for x, y in zip(a['layers'], b['layers']))
 
 
-def _clipped_pressure_rows(rows, variant):
+def _finite_pressure_rows(rows, variant):
     """Rows for one model variant, pressure-only, restricted to SENSORS,
-    with each value clipped to >=0 (the source's max(interpolated
-    pressure, 0) observation operator). Does not mutate `rows`. The
-    pre-clip value is validated finite first: max(nan, 0.0) returns nan in
-    Python (order-dependent -- max(0.0, nan) returns 0.0), so clipping alone
-    would not reliably sanitize a non-finite archived value into one; this
-    rejects it instead of letting it silently reach the comparison."""
+    with ORIGINAL (unclipped) values -- each validated finite first. Does
+    not mutate `rows`. Shared by the clipped source objective below and the
+    raw signed diagnostic, so both validate identically before either
+    transforms or compares anything."""
     out = []
     for r in rows:
         if r['variant'] != variant or r['quantity'] != 'pore_pressure' or r['location_id'] not in SENSORS:
             continue
         if not math.isfinite(r['value']):
             raise ValueError(f"Non-finite archived pressure value for {r['location_id']} at "
-                              f"t={r['time_h']}h (variant {variant!r}); refusing to clip it.")
-        out.append(dict(r, value=max(r['value'], 0.0)))
+                              f"t={r['time_h']}h (variant {variant!r}).")
+        out.append(dict(r))
     return out
+
+
+def _clipped_pressure_rows(rows, variant):
+    """_finite_pressure_rows, then clipped to >=0 (the source's
+    max(interpolated pressure, 0) observation operator). Validates
+    finiteness on the UNCLIPPED value first: max(-inf, 0.0) is exactly
+    0.0 in Python -- an ordinary-looking finite result -- so clipping
+    before validating would silently launder a non-finite archived value
+    into one instead of rejecting it (max(nan, 0.0) is the converse case,
+    nan, which a later finiteness check would still catch; -inf would
+    not be)."""
+    return [dict(r, value=max(r['value'], 0.0)) for r in _finite_pressure_rows(rows, variant)]
 
 
 def _observation_rows(rows):
     return [dict(r) for r in rows if r['variant'] == 'observations'
             and r['quantity'] == 'pore_pressure' and r['location_id'] in SENSORS]
+
+
+def _require_all_sensors(result, what):
+    """compare() alone only requires the two sides' keys to agree, so a
+    sensor missing from BOTH sides would otherwise pass silently on the
+    remaining subset; both the clipped objective and the raw diagnostic
+    below need this same explicit completeness check."""
+    present = {d['location_id'] for d in result['by_location']}
+    missing = sorted(set(SENSORS) - present)
+    if missing:
+        raise ValueError(f'{what} is missing sensor(s) {missing}; need all of {SENSORS}.')
 
 
 def archived_pressure_objective(history_rows, model_variant, through_h):
@@ -165,21 +239,35 @@ def archived_pressure_objective(history_rows, model_variant, through_h):
     variant, through_h inclusive. Exact (sensor, time)-key matching via
     validation.reference_history.compare -- no interpolation or regridding,
     because an already-completed archived history shares the observations'
-    own time grid. Requires all four of SENSORS to actually appear in the
-    matched result: compare() on its own only requires the two sides' keys
-    to agree, so a sensor missing from BOTH sides would otherwise pass
-    silently on the remaining subset. Also carries compare()'s signed `bias`
-    per sensor/pooled, reported separately from the (unsigned) RMSE used as
-    the loss term -- not a claim that either floor is itself a physical
-    sensor law."""
+    own time grid. Also carries compare()'s signed `bias` per sensor/
+    pooled, reported separately from the (unsigned) RMSE used as the loss
+    term -- not a claim that either floor is itself a physical sensor law.
+    See signed_pressure_diagnostic for the UNCLIPPED counterpart -- a
+    diagnostic only, never a substitute for this loss term."""
     through_h = _validate_through_h(through_h)
     model_rows = _clipped_pressure_rows(history_rows, model_variant)
     obs_rows = _observation_rows(history_rows)
     result = compare(model_rows, obs_rows, model_variant, 'observations', through_h=through_h)
-    present = {d['location_id'] for d in result['by_location']}
-    missing = sorted(set(SENSORS) - present)
-    if missing:
-        raise ValueError(f'Archived pressure objective is missing sensor(s) {missing}; need all of {SENSORS}.')
+    _require_all_sensors(result, 'Archived pressure objective')
+    return result
+
+
+def signed_pressure_diagnostic(history_rows, model_variant, through_h):
+    """Diagnostic ONLY -- never used as, or substitutable for, the loss term
+    archived_pressure_objective returns. The SAME exact (sensor, time)-keyed
+    comparison, but on the ORIGINAL signed model pressure with no
+    positive-part clip, so a negative modeled pressure shows up as a large
+    signed error instead of being floored to near-zero and hidden (e.g. the
+    real xu2022_a1_rainfall full_raw/26h history: clipped source RMSE
+    0.88 kPa, raw signed RMSE 12.9 kPa -- the clip is doing real work, not
+    reported here as a claim about which is a 'truer' physical value;
+    calibrate_A1.py's own score() clips, and archived_pressure_objective,
+    not this function, is what reproduces that loss)."""
+    through_h = _validate_through_h(through_h)
+    model_rows = _finite_pressure_rows(history_rows, model_variant)
+    obs_rows = _observation_rows(history_rows)
+    result = compare(model_rows, obs_rows, model_variant, 'observations', through_h=through_h)
+    _require_all_sensors(result, 'Signed pressure diagnostic')
     return result
 
 
@@ -234,22 +322,27 @@ class ArchivedHistoryBackend:
             raise ValueError(f'params_A1.json snapshot has no {snapshot_key!r} entry.')
         self.manifest = manifest
         self.bound_parameters = snapshot[snapshot_key]
+        self.snapshot_path = snapshot_path
+        self.snapshot_hash = expected_hash
+        self.snapshot_key = snapshot_key
         self.rows = read_history(self.run_dir / 'history.csv')
 
     def evaluate(self, parameters, through_h):
-        if not isinstance(parameters, dict) or set(parameters) != {'Ks', 'Ka', 'por', 'psi0', 'layers', 'hp'}:
-            raise ValueError('evaluate() requires a decode_parameters()-shaped dict.')
+        _validate_parameters_shape(parameters)
         if not parameters_match(parameters, self.bound_parameters):
             raise ValueError(
                 f"Candidate parameters do not match this archived run's bound snapshot "
-                f"({self.variant!r} <- params_A1.json[{self.VARIANT_TO_SNAPSHOT_KEY[self.variant]!r}]); "
-                'this backend is a fixed parameter-audit fixture, not a candidate-specific solve.')
+                f"({self.variant!r} <- params_A1.json[{self.snapshot_key!r}]) to within "
+                f'{MAX_PARAMETER_ULPS} ULPs; this backend is a fixed parameter-audit fixture, '
+                'not a candidate-specific solve.')
         through_h = _validate_through_h(through_h)
         detail = archived_pressure_objective(self.rows, self.variant, through_h)
+        raw_diagnostic = signed_pressure_diagnostic(self.rows, self.variant, through_h)
         rmse = detail['pooled']['pore_pressure']['rmse']
         if not (math.isfinite(rmse) and rmse >= 0):
             raise ValueError(f'Backend produced a non-finite or negative RMSE: {rmse!r}.')
-        return dict(status='ok', pooled_rmse_kPa=rmse, detail=detail)
+        return dict(status='ok', pooled_rmse_kPa=rmse, detail=detail,
+                    raw_signed_pressure_diagnostic=raw_diagnostic)
 
 
 class AlwaysFailingBackend:
@@ -310,35 +403,85 @@ def evaluate_candidate(u, backend, through_h):
                 observation_operator='source_A1_positive_part_pressure',
                 pooled_rmse_kPa=pooled_rmse, boundary_penalty=penalty,
                 solver_failure_loss_used=(SOLVER_FAILURE_LOSS if outcome['status'] != 'ok' else None),
-                loss=loss_term + penalty, detail=outcome.get('detail'))
+                loss=loss_term + penalty, detail=outcome.get('detail'),
+                raw_signed_pressure_diagnostic=outcome.get('raw_signed_pressure_diagnostic'))
+
+
+def _check_declared_provenance(config, backend):
+    """config may OPTIONALLY declare parameter_provenance (what it believes
+    the bound snapshot is: source_file/sha256/variant) and/or
+    candidate_parameters (what it believes candidate_u decodes to). Neither
+    is required, but if either is present it is verified against the
+    backend's ACTUAL binding / the ACTUAL decode of candidate_u, rather than
+    read and silently ignored -- found in Progress/301's review: a declared
+    parameter_provenance with an all-zero hash and the wrong variant, and a
+    declared candidate_parameters with Ks=99, both passed through
+    unexamined."""
+    provenance = config.get('parameter_provenance')
+    if provenance is not None:
+        actual = dict(source_file='params_A1.json', sha256=backend.snapshot_hash, variant=backend.snapshot_key)
+        for key, actual_value in actual.items():
+            if key in provenance and provenance[key] != actual_value:
+                raise ValueError(
+                    f"Declared parameter_provenance[{key!r}]={provenance[key]!r} does not match "
+                    f'the actual bound snapshot {key}={actual_value!r}.')
+    declared_candidate = config.get('candidate_parameters')
+    if declared_candidate is not None:
+        _validate_parameters_shape(declared_candidate)
+        actual_candidate = decode_parameters(config['candidate_u'])
+        if not parameters_match(declared_candidate, actual_candidate):
+            raise ValueError('Declared candidate_parameters does not match what candidate_u actually '
+                              'decodes to; refusing to silently carry contradictory provenance.')
 
 
 def run_task(config):
     """config: case_id, run (completed history folder), model_variant,
-    through_h_inclusive, candidate_u. Always uses ArchivedHistoryBackend --
-    a fixed parameter-audit against an existing completed history, never a
-    new solve. Returns the same explicit report evaluate_candidate does,
-    plus source-hash/case-id provenance and an explicit `mode` label."""
+    through_h_inclusive, candidate_u, and optionally parameter_provenance/
+    candidate_parameters (see _check_declared_provenance). Always uses
+    ArchivedHistoryBackend -- a fixed parameter-audit against an existing
+    completed history, never a new solve. Returns the same explicit report
+    evaluate_candidate does, plus source-hash/case-id provenance, the
+    actual parameter_snapshot that was bound (path/sha256/variant -- always
+    exported, whether or not the config declared one), and an explicit
+    `mode` label."""
     backend = ArchivedHistoryBackend(config['run'], config['model_variant'], config.get('case_id', A1_CASE))
+    _check_declared_provenance(config, backend)
     report = evaluate_candidate(config['candidate_u'], backend, config['through_h_inclusive'])
     report['mode'] = 'archived_history_audit_not_candidate_simulation'
     report['case_id'] = backend.case_id
     report['run'] = str(backend.run_dir)
     report['model_variant'] = config['model_variant']
     report['history_sha256'] = backend.manifest['history_sha256']
+    report['parameter_snapshot'] = dict(source_file='params_A1.json', path=str(backend.snapshot_path),
+                                         sha256=backend.snapshot_hash, variant=backend.snapshot_key)
     return report
+
+
+def _assert_disjoint_from_config(output, config_path):
+    """Mirrors external_cases.new_output's own output/source disjointness
+    check (and case_report.py's own local second-source copy of it) for a
+    SECOND declared input path new_output does not know about: the
+    --config file itself. `output` must already be resolved; this resolves
+    `config_path`."""
+    config_path = Path(config_path).resolve()
+    if output == config_path or config_path in output.parents or output in config_path.parents:
+        raise ValueError('Output directory and --config file must be disjoint.')
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--config', required=True, help='JSON task config (see run_task docstring).')
     parser.add_argument('--output', required=True, help='Output directory; must not already exist, '
-                         'and must be disjoint from the run folder named in --config.')
+                         'and must be disjoint from both the run folder named in --config and the '
+                         '--config file itself.')
     args = parser.parse_args(argv)
-    config = json.loads(Path(args.config).read_text())
+    config_path = Path(args.config).resolve()
+    config = json.loads(config_path.read_text())
     try:
         report = run_task(config)
         run_dir = Path(config['run']).resolve()  # new_output only resolves `output`, not `source`
+        resolved_output = Path(args.output).resolve()
+        _assert_disjoint_from_config(resolved_output, config_path)
         output = new_output(args.output, source=run_dir)
         write_json(output / 'report.json', report)
     except (OSError, ValueError, KeyError) as exc:

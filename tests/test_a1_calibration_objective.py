@@ -1,13 +1,15 @@
 import json
+import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from validation.a1_calibration_objective import (SOLVER_FAILURE_LOSS, AlwaysFailingBackend,
-    ArchivedHistoryBackend, SolverFailure, ToyParameterDependentBackend, archived_pressure_objective,
-    boundary_penalty, decode_parameters, evaluate_candidate, main, parameters_match, run_task)
+from validation.a1_calibration_objective import (MAX_PARAMETER_ULPS, SOLVER_FAILURE_LOSS,
+    AlwaysFailingBackend, ArchivedHistoryBackend, SolverFailure, ToyParameterDependentBackend,
+    _ulps_between, archived_pressure_objective, boundary_penalty, decode_parameters,
+    evaluate_candidate, main, parameters_match, run_task, signed_pressure_diagnostic)
 from validation.external_cases import A1_CASE
-from validation.reference_history import row, sha256, write_history, write_json
+from validation.reference_history import read_history, row, sha256, write_history, write_json
 
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
@@ -64,11 +66,36 @@ class DecodeAndPenaltyOracleTests(unittest.TestCase):
         self.assertGreater(boundary_penalty(u), 0.0)
 
     def test_parameters_match_tolerates_roundoff_but_not_real_differences(self):
+        # ULP-scale bound (Progress/301's review): the real archived oracles
+        # diverge from their bound snapshot by 0-1 ULP, so that is the
+        # premise to test "roundoff" with -- not an arbitrary 1e-12 relative
+        # nudge, which 301 measured at ~5582 ULPs and is rightly rejected.
         a = decode_parameters([0.5] * 8)
-        b = dict(a, Ks=a['Ks'] * (1 + 1e-12))  # last-bit-scale rounding
-        self.assertTrue(parameters_match(a, b))
+        one_ulp_away = dict(a, Ks=math.nextafter(a['Ks'], math.inf))
+        self.assertTrue(parameters_match(a, one_ulp_away))
+        old_tolerance_relative_nudge = dict(a, Ks=a['Ks'] * (1 + 1e-12))  # ~5582 ULPs: a real difference
+        self.assertFalse(parameters_match(a, old_tolerance_relative_nudge))
         c = decode_parameters([0.6] * 8)  # a genuinely different candidate
         self.assertFalse(parameters_match(a, c))
+
+    def test_parameters_match_rejects_the_1e8_u_perturbation_301_found_accepted(self):
+        # Progress/301's own probe: candidate_u[0] += 1e-8 was accepted by
+        # the old rel_tol=1e-6/abs_tol=1e-9 policy and returned the
+        # identical old loss. Reproduced here directly on the decoded
+        # parameters (the real-run version is in
+        # RealArchivedHistoryReproductionTests).
+        u = [0.5622987196516421, 0.5564443593210266, 0.9502502054108366, 0.8617178652447365,
+             0.363536143465057, 0.22384976153256025, 0.5283172018577335, 0.6891514343316522]
+        perturbed_u = [u[0] + 1e-8] + u[1:]
+        a, b = decode_parameters(u), decode_parameters(perturbed_u)
+        self.assertGreater(_ulps_between(a['Ks'], b['Ks']), 1000)  # not a rounding-scale difference
+        self.assertFalse(parameters_match(a, b))
+
+    def test_parameters_match_rejects_malformed_layers(self):
+        a = decode_parameters([0.5] * 8)
+        truncated = dict(a, layers=a['layers'][:1])  # zip() alone would silently truncate to this
+        with self.assertRaisesRegex(ValueError, 'exactly 3 elements'):
+            parameters_match(a, truncated)
 
 
 def _synthetic_history(variant='model_raw'):
@@ -154,6 +181,41 @@ class ArchivedPressureObjectiveTests(unittest.TestCase):
         # values feeding it.
 
 
+class SignedPressureDiagnosticTests(unittest.TestCase):
+    """301's review: a signed-pressure diagnostic was missing (the clipped
+    objective's own bias is not it). These use _synthetic_history's
+    existing t=0 negative model value (-2.0 vs observation 1.0) so raw and
+    clipped cannot be confused -- clipping floors -2.0 to 0.0 first."""
+
+    def test_raw_diagnostic_differs_from_clipped_objective_on_negative_model_value(self):
+        rows = _synthetic_history()
+        clipped = archived_pressure_objective(rows, 'model_raw', through_h=2.0)['pooled']['pore_pressure']
+        raw = signed_pressure_diagnostic(rows, 'model_raw', through_h=2.0)['pooled']['pore_pressure']
+        # Clipped: errors (0-1),(3-2),(5-4) = -1,1,1 -> rmse 1.0 (per sensor, x4 pooled).
+        self.assertAlmostEqual(clipped['rmse'], 1.0)
+        # Raw (unclipped): errors (-2-1),(3-2),(5-4) = -3,1,1 -> rmse sqrt(11/3).
+        self.assertAlmostEqual(raw['rmse'], math.sqrt(11 / 3))
+        self.assertNotAlmostEqual(clipped['rmse'], raw['rmse'])
+        self.assertNotAlmostEqual(clipped['bias'], raw['bias'])
+
+    def test_rejects_nonfinite_or_nonpositive_through_h(self):
+        rows = _synthetic_history()
+        for bad in (float('nan'), float('inf'), 0.0, -1.0):
+            with self.assertRaisesRegex(ValueError, 'through_h_inclusive'):
+                signed_pressure_diagnostic(rows, 'model_raw', through_h=bad)
+
+    def test_rejects_nonfinite_raw_value(self):
+        rows = _synthetic_history()
+        rows[0] = row(0.0, 'pore_pressure', 'P2', 'model_raw', float('nan'))
+        with self.assertRaisesRegex(ValueError, 'Non-finite archived pressure value'):
+            signed_pressure_diagnostic(rows, 'model_raw', through_h=2.0)
+
+    def test_rejects_when_a_tracked_sensor_is_missing_from_both_sides(self):
+        rows = [r for r in _synthetic_history() if r['location_id'] != 'P5']
+        with self.assertRaisesRegex(ValueError, "missing sensor.*'P5'"):
+            signed_pressure_diagnostic(rows, 'model_raw', through_h=2.0)
+
+
 # The fake run's 'full_raw' variant is bound to decode_parameters([1.0]*8),
 # 'split_raw' to decode_parameters([0.0]*8) -- two clearly distinct
 # snapshots, so a mismatched-candidate test cannot pass by accident.
@@ -191,6 +253,13 @@ class ArchivedHistoryBackendTests(unittest.TestCase):
             result = backend.evaluate(decode_parameters(FULL_BOUND_U), through_h=2.0)
             self.assertEqual(result['status'], 'ok')
             self.assertAlmostEqual(result['pooled_rmse_kPa'], 1.0)
+            self.assertIn('raw_signed_pressure_diagnostic', result)
+            self.assertAlmostEqual(
+                result['raw_signed_pressure_diagnostic']['pooled']['pore_pressure']['rmse'],
+                math.sqrt(11 / 3))
+            self.assertEqual(backend.snapshot_key, 'full')
+            self.assertEqual(backend.snapshot_path, run / 'source_snapshot' / 'params_A1.json')
+            self.assertEqual(backend.snapshot_hash, sha256(run / 'source_snapshot' / 'params_A1.json'))
 
     def test_rejects_case_id_mismatch(self):
         with TemporaryDirectory() as tmp:
@@ -234,6 +303,16 @@ class ArchivedHistoryBackendTests(unittest.TestCase):
             backend = ArchivedHistoryBackend(run, 'full_raw')
             with self.assertRaisesRegex(ValueError, 'decode_parameters\\(\\)-shaped'):
                 backend.evaluate({'Ks': 1.0}, through_h=2.0)
+
+    def test_evaluate_rejects_truncated_layers_list(self):
+        # 301's review: a 1-element layers list was silently accepted
+        # because zip() truncates the comparison to it instead of raising.
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            backend = ArchivedHistoryBackend(run, 'full_raw')
+            truncated = dict(decode_parameters(FULL_BOUND_U), layers=[1.0])
+            with self.assertRaisesRegex(ValueError, 'exactly 3 elements'):
+                backend.evaluate(truncated, through_h=2.0)
 
     def test_rejects_candidate_not_matching_bound_snapshot(self):
         # This is the concrete enforcement Codex's 299 review asked for:
@@ -310,6 +389,64 @@ class EvaluateCandidateTests(unittest.TestCase):
             evaluate_candidate([0.5] * 8, BrokenBackend(), through_h=10.0)
 
 
+class DeclaredProvenanceTests(unittest.TestCase):
+    """301's review: run_task read a config's optional parameter_provenance/
+    candidate_parameters declarations and silently ignored them even when
+    contradictory (an all-zero hash + wrong variant, and Ks=99, both passed
+    through unexamined). Neither field is required, but a present one is
+    now verified against the actual bound snapshot / actual decode."""
+
+    def _config(self, run, **extra):
+        return dict(case_id=A1_CASE, run=str(run), model_variant='full_raw',
+                     through_h_inclusive=2.0, candidate_u=FULL_BOUND_U, **extra)
+
+    def test_report_always_exports_actual_parameter_snapshot(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            report = run_task(self._config(run))  # no declaration at all
+            snap = report['parameter_snapshot']
+            self.assertEqual(snap['source_file'], 'params_A1.json')
+            self.assertEqual(snap['variant'], 'full')
+            self.assertEqual(snap['sha256'], sha256(run / 'source_snapshot' / 'params_A1.json'))
+            self.assertEqual(snap['path'], str(run / 'source_snapshot' / 'params_A1.json'))
+
+    def test_accepts_correct_declared_provenance_and_candidate_parameters(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            actual_hash = sha256(run / 'source_snapshot' / 'params_A1.json')
+            config = self._config(run,
+                parameter_provenance=dict(source_file='params_A1.json', sha256=actual_hash, variant='full'),
+                candidate_parameters=decode_parameters(FULL_BOUND_U))
+            report = run_task(config)
+            self.assertEqual(report['status'], 'ok')
+
+    def test_rejects_declared_provenance_with_wrong_hash_and_variant(self):
+        # The exact probe 301 found silently accepted: all-zero hash, wrong variant.
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            config = self._config(run,
+                parameter_provenance=dict(source_file='params_A1.json', sha256='0' * 64, variant='split'))
+            with self.assertRaisesRegex(ValueError, 'does not match the actual bound snapshot'):
+                run_task(config)
+
+    def test_rejects_declared_candidate_parameters_with_wrong_value(self):
+        # The exact probe 301 found silently accepted: candidate_parameters.Ks=99.
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            bogus = dict(decode_parameters(FULL_BOUND_U), Ks=99.0)
+            config = self._config(run, candidate_parameters=bogus)
+            with self.assertRaisesRegex(ValueError, 'does not match what candidate_u actually decodes to'):
+                run_task(config)
+
+    def test_rejects_declared_candidate_parameters_with_truncated_layers(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp) / 'run')
+            truncated = dict(decode_parameters(FULL_BOUND_U), layers=[1.0])
+            config = self._config(run, candidate_parameters=truncated)
+            with self.assertRaisesRegex(ValueError, 'exactly 3 elements'):
+                run_task(config)
+
+
 @unittest.skipUnless(REAL_RUN.is_dir(), 'Real a1_wrapped archived history not present on this machine.')
 class RealArchivedHistoryReproductionTests(unittest.TestCase):
     """Reproduces Codex's own 296 review oracles against the real, delivered
@@ -337,6 +474,33 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'do not match this archived run'):
             backend.evaluate(decode_parameters(split_audit['candidate_u']), through_h=26)
 
+    def test_rejects_the_1e8_u_perturbation_301_found_silently_accepted(self):
+        # Progress/301_Codex_A1_Adapter_Final_Review_2026-12-29's own probe
+        # against this exact real run: candidate_u[0] += 1e-8 was accepted
+        # by the old rel_tol=1e-6/abs_tol=1e-9 policy and returned the
+        # IDENTICAL old loss, as if freshly computed for a different
+        # candidate. Must now be refused.
+        audit = json.loads((REVIEW_296 / '298_proposed_full_26h_audit.json').read_text())
+        u = list(audit['candidate_u'])
+        perturbed = [u[0] + 1e-8] + u[1:]
+        backend = ArchivedHistoryBackend(REAL_RUN, 'full_raw')
+        matching = backend.evaluate(decode_parameters(u), through_h=26)
+        self.assertEqual(matching['status'], 'ok')
+        with self.assertRaisesRegex(ValueError, 'do not match this archived run'):
+            backend.evaluate(decode_parameters(perturbed), through_h=26)
+
+    def test_matches_301_raw_signed_pressure_diagnostic_oracles(self):
+        # Progress/301's own independently computed raw/unclipped oracles,
+        # against the same real history/windows as the 296 clipped-loss
+        # oracles: full_raw/26h 12.91431439684557 kPa, split_raw/20h
+        # 13.645757310555293 kPa -- both far above the clipped source RMSE,
+        # confirming the clip (not this diagnostic) is what the loss scores.
+        rows = read_history(REAL_RUN / 'history.csv')
+        full = signed_pressure_diagnostic(rows, 'full_raw', through_h=26)
+        self.assertAlmostEqual(full['pooled']['pore_pressure']['rmse'], 12.91431439684557, places=9)
+        split = signed_pressure_diagnostic(rows, 'split_raw', through_h=20)
+        self.assertAlmostEqual(split['pooled']['pore_pressure']['rmse'], 13.645757310555293, places=9)
+
     def test_run_task_cli_contract_and_output_overwrite_guard(self):
         audit = json.loads((REVIEW_296 / '298_proposed_full_26h_audit.json').read_text())
         config = dict(case_id=A1_CASE, run=str(REAL_RUN), model_variant='full_raw',
@@ -346,6 +510,13 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         self.assertEqual(report['mode'], 'archived_history_audit_not_candidate_simulation')
         self.assertAlmostEqual(report['pooled_rmse_kPa'], audit['expected_pooled_rmse'], places=9)
         self.assertEqual(report['history_sha256'], sha256(REAL_RUN / 'history.csv'))
+        self.assertEqual(report['parameter_snapshot']['variant'], 'full')
+        self.assertEqual(report['parameter_snapshot']['sha256'],
+                          sha256(REAL_RUN / 'source_snapshot' / 'params_A1.json'))
+        self.assertIn('raw_signed_pressure_diagnostic', report)
+        self.assertAlmostEqual(
+            report['raw_signed_pressure_diagnostic']['pooled']['pore_pressure']['rmse'],
+            12.91431439684557, places=9)
 
     def test_cli_writes_report_then_cleanly_refuses_to_overwrite(self):
         audit = json.loads((REVIEW_296 / '298_proposed_split_20h_audit.json').read_text())
@@ -378,6 +549,25 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 main(['--config', str(config_path), '--output', str(nested_output)])
             self.assertFalse(nested_output.exists())
+
+    def test_cli_rejects_output_equal_to_or_nested_under_the_config_file(self):
+        # 301's review: only run_dir was protected; the --config file
+        # itself (a declared input) was not. A sibling of --config under a
+        # shared directory is fine (the existing tests already rely on
+        # that layout); what must be refused is --output colliding with
+        # the --config path itself.
+        audit = json.loads((REVIEW_296 / '298_proposed_full_26h_audit.json').read_text())
+        with TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / 'task.json'
+            config_path.write_text(json.dumps(dict(
+                case_id=A1_CASE, run=str(REAL_RUN), model_variant='full_raw',
+                through_h_inclusive=26, candidate_u=audit['candidate_u'])))
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(config_path)])
+            nested_under_config_file = config_path / 'nested_output_for_test'
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(nested_under_config_file)])
+            self.assertFalse(nested_under_config_file.exists())
 
     def test_does_not_mutate_source_history_or_manifest(self):
         before_history = (REAL_RUN / 'history.csv').read_bytes()
