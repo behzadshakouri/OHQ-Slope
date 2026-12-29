@@ -63,8 +63,15 @@ class ScoreTests(unittest.TestCase):
             score(FIXTURE, FIXTURE, 'nonexistent', 'observations')
         only_pressure = [r for r in FIXTURE if r['quantity'] == 'pore_pressure']
         only_fs = [r for r in FIXTURE if r['quantity'] == 'factor_of_safety']
-        with self.assertRaisesRegex(ValueError, 'share no quantity'):
+        with self.assertRaisesRegex(ValueError, 'not present in the reference'):
             score(only_pressure, only_fs, 'model', 'observations')
+
+    def test_explicitly_requested_quantity_missing_from_reference_is_rejected_not_dropped(self):
+        pressure_only = [r for r in FIXTURE if r['quantity'] == 'pore_pressure']
+        with self.assertRaisesRegex(ValueError, "factor_of_safety.*not present in the reference"):
+            score(FIXTURE, pressure_only, {'pore_pressure': 'model', 'factor_of_safety': 'model'}, 'observations')
+        with self.assertRaisesRegex(ValueError, "factor_of_safety.*not present in the reference"):
+            score(FIXTURE, pressure_only, 'model', 'observations')
 
 
 class BuildReportTests(unittest.TestCase):
@@ -112,6 +119,21 @@ class BuildReportTests(unittest.TestCase):
                 build_report(run, Path(temp)/'out', 'model', 'observations', reference=other)
             (run/'history.csv').write_text((run/'history.csv').read_text().replace('-4.0', '-9.0'))
             with self.assertRaisesRegex(ValueError, 'hash'):
+                load_run(run)
+
+    def test_rejects_empty_case_id_or_backend_even_within_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            manifest = json.loads((run/'manifest.json').read_text())
+            manifest['case_id'] = ''
+            write_json(run/'manifest.json', manifest)
+            with self.assertRaisesRegex(ValueError, 'case_id'):
+                load_run(run)
+            with self.assertRaisesRegex(ValueError, 'case_id'):
+                build_report(run, Path(temp)/'out', 'model', 'observations')
+            manifest['case_id'], manifest['backend'] = 'case_a', ''
+            write_json(run/'manifest.json', manifest)
+            with self.assertRaisesRegex(ValueError, 'backend'):
                 load_run(run)
 
     def test_locations_filter_limits_plots_without_changing_scores(self):

@@ -33,6 +33,8 @@ def load_run(folder):
     manifest = json.loads((folder/'manifest.json').read_text())
     if manifest.get('schema') != SCHEMA or manifest.get('state') != 'completed':
         raise ValueError(f'{folder}: only a completed normalized-history run can be reported.')
+    if not manifest.get('case_id') or not manifest.get('backend'):
+        raise ValueError(f'{folder}: manifest needs a nonempty case_id and backend.')
     if sha256(folder/'history.csv') != manifest.get('history_sha256'):
         raise ValueError(f'{folder}: history.csv hash differs from manifest; refusing a tampered/stale run.')
     return manifest, read_history(folder/'history.csv')
@@ -60,16 +62,32 @@ def score(rows, ref_rows, model_variant, observation_variant, *, after_h=None, t
     own model-variant name (pore_pressure's signed *_raw variant need not
     share a name with factor_of_safety's). Merges the per-quantity results;
     never pools or interpolates across quantities itself -- compare() does.
+
+    The quantity set to score is never a silent intersection: a dict variant
+    names its quantities explicitly (every one is required on both sides);
+    a plain string variant requests every quantity present in `rows` (the
+    run/model side), each still required on the reference side. Either way,
+    a quantity that is missing from one side raises instead of being dropped.
     """
-    quantities = sorted({r['quantity'] for r in rows} & {r['quantity'] for r in ref_rows})
-    if not quantities:
-        raise ValueError('Run and reference share no quantity.')
+    if isinstance(model_variant, dict) or isinstance(observation_variant, dict):
+        quantities = sorted(set(model_variant if isinstance(model_variant, dict) else ()) |
+                             set(observation_variant if isinstance(observation_variant, dict) else ()))
+        if not quantities:
+            raise ValueError('A per-quantity variant mapping must name at least one quantity.')
+    else:
+        quantities = sorted({r['quantity'] for r in rows})
+        if not quantities:
+            raise ValueError('Run has no quantity to score.')
     by_location, pooled, chosen = [], {}, {}
     for quantity in quantities:
         model_v = _variant_for(model_variant, quantity, model_variant if isinstance(model_variant, str) else None)
         obs_v = _variant_for(observation_variant, quantity, observation_variant if isinstance(observation_variant, str) else None)
         left = [r for r in rows if r['quantity'] == quantity]
         right = [r for r in ref_rows if r['quantity'] == quantity]
+        if not left:
+            raise ValueError(f'Quantity {quantity!r} requested but not present in the run history.')
+        if not right:
+            raise ValueError(f'Quantity {quantity!r} requested but not present in the reference history.')
         if model_v not in {r['variant'] for r in left}:
             raise ValueError(f'Variant {model_v!r} not present for {quantity} in the run history.')
         if obs_v not in {r['variant'] for r in right}:
@@ -146,10 +164,12 @@ def build_report(run, output, model_variant, observation_variant, *, reference=N
                   after_h=None, through_h=None, label='reproduction', locations=None):
     if label not in LABELS:
         raise ValueError(f'label must be one of {LABELS}; physical validation is never claimed here.')
+    run = Path(run).resolve()  # new_output only resolves `output`; resolve `run`/`reference` ourselves
     manifest, rows = load_run(run)
     if reference is None:
         ref_manifest, ref_rows, ref_source = manifest, rows, run
     else:
+        reference = Path(reference).resolve()
         ref_manifest, ref_rows = load_run(reference)
         if ref_manifest['case_id'] != manifest['case_id']:
             raise ValueError('Case identity mismatch; register the same physical case first.')
