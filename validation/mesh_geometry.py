@@ -134,12 +134,17 @@ def load_geometry(source):
     for element_id, (a, b, c) in zip(element_ids, elements):
         (x1, y1), (x2, y2), (x3, y3) = nodes[a], nodes[b], nodes[c]
         twice_area = x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2)
+        if not math.isfinite(twice_area):
+            raise ValueError(f'Element {element_id}: area computation overflowed for nodes {(a, b, c)}.')
         if twice_area == 0:
             raise ValueError(f'Degenerate element {element_id}: zero area for nodes {(a, b, c)}.')
 
     for edge in boundary:
         (x1, y1), (x2, y2) = nodes[edge['node1']], nodes[edge['node2']]
-        if math.hypot(x2 - x1, y2 - y1) == 0:
+        length = math.hypot(x2 - x1, y2 - y1)
+        if not math.isfinite(length):
+            raise ValueError(f"Boundary edge length computation overflowed for nodes {(edge['node1'], edge['node2'])}.")
+        if length == 0:
             raise ValueError(f"Boundary edge has zero length: nodes {(edge['node1'], edge['node2'])}.")
 
     return dict(nodes=nodes, elements=elements, boundary=boundary, points=points)

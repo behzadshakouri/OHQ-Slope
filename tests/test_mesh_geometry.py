@@ -94,6 +94,21 @@ class LoadGeometryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Degenerate element.*zero area'):
                 load_geometry(source)
 
+    def test_rejects_overflowing_element_area(self):
+        # Each coordinate is individually finite, but the area arithmetic
+        # (differences/products of near-float-max magnitudes) overflows to
+        # inf, which the old `twice_area == 0` check alone would miss.
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            rows[1] = ['1', '-1e308', '0']
+            rows[2] = ['2', '1e308', '0']
+            rows[3] = ['3', '0', '1e308']
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(rows)
+            with self.assertRaisesRegex(ValueError, 'area computation overflowed'):
+                load_geometry(source)
+
     def test_rejects_nonfinite_node_coordinate(self):
         with TemporaryDirectory() as tmp:
             source = write_fixture(Path(tmp) / 'source')
@@ -150,6 +165,24 @@ class LoadGeometryTests(unittest.TestCase):
             with (source / 'mesh_boundary_edges.csv').open('w', newline='') as f:
                 csv.writer(f).writerows(edge_rows)
             with self.assertRaisesRegex(ValueError, 'Boundary edge has zero length'):
+                load_geometry(source)
+
+    def test_rejects_overflowing_boundary_edge_length(self):
+        # Node 5 (unused by any element) sits far enough from node 1, in both
+        # x and y, that the TRUE euclidean distance itself exceeds float
+        # range: math.hypot is overflow-safe for intermediate squaring, but
+        # still correctly returns inf once the actual distance overflows.
+        with TemporaryDirectory() as tmp:
+            source = write_fixture(Path(tmp) / 'source')
+            node_rows = list(csv.reader((source / 'mesh_nodes.csv').open()))
+            node_rows.append(['5', '-1.5e308', '-1.5e308'])
+            with (source / 'mesh_nodes.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(node_rows)
+            edge_rows = list(csv.reader((source / 'mesh_boundary_edges.csv').open()))
+            edge_rows.append(['slope', 'rain function 2', '1', '5'])  # node 1 is at (0, 0)
+            with (source / 'mesh_boundary_edges.csv').open('w', newline='') as f:
+                csv.writer(f).writerows(edge_rows)
+            with self.assertRaisesRegex(ValueError, 'length computation overflowed'):
                 load_geometry(source)
 
     def test_load_geometry_does_not_mutate_source(self):
