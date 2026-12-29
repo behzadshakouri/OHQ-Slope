@@ -1,0 +1,405 @@
+"""Source-compatible A1 hydrology-only source evaluation protocol.
+
+Reproduces, in this project's own architecture, the sensor-level
+fit/calibration/held-out statistical family that the delivered
+Milad_delivery_2026-12-20/code_packages/A1_validated_code/A1_validated_code/
+validate.py computes inside its stat(o, m, rng, peak):
+
+    e = m - o
+    bias, mae, rmse, max_abs = mean(e), mean(|e|), sqrt(mean(e^2)), max(|e|)
+    nrmse = 100 * rmse / peak                      # peak = WHOLE 0-26h record max
+    r2 = corr(o, m)**2 (undefined if either side has zero variance)
+    nse = 1 - sum(e^2) / sum((o - mean(o))^2)
+    kge = Gupta et al. (2009) (undefined if r2 undefined or mean(o) <= 0)
+    (ci_lo, ci_hi) = 95% RMSE CI, moving-block bootstrap: contiguous
+        non-wrapping blocks of 8 samples, ceil(n/8) starts, concatenate then
+        truncate to n, 1000 draws, a SINGLE shared np.random.default_rng(1)
+        threaded across the whole P2->P5 / fit->cal->blind traversal.
+
+Scoped to pressure at P2-P5 against the ALREADY-COMPLETED, hash-verified
+archived A1 history -- never a new forward solve. validate.py itself
+launches solvers at import/top level (`import richards2d as R` triggers
+R.solve at call time, and the module's own top-level code runs a full
+sim() on import) and is NEVER executed here; only its extracted stat()
+formula is reproduced, independently verified against
+Progress/303_Codex_A1_Adapter_Acceptance_and_Hydrology_Protocol_2026-12-29/
+source_hydrology_stat_oracles.json (an attributed AST extraction of the
+real stat(), computed on the real completed archive, scipy-free -- see
+oracle_provenance.json: the host's installed numpy (2.2.6) is ABI-
+incompatible with the scipy version validate.py's own environment assumed,
+so the scipy-dependent regression slope/intercept were excluded from the
+oracle and are correspondingly out of scope here) in
+tests/test_a1_hydrology_protocol.py.
+
+Scope
+-----
+Built: sensor_period_statistics / source_hydrology_protocol (the bounded
+304 family above, for P2-P5 pore pressure only), a raw-vs-positive-part
+variant relationship guard (_verify_positive_part_relationship -- so a
+variant name cannot silently substitute a different observation operator;
+the signed/raw diagnostic itself remains a_calibration_objective's own
+separate signed_pressure_diagnostic, not duplicated here, since validate.py's
+own stat() never operates on raw values either), explicit null+reason for
+every statistic that can be undefined (zero variance/mean/peak, or fewer
+than 8 samples for the block bootstrap -- never a bare NaN or a fabricated
+zero/pass), source_pass_fit/source_pass_held_out criterion flags (fit
+requires BOTH the full-mesh and fine-mesh fit-window NRMSE <=15%; held-out
+requires the split held-out window NRMSE <=15%; these are SOURCE-PROTOCOL
+flags, not new native/physical qualification gates), and a JSON-config-
+driven CLI (reusing case_report.load_run for completed-run/hash/schema
+validation and reference_history.compare as the authoritative cross-check
+for each sensor/period's own n/bias/rmse/max_absolute, plus
+external_cases.new_output's output/source disjointness guard and its own
+--config-file guard) that runs this protocol against an existing completed
+history and saves report.json, a CSV table and a short markdown summary.
+
+Not built (future work, not authorized here): validate.py's regression
+slope/intercept (scipy-blocked, see above), Shapiro normality, the Eq. 7
+factor-of-safety reconstruction/depth-fit, onset/peak diagnostics, or its
+own figures/Excel workbook. Running any new forward solve, fitting new
+material parameters, or promoting any result into the native/global
+pipeline or the app/engine pin.
+"""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+from validation.case_report import load_run
+from validation.external_cases import A1_CASE, new_output
+from validation.reference_history import compare, validate, write_json
+
+SCHEMA = 'ohq-slope.a1-hydrology-protocol.v1'
+SENSORS = ('P2', 'P3', 'P4', 'P5')
+OBSERVATION_VARIANT = 'observations'
+
+# Archived-history variant names (validation/external_cases.py's A1 import),
+# shared with a1_calibration_objective's VARIANT_TO_SNAPSHOT_KEY for the
+# non-"_raw" pair.
+FIT_VARIANT, FIT_RAW_VARIANT = 'full', 'full_raw'
+CAL_HELD_OUT_VARIANT, CAL_HELD_OUT_RAW_VARIANT = 'split', 'split_raw'
+FINE_VARIANT, FINE_RAW_VARIANT = 'fine', 'fine_raw'
+
+# Fixed source periods (hours): fit = full 0-26h inclusive, cal = split
+# 0-20h inclusive, held_out = split (20,26]h -- after_h exclusive/through_h
+# inclusive, exactly reference_history.compare's own window contract.
+PERIODS = {
+    'fit': dict(after_h=None, through_h=26.0, variant=FIT_VARIANT),
+    'cal': dict(after_h=None, through_h=20.0, variant=CAL_HELD_OUT_VARIANT),
+    'held_out': dict(after_h=20.0, through_h=26.0, variant=CAL_HELD_OUT_VARIANT),
+}
+# Canonical traversal order for the shared-RNG bootstrap: sensor outer loop,
+# then period inner loop, EXACTLY mirroring validate.py's own nested
+# dict/list-comprehension order (`for k in KEYS: {p: stat(...) for p, ... in
+# S.items()}`, S itself built in fit/cal/blind insertion order). Any other
+# order consumes the shared np.random.default_rng(seed) differently and
+# silently produces different (but equally valid-looking) bootstrap CI
+# endpoints -- this exact order is what the oracle test reproduces
+# bit-for-bit (verified against Progress/303's own oracle).
+PERIOD_ORDER = ('fit', 'cal', 'held_out')
+BOOTSTRAP_BLOCK = 8
+BOOTSTRAP_DRAWS = 1000
+BOOTSTRAP_SEED = 1
+NRMSE_PASS_PCT = 15.0
+
+
+def _in_window(time_h, after_h, through_h):
+    """Mirrors reference_history.compare's / case_report._in_window's own
+    exclusive-after/inclusive-through window exactly."""
+    return (after_h is None or time_h > after_h) and (through_h is None or time_h <= through_h)
+
+
+def _pressure_rows(rows, variant):
+    return [r for r in rows if r['variant'] == variant and r['quantity'] == 'pore_pressure' and r['location_id'] in SENSORS]
+
+
+def _series(rows, variant, sensor, after_h=None, through_h=None):
+    pts = sorted((r['time_h'], r['value']) for r in rows
+                 if r['variant'] == variant and r['quantity'] == 'pore_pressure' and r['location_id'] == sensor
+                 and _in_window(r['time_h'], after_h, through_h))
+    return pts
+
+
+def _matched_arrays(rows, model_variant, sensor, after_h, through_h):
+    """Exactly matched (observed, model) numpy arrays for one sensor over
+    one window, via the same exact time-key matching reference_history
+    .compare uses (no interpolation/regridding) -- needed because R2/NSE/
+    KGE and the bootstrap all require the raw paired series, not just
+    compare()'s own pooled errors. compare() itself is still called in
+    sensor_period_statistics as the authoritative cross-check for n/bias/
+    rmse/max_absolute, so this never substitutes a weaker duplicate loader
+    for those -- it only supplies what compare() does not: the pairs
+    themselves."""
+    obs = dict(_series(rows, OBSERVATION_VARIANT, sensor, after_h, through_h))
+    mod = dict(_series(rows, model_variant, sensor, after_h, through_h))
+    if not obs or set(obs) != set(mod):
+        raise ValueError(f"{sensor}: observation/model ('{model_variant}') time keys differ or are empty "
+                          f'in the requested window.')
+    times = sorted(obs)
+    return np.array([obs[t] for t in times]), np.array([mod[t] for t in times])
+
+
+def _verify_positive_part_relationship(rows, variant, raw_variant, sensor):
+    """Confirms `variant` truly is max(`raw_variant`, 0) pointwise for this
+    sensor over the WHOLE history (not just one window), so a caller cannot
+    silently pass a positive-part variant that does not actually correspond
+    to the declared raw variant -- a different observation operator under a
+    same-looking name. This is a guard, not a statistic: validate.py's own
+    stat() never runs on raw values either, so no separate raw statistic
+    family is computed here (the signed diagnostic stays
+    a1_calibration_objective.signed_pressure_diagnostic's own, not
+    duplicated)."""
+    clipped = dict(_series(rows, variant, sensor))
+    raw = dict(_series(rows, raw_variant, sensor))
+    if not clipped or set(clipped) != set(raw):
+        raise ValueError(f"{sensor}: variants '{variant}'/'{raw_variant}' have missing or mismatched time keys.")
+    for t, clipped_v in clipped.items():
+        if abs(clipped_v - max(raw[t], 0.0)) > 1e-9:
+            raise ValueError(f"{sensor}: variant '{variant}' is not the positive part of '{raw_variant}' "
+                              f'at t={t}h ({clipped_v!r} != max({raw[t]!r}, 0)).')
+
+
+def _block_bootstrap_rmse_ci(errors, rng):
+    """validate.py's own bootstrap loop, byte-for-byte: contiguous
+    non-wrapping blocks of BOOTSTRAP_BLOCK samples, ceil(n/block) starts per
+    draw, concatenated then truncated to n, BOOTSTRAP_DRAWS draws, using the
+    CALLER's shared rng (see PERIOD_ORDER). None (with a reason) if fewer
+    than BOOTSTRAP_BLOCK samples are available -- rng.integers(0, <=0, ...)
+    would otherwise raise."""
+    n = len(errors)
+    if n < BOOTSTRAP_BLOCK:
+        return None, None, f'fewer than {BOOTSTRAP_BLOCK} samples ({n}) for the block bootstrap'
+    n_blocks = int(math.ceil(n / BOOTSTRAP_BLOCK))
+    draws = []
+    for _ in range(BOOTSTRAP_DRAWS):
+        starts = rng.integers(0, n - BOOTSTRAP_BLOCK + 1, n_blocks)
+        idx = (starts[:, None] + np.arange(BOOTSTRAP_BLOCK)).ravel()[:n]
+        draws.append(np.sqrt(np.mean(errors[idx]**2)))
+    return float(np.percentile(draws, 2.5)), float(np.percentile(draws, 97.5)), None
+
+
+def _nrmse(rmse, peak):
+    if peak > 0:
+        return float(100.0*rmse/peak), None
+    return None, 'whole-record observed peak is zero'
+
+
+def _correlation(o, m):
+    """r is NaN (with a reason) when either side has zero variance -- the
+    SAME gate stat() uses for its own r2 (via np.isfinite(r))."""
+    o_std, m_std = o.std(), m.std()
+    if o_std > 0 and m_std > 0:
+        return float(np.corrcoef(o, m)[0, 1]), None
+    zero = [name for name, std in (('observed', o_std), ('model', m_std)) if std == 0]
+    return float('nan'), f"zero variance in the {' and '.join(zero)} series"
+
+
+def _stat(o, m, rng, peak):
+    """validate.py's own stat(o, m, rng, peak), scipy-free (no regression
+    slope/intercept -- see module docstring's Scope), 1:1 with
+    Progress/303's extracted_source_stat_no_regression.py. `peak` is ALWAYS
+    the whole 0-26h observation record's own max (see
+    sensor_period_statistics), never this window's own max. Every
+    statistic that can be undefined carries an explicit `*_undefined_reason`
+    (None when defined) instead of a bare NaN or a fabricated zero/pass."""
+    e = m - o
+    n = len(o)
+    rmse = float(np.sqrt(np.mean(e**2)))
+    ss = float(np.sum((o - o.mean())**2))
+    r, r_reason = _correlation(o, m)
+    r2 = float(r**2) if math.isfinite(r) else None
+    if ss > 0:
+        nse, nse_reason = float(1.0 - np.sum(e**2)/ss), None
+    else:
+        nse, nse_reason = None, 'whole-window observed series has zero variance'
+    if math.isfinite(r) and o.mean() > 0:
+        kge = float(1.0 - math.sqrt((r-1.0)**2 + (m.std()/o.std()-1.0)**2 + (m.mean()/o.mean()-1.0)**2))
+        kge_reason = None
+    else:
+        kge, kge_reason = None, r_reason or 'whole-window observed series mean is not positive'
+    nrmse_pct, nrmse_reason = _nrmse(rmse, peak)
+    ci_lo, ci_hi, ci_reason = _block_bootstrap_rmse_ci(e, rng)
+    return dict(n=n, bias=float(e.mean()), mae=float(np.abs(e).mean()), rmse=rmse, max_abs=float(np.abs(e).max()),
+                nrmse_pct=nrmse_pct, nrmse_undefined_reason=nrmse_reason,
+                r2=r2, r2_undefined_reason=r_reason,
+                nse=nse, nse_undefined_reason=nse_reason,
+                kge=kge, kge_undefined_reason=kge_reason,
+                rmse_ci95_lo=ci_lo, rmse_ci95_hi=ci_hi, rmse_ci95_undefined_reason=ci_reason)
+
+
+def _cross_check(stat_out, cross_entry, sensor, period):
+    """compare()'s own n/bias/rmse/max_absolute, reused as the authoritative
+    core-metric cross-check on every sensor/period (not merely computed
+    once and ignored)."""
+    if (stat_out['n'] != cross_entry['n'] or abs(stat_out['bias']-cross_entry['bias']) > 1e-9
+            or abs(stat_out['rmse']-cross_entry['rmse']) > 1e-9
+            or abs(stat_out['max_abs']-cross_entry['max_absolute']) > 1e-9):
+        raise ValueError(f'{sensor}/{period}: internal n/bias/rmse/max_abs disagree with reference_history.compare.')
+
+
+def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
+    """The bounded 304 scope: per-sensor (P2-P5) fit/cal/held-out pressure
+    statistics plus the fine-mesh fit-only NRMSE diagnostic, against the
+    archived A1 'observations' variant. A SINGLE shared
+    np.random.default_rng(seed) is threaded through the canonical
+    SENSORS x PERIOD_ORDER traversal (see their own definitions)."""
+    validate(history_rows)
+    for variant, raw_variant in ((FIT_VARIANT, FIT_RAW_VARIANT),
+                                  (CAL_HELD_OUT_VARIANT, CAL_HELD_OUT_RAW_VARIANT),
+                                  (FINE_VARIANT, FINE_RAW_VARIANT)):
+        for sensor in SENSORS:
+            _verify_positive_part_relationship(history_rows, variant, raw_variant, sensor)
+
+    cross_by_period = {period: compare(_pressure_rows(history_rows, spec['variant']),
+                                        _pressure_rows(history_rows, OBSERVATION_VARIANT),
+                                        spec['variant'], OBSERVATION_VARIANT,
+                                        after_h=spec['after_h'], through_h=spec['through_h'])
+                        for period, spec in PERIODS.items()}
+
+    rng = np.random.default_rng(seed)
+    by_sensor = {}
+    for sensor in SENSORS:
+        whole_o, _ = _matched_arrays(history_rows, FIT_VARIANT, sensor, None, 26.0)
+        peak = float(whole_o.max())
+        periods_out = {}
+        for period in PERIOD_ORDER:
+            spec = PERIODS[period]
+            o, m = _matched_arrays(history_rows, spec['variant'], sensor, spec['after_h'], spec['through_h'])
+            stat_out = _stat(o, m, rng, peak)
+            cross_entry = next(e for e in cross_by_period[period]['by_location'] if e['location_id'] == sensor)
+            _cross_check(stat_out, cross_entry, sensor, period)
+            periods_out[period] = stat_out
+        fine_o, fine_m = _matched_arrays(history_rows, FINE_VARIANT, sensor, None, 26.0)
+        fine_rmse = float(np.sqrt(np.mean((fine_m-fine_o)**2)))
+        fine_nrmse_pct, fine_nrmse_reason = _nrmse(fine_rmse, peak)
+        fit_nrmse, held_out_nrmse = periods_out['fit']['nrmse_pct'], periods_out['held_out']['nrmse_pct']
+        pass_fit = bool(fit_nrmse is not None and fine_nrmse_pct is not None
+                         and fit_nrmse <= NRMSE_PASS_PCT and fine_nrmse_pct <= NRMSE_PASS_PCT)
+        pass_held_out = bool(held_out_nrmse is not None and held_out_nrmse <= NRMSE_PASS_PCT)
+        by_sensor[sensor] = dict(periods=periods_out, fine_nrmse_pct=fine_nrmse_pct,
+                                  fine_nrmse_undefined_reason=fine_nrmse_reason,
+                                  source_pass_fit=pass_fit, source_pass_held_out=pass_held_out,
+                                  whole_record_observed_peak_kPa=peak)
+    return by_sensor
+
+
+def source_hydrology_protocol(history_rows, seed=BOOTSTRAP_SEED):
+    return dict(schema=SCHEMA, sensors=list(SENSORS), pressure_unit='kPa', bootstrap_seed=seed,
+                bootstrap_block=BOOTSTRAP_BLOCK, bootstrap_draws=BOOTSTRAP_DRAWS,
+                nrmse_pass_pct=NRMSE_PASS_PCT,
+                periods=dict(fit=dict(after_h_exclusive=None, through_h_inclusive=26.0),
+                             cal=dict(after_h_exclusive=None, through_h_inclusive=20.0),
+                             held_out=dict(after_h_exclusive=20.0, through_h_inclusive=26.0)),
+                by_sensor=sensor_period_statistics(history_rows, seed=seed))
+
+
+def run_task(config):
+    """config: run (a completed normalized-history folder) and optionally
+    case_id (defaults to A1_CASE) / bootstrap_seed. Loads and hash-verifies
+    the run exactly as case_report.load_run does (reused, not duplicated),
+    then runs source_hydrology_protocol over its own history. There is no
+    candidate/backend choice here (unlike a1_calibration_objective's
+    ArchivedHistoryBackend): this reproduces the source's own fixed
+    evaluation protocol on an already-completed run, not a parameter-
+    audited candidate evaluation."""
+    manifest, rows = load_run(config['run'])
+    case_id = config.get('case_id', A1_CASE)
+    if manifest['case_id'] != case_id:
+        raise ValueError(f"Case id mismatch: task expects {case_id!r}, run has {manifest['case_id']!r}.")
+    protocol = source_hydrology_protocol(rows, seed=config.get('bootstrap_seed', BOOTSTRAP_SEED))
+    return dict(schema=SCHEMA, mode='archived_history_source_protocol_not_candidate_simulation',
+                case_id=case_id, run=str(Path(config['run']).resolve()), run_backend=manifest['backend'],
+                history_sha256=manifest['history_sha256'], protocol=protocol)
+
+
+def _fmt(value, spec='.4g'):
+    return 'undefined' if value is None else format(value, spec)
+
+
+def write_csv_table(output, protocol):
+    path = output/'sensor_period_statistics.csv'
+    fields = ('sensor', 'period', 'n', 'bias_kPa', 'mae_kPa', 'rmse_kPa', 'max_abs_kPa', 'nrmse_pct',
+              'r2', 'nse', 'kge', 'rmse_ci95_lo_kPa', 'rmse_ci95_hi_kPa')
+    with path.open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for sensor, entry in protocol['by_sensor'].items():
+            for period in PERIOD_ORDER:
+                s = entry['periods'][period]
+                writer.writerow(dict(sensor=sensor, period=period, n=s['n'], bias_kPa=s['bias'], mae_kPa=s['mae'],
+                                      rmse_kPa=s['rmse'], max_abs_kPa=s['max_abs'], nrmse_pct=s['nrmse_pct'],
+                                      r2=s['r2'], nse=s['nse'], kge=s['kge'],
+                                      rmse_ci95_lo_kPa=s['rmse_ci95_lo'], rmse_ci95_hi_kPa=s['rmse_ci95_hi']))
+            writer.writerow(dict(sensor=sensor, period='fine_0_26h_diagnostic', n='', bias_kPa='', mae_kPa='',
+                                  rmse_kPa='', max_abs_kPa='', nrmse_pct=entry['fine_nrmse_pct'],
+                                  r2='', nse='', kge='', rmse_ci95_lo_kPa='', rmse_ci95_hi_kPa=''))
+    return path
+
+
+def write_markdown_summary(output, report):
+    protocol = report['protocol']
+    lines = [f"# A1 hydrology-only source evaluation protocol: {report['case_id']}", '',
+              'Label: **source-protocol reproduction** of a subset of '
+              "validate.py's own stat() -- not physical validation, not a new solve. "
+              'Out of scope: regression slope/intercept (scipy ABI-blocked on this host), '
+              'Shapiro normality, FS reconstruction, onset diagnostics, figures/workbook.', '',
+              f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
+              f"history `{report['history_sha256'][:12]}...`)",
+              f"Bootstrap: seed={protocol['bootstrap_seed']}, block={protocol['bootstrap_block']}, "
+              f"draws={protocol['bootstrap_draws']}; NRMSE pass <= {protocol['nrmse_pass_pct']}%.", '',
+              '| sensor | period | n | bias (kPa) | RMSE (kPa) | NRMSE (%) | R2 | NSE | KGE |',
+              '|---|---|---|---|---|---|---|---|---|']
+    for sensor, entry in protocol['by_sensor'].items():
+        for period in PERIOD_ORDER:
+            s = entry['periods'][period]
+            lines.append(f"| {sensor} | {period} | {s['n']} | {_fmt(s['bias'])} | {_fmt(s['rmse'])} | "
+                          f"{_fmt(s['nrmse_pct'])} | {_fmt(s['r2'])} | {_fmt(s['nse'])} | {_fmt(s['kge'])} |")
+        lines.append(f"| {sensor} | fine (0-26h diagnostic) | | | | {_fmt(entry['fine_nrmse_pct'])} | | | |")
+        lines.append(f"| {sensor} | **source_pass_fit={entry['source_pass_fit']}, "
+                      f"source_pass_held_out={entry['source_pass_held_out']}** | | | | | | | |")
+    lines.append('')
+    (output/'report.md').write_text('\n'.join(lines))
+
+
+def _assert_disjoint_from_config(output, config_path):
+    """Mirrors external_cases.new_output's / case_report._assert_disjoint's
+    / a1_calibration_objective._assert_disjoint_from_config's own
+    disjointness condition, applied here to the --config file itself."""
+    config_path = Path(config_path).resolve()
+    if output == config_path or config_path in output.parents or output in config_path.parents:
+        raise ValueError('Output directory and --config file must be disjoint.')
+
+
+def build_and_save_report(config, output):
+    report = run_task(config)
+    run_dir = Path(config['run']).resolve()
+    output = new_output(output, source=run_dir)
+    write_json(output/'report.json', report)
+    write_csv_table(output, report['protocol'])
+    write_markdown_summary(output, report)
+    return report, output
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--config', required=True, help='JSON task config (see run_task docstring).')
+    parser.add_argument('--output', required=True, help='Output directory; must not already exist, '
+                         'and must be disjoint from both the run folder named in --config and the '
+                         '--config file itself.')
+    args = parser.parse_args(argv)
+    config_path = Path(args.config).resolve()
+    config = json.loads(config_path.read_text())
+    try:
+        resolved_output = Path(args.output).resolve()
+        _assert_disjoint_from_config(resolved_output, config_path)
+        report, output = build_and_save_report(config, args.output)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.exit(1, f'{exc}\n')
+    print(json.dumps(dict(output=str(output), case_id=report['case_id']), indent=2))
+
+
+if __name__ == '__main__':
+    main()
