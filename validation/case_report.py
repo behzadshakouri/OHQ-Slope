@@ -21,13 +21,28 @@ from pathlib import Path
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-import openpyxl
 
 from validation.reference_history import SCHEMA, UNITS, compare, read_history, sha256, write_json
 from validation.external_cases import new_output
 
 LABELS = ('reproduction', 'calibration', 'numerical_agreement')
 _FORMULA_TRIGGERS = ('=', '+', '-', '@', '\t', '\r')
+
+
+def _load_openpyxl():
+    """openpyxl is optional: only xlsx=True needs it, so default (non-XLSX)
+    reporting must keep working with it uninstalled. Call this before any
+    output is created, so a missing dependency leaves nothing behind."""
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise ValueError('xlsx=True requires the optional openpyxl package, which is not installed.') from exc
+    return openpyxl
+
+
+def _in_window(time_h, after_h, through_h):
+    """Mirrors reference_history.compare's own exclusive-after/inclusive-through window exactly."""
+    return (after_h is None or time_h > after_h) and (through_h is None or time_h <= through_h)
 
 
 def load_run(folder):
@@ -159,6 +174,9 @@ def write_workbook(output, report, rows, ref_rows):
     """Optional, additive export: the exact already-validated report/rows,
     reorganized into sheets. No refit/interpolation/clipping/pooling beyond
     what score() already did; no metric beyond report['score'] itself."""
+    openpyxl = _load_openpyxl()
+    after_h = report['score']['after_h_exclusive']
+    through_h = report['score']['through_h_inclusive']
     wb = openpyxl.Workbook()
     prov = wb.active
     prov.title = 'Provenance'
@@ -177,7 +195,8 @@ def write_workbook(output, report, rows, ref_rows):
         for quantity, variants in report['score']['by_quantity_variants'].items():
             chosen = variants['model_variant'] if side == 'run' else variants['observation_variant']
             for r in source_rows:
-                if r['quantity'] == quantity and r['variant'] == chosen:
+                if (r['quantity'] == quantity and r['variant'] == chosen
+                        and _in_window(r['time_h'], after_h, through_h)):
                     histories.append((_safe_text(side), r['time_h'], _safe_text(quantity),
                                        _safe_text(r['location_id']), _safe_text(chosen), r['unit'], r['value']))
 
@@ -237,6 +256,8 @@ def build_report(run, output, model_variant, observation_variant, *, reference=N
         ref_source = reference
         _assert_disjoint(output, reference)
     result = score(rows, ref_rows, model_variant, observation_variant, after_h=after_h, through_h=through_h)
+    if xlsx:
+        _load_openpyxl()  # readiness before any output exists: fail now, create nothing
 
     output = new_output(output, source=run)
     report = dict(schema='ohq-slope.case-report.v1', label=label, case_id=manifest['case_id'],

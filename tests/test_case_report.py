@@ -2,8 +2,10 @@ import csv
 import json
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import openpyxl
 
@@ -204,6 +206,38 @@ class WorkbookTests(unittest.TestCase):
             variants_used = {r[4] for r in wb['Histories'].iter_rows(min_row=2, values_only=True)
                               if r[2] == 'pore_pressure' and r[0] == 'run'}
             self.assertEqual(variants_used, {'model_raw'})
+
+    def test_workbook_histories_respect_after_through_window_on_both_sides(self):
+        # FIXTURE has times 0 and 1; after_h=0 (exclusive) through_h=1 (inclusive)
+        # scores only time 1 -- Histories must match, not include time 0 too.
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            report = build_report(run, Path(temp)/'out', 'model', 'observations',
+                                   after_h=0, through_h=1, xlsx=True)
+            scored_n = report['score']['pooled']['pore_pressure']['n']
+
+            wb = openpyxl.load_workbook(Path(temp)/'out'/'report.xlsx')
+            body = list(wb['Histories'].iter_rows(min_row=2, values_only=True))
+            times = {r[1] for r in body}
+            self.assertEqual(times, {1})  # time 0 excluded on both run and reference sides
+            pressure_rows_each_side = [r for r in body if r[2] == 'pore_pressure']
+            self.assertEqual(len(pressure_rows_each_side), 2 * scored_n)  # run + reference
+
+    def test_missing_openpyxl_blocks_only_requested_xlsx_before_output_created(self):
+        # Simulates openpyxl being absent (sys.modules[name]=None forces
+        # ImportError) without touching the real installed package.
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            with mock.patch.dict(sys.modules, {'openpyxl': None}):
+                default_out = Path(temp)/'out_default'
+                build_report(run, default_out, 'model', 'observations')  # xlsx=False: unaffected
+                self.assertTrue((default_out/'report.json').is_file())
+                self.assertFalse((default_out/'report.xlsx').exists())
+
+                xlsx_out = Path(temp)/'out_xlsx'
+                with self.assertRaisesRegex(ValueError, 'openpyxl'):
+                    build_report(run, xlsx_out, 'model', 'observations', xlsx=True)
+                self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
 
 
 if __name__ == '__main__':

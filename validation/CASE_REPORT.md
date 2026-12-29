@@ -72,9 +72,46 @@ observation series, correct units). The output directory must not already
 exist and must not overlap `--run`/`--reference` -- it always fails before
 writing anything rather than partially overwriting a prior report.
 
+## Optional XLSX export (`--xlsx`)
+
+Add `--xlsx` to also write `report.xlsx` alongside the outputs above --
+opt-in, additive, and built only from the already-validated report/rows
+(no refit, no new metric). Five sheets: **Provenance** (schema, label,
+case_id, backend, run/reference paths and hashes, the window, the chosen
+per-quantity variants), **Histories** (long-form run+reference rows for
+exactly the chosen variants, filtered to the same `--after-h`/`--through-h`
+window as the scores -- a windowed report's workbook never shows rows
+outside what was actually scored), **Scores by location**, **Pooled
+scores**, and **Limits** (the label/metric-scope/sign-convention caveats as
+plain text). Every text cell is guarded against spreadsheet formula
+injection (a leading apostrophe is added if the value would start with
+`=+-@`/tab/CR); numeric cells, negative pressures included, are never
+touched.
+
+`openpyxl` is an **optional** dependency: plain (non-`--xlsx`) reporting
+works without it. Only `--xlsx`/`xlsx=True` imports it, and only after the
+run/reference have already loaded and scored successfully -- so a missing
+`openpyxl` with `--xlsx` requested fails with a clear error and creates no
+output directory at all, rather than a partial one.
+
+```bash
+python -m validation.case_report \
+  --run /path/to/wrapped_run --reference /path/to/shipped_run \
+  --output /path/to/new/report_dir \
+  --model-variant full --observation-variant full \
+  --label reproduction --xlsx
+```
+
 ## Tests
 
 `tests/test_case_report.py` -- includes a numerical oracle test
 (`test_matches_codex_supplied_oracle`), sign-preservation, per-quantity
 variant selection, every guard (overlap, empty identity, missing-quantity
-rejection, output overwrite) and a plot-vs-score location-filter check.
+rejection, output overwrite) and a plot-vs-score location-filter check. The
+workbook is covered separately: a real roundtrip through `openpyxl.
+load_workbook` (exact values, including negative pressure, and no input
+mutation), the formula-injection guard, explicit per-quantity variant
+selection reflected in the Histories sheet, the after/through window applied
+identically to Histories on both sides, and the optional-dependency
+behavior (default reporting unaffected by a simulated missing `openpyxl`;
+`--xlsx` with it missing fails before any output is created).
