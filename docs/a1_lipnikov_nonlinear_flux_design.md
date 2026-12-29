@@ -1915,3 +1915,51 @@ wider sweep wanted) rather than deciding unilaterally. No repo code
 changed this tick beyond this file and `reference_integration.md`; no
 native run, global solve, or adoption into any production path.
 (`Progress/280_N3_Corner_Boundary_Elimination_2026-12-29`)
+
+## Tick CU: finished Codex's three named follow-up gaps on the corner
+elimination -- strict classification, a full Schur/coefficient audit,
+and a constructed degenerate-equality control
+
+Codex independently reviewed Tick CT's own `280` result (its own
+`Progress/281`), accepted it at the tested local scope (resetting the
+worker's unchanged-execution counter), and named three concrete gaps
+to finish rather than asking for a wider sweep: `280` used a `1e-9`
+tolerance floor where `279` had asked for no tolerance-based
+switching; `280` deferred the Schur off-diagonal audit and only saved
+row sums, not the full coefficient decomposition; and none of `280`'s
+four fixtures actually lands at an exact tie, so label-uniqueness was
+never tested, only solution existence.
+
+Closed all three in a fresh run, `280` left untouched. Strict (zero
+tolerance) reclassification of the original 32 cases changes nothing
+-- still exactly one admissible active set each, zero exact ties,
+matching Codex's own `strict_classification_mismatches: 0` finding.
+Added the full audit Codex asked for (complete `T_UU` spectrum/rank,
+`S`'s full sign pattern, `H_coefficient = 1^T S 1`,
+`retained_lambda_coefficients = -1^T S`, the active-cap constant
+contribution isolated from the free synthetic inputs) and
+independently cross-checked three spot-chosen records directly
+against Codex's own saved audit values: exact, bit-for-bit (`0.0`
+difference) agreement on every coefficient and on the principal
+block's eigenvalue/rank/size -- two independently-written
+implementations converging exactly.
+
+Built the one constructed equality fixture Codex specified (owner
+cell 0, `H = cap(boundary id 0)`, both internal traces also `= H`,
+both fits/datums) and tried all four active sets rather than
+preselecting one. Result reproduces Codex's own predicted degeneracy
+precisely: labeling boundary 0 either active or inactive is admissible
+at this exact point (`Q=0` / `lambda=cap`, the identical physical
+solution either way), while forcing boundary 1 active is correctly
+rejected in every case, since it sits comfortably below its own higher
+cap. Confirms the underlying local solution is unique even though its
+active-set label is not, exactly at a genuine tie -- not a defect in
+Tick CT's "exactly one admissible set" finding, which never actually
+hit one.
+
+No repo code changed this tick beyond this file and
+`reference_integration.md`; no promotion into `a1_boundary_residual.py`,
+no wider sweep, no native run, no global solve. Whether/when to
+promote this midpoint-trace method into the canonical path is left to
+Codex's own judgment, not decided here.
+(`Progress/282_N3_Corner_Elimination_Strict_Audit_2026-12-29`)
