@@ -30,6 +30,21 @@ FIXTURE = [
 
 
 class ScoreTests(unittest.TestCase):
+    def test_matches_codex_supplied_oracle(self):
+        import math
+        rows = [row(t, 'pore_pressure', 'P1', 'model', v) for t, v in enumerate([-1, 2, 3])] + \
+               [row(t, 'pore_pressure', 'P1', 'observations', v) for t, v in enumerate([-2, 1, 3])] + \
+               [row(t, 'factor_of_safety', 'slope', 'model', v) for t, v in enumerate([1.2, 1.0])] + \
+               [row(t, 'factor_of_safety', 'slope', 'observations', v) for t, v in enumerate([1.1, .9])]
+        result = score(rows, rows, 'model', 'observations')
+        p = result['pooled']['pore_pressure']
+        self.assertAlmostEqual(p['bias'], 2/3)
+        self.assertAlmostEqual(p['rmse'], math.sqrt(2/3))
+        self.assertAlmostEqual(p['max_absolute'], 1)
+        fs = result['pooled']['factor_of_safety']
+        self.assertAlmostEqual(fs['bias'], .1)
+        self.assertAlmostEqual(fs['rmse'], .1)
+
     def test_preserves_sign_across_quantities(self):
         result = score(FIXTURE, FIXTURE, 'model', 'observations')
         self.assertEqual(result['pooled']['pore_pressure']['bias'], 0)
@@ -78,6 +93,16 @@ class BuildReportTests(unittest.TestCase):
                 build_report(run, output, 'model', 'observations')
             with self.assertRaisesRegex(ValueError, 'physical validation'):
                 build_report(run, Path(temp)/'other', 'model', 'observations', label='physical_validation')
+
+    def test_rejects_output_overlapping_run_or_reference(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = make_run(Path(temp)/'run', 'case_a', FIXTURE)
+            ref = make_run(Path(temp)/'ref', 'case_a', FIXTURE)
+            with self.assertRaisesRegex(ValueError, 'disjoint'):
+                build_report(run, run/'nested_output', 'model', 'observations')
+            with self.assertRaisesRegex(ValueError, 'disjoint'):
+                build_report(run, ref/'nested_output', 'model', 'observations', reference=ref)
+            self.assertFalse((ref/'nested_output').exists())
 
     def test_rejects_case_mismatch_and_tampered_history(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -6,6 +6,12 @@ validation and scoring; invents no new comparison math.
 
 Run with python -m validation.case_report --help. Never claims physical
 validation: label is reproduction, calibration or numerical_agreement only.
+
+v1's scores are exactly error_metrics' own n/bias/rmse/max_absolute -- the
+same three error_metrics already computes, nothing more. It does NOT compute
+R2, NSE, KGE, NRMSE-relative-to-peak, moving-block bootstrap, or any
+onset/author-specific diagnostic; validate.py's own richer metric family
+(Worker284_Source_Semantics_and_Test_Guidance.md) is not reproduced here.
 """
 import argparse
 import csv
@@ -30,6 +36,15 @@ def load_run(folder):
     if sha256(folder/'history.csv') != manifest.get('history_sha256'):
         raise ValueError(f'{folder}: history.csv hash differs from manifest; refusing a tampered/stale run.')
     return manifest, read_history(folder/'history.csv')
+
+
+def _assert_disjoint(output, source):
+    """Mirrors external_cases.new_output's own disjointness condition, applied
+    to a second source path (the reference run) that new_output itself only
+    checks one of."""
+    output, source = Path(output).resolve(), Path(source).resolve()
+    if output == source or source in output.parents or output in source.parents:
+        raise ValueError(f'Output and reference {source} must be disjoint.')
 
 
 def _variant_for(spec, quantity, default):
@@ -139,9 +154,10 @@ def build_report(run, output, model_variant, observation_variant, *, reference=N
         if ref_manifest['case_id'] != manifest['case_id']:
             raise ValueError('Case identity mismatch; register the same physical case first.')
         ref_source = reference
+        _assert_disjoint(output, reference)
     result = score(rows, ref_rows, model_variant, observation_variant, after_h=after_h, through_h=through_h)
 
-    output = new_output(output)
+    output = new_output(output, source=run)
     report = dict(schema='ohq-slope.case-report.v1', label=label, case_id=manifest['case_id'],
                   backend=manifest['backend'], run=str(Path(run).resolve()), run_history_sha256=manifest['history_sha256'],
                   reference=str(Path(ref_source).resolve()), reference_history_sha256=ref_manifest['history_sha256'],
