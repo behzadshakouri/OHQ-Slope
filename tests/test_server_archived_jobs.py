@@ -599,6 +599,33 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')
 
+        # Codex's 378 review: a job whose saved result.json predates
+        # archive_artifact_availability entirely (not just missing the four
+        # new files, but never having computed the field at all -- the
+        # genuine shape of a job that ran before this tick's code existed)
+        # must still get an accurate, hydrated manifest when /result is
+        # served, so the frontend never assumes a file this job's export
+        # never wrote is available. Simulate that exact shape by stripping
+        # the field from the already-written result.json on disk (the four
+        # files themselves are already gone, from the simulation above).
+        result_path = self.jobs.folder / job['id'] / 'result.json'
+        stored = json.loads(result_path.read_text())
+        self.assertIn('archive_artifact_availability', stored)
+        del stored['archive_artifact_availability']
+        result_path.write_text(json.dumps(stored))
+        code, hydrated = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertEqual(code, 200)
+        availability = hydrated['archive_artifact_availability']
+        for artifact_id in new_artifact_ids:
+            self.assertFalse(availability[artifact_id]['available'], artifact_id)
+            self.assertEqual(availability[artifact_id]['reason'], "Not present in this job's export.")
+        for artifact_id in ('summary', 'report', 'pressure_plot', 'fs_plot', 'pressure_csv', 'fs_csv'):
+            self.assertTrue(availability[artifact_id]['available'], artifact_id)
+        # The hydration must never rewrite the job's own stored result.json --
+        # only what is SERVED is backfilled, the file on disk stays exactly
+        # what that job actually produced (still missing the field).
+        self.assertNotIn('archive_artifact_availability', json.loads(result_path.read_text()))
+
     def test_archive_artifact_unavailable_before_completion_and_after_cancel(self):
         """Required test category from A21/328 item 2: cancel/not-completed
         artifact behavior. Uses test_server.py's own established pattern

@@ -656,6 +656,15 @@ const ARCHIVE_ARTIFACTS_META = [
   ['metrics_plot', 'NRMSE/NSE-by-sensor plot (PNG)', true],
   ['parity_plot', 'Model-vs-measured parity plot (PNG)', true],
 ];
+// These four IDs did not exist until archive_artifact_availability already
+// did (Codex 378) -- a job whose result predates that field entirely (no
+// archive_artifact_availability at all) necessarily predates these four
+// files too, so -- unlike the original six -- they must never default to
+// available without the manifest's explicit say-so; doing so would fetch a
+// PNG that run's own export never wrote and silently show a broken image.
+const ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA = new Set([
+  'residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot',
+]);
 function showArchiveResult(data) {
   const summary = data.scientific_summary;
   $('archive-execution').textContent = `Case ${data.case_id} · run backend ${data.run_backend} · history ${data.history_sha256.slice(0,12)}\u2026. ` +
@@ -724,18 +733,24 @@ function showArchiveResult(data) {
   const downloads = $('archive-downloads');
   downloads.replaceChildren();
   // Jobs completed before this field existed have no archive_artifact_
-  // availability at all -- treated the same as "unknown", so every entry
-  // renders exactly as it always did (a plain link/image), never newly
-  // hidden for a job this field simply predates. Only an entry this field
-  // actually marks available:false gets the "not available" text instead
-  // of a dead link/broken image.
+  // availability at all. For the ORIGINAL six artifacts (always exported,
+  // long before this field existed) that is treated as "unknown" and renders
+  // exactly as it always did -- never newly hidden for a job this field
+  // simply predates. The four NEWER artifacts get no such benefit of the
+  // doubt: a job this field predates necessarily predates them too, so
+  // without the manifest's explicit say-so they are treated as unavailable
+  // (Codex 378 -- the server should normally backfill this field even for a
+  // legacy job's served result, making this branch defense in depth here,
+  // not the primary mechanism).
   const availability = data.archive_artifact_availability ?? {};
   for (const [id, label, isImage] of ARCHIVE_ARTIFACTS_META) {
     const li = document.createElement('li');
     const info = availability[id];
-    if (info && !info.available) {
+    const unavailable = info ? !info.available : ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA.has(id);
+    if (unavailable) {
       const span = document.createElement('span');
-      span.textContent = `${label}: not available for this run` + (info.reason ? ` (${info.reason})` : '.');
+      const reason = info ? info.reason : null;
+      span.textContent = `${label}: not available for this run` + (reason ? ` (${reason})` : '.');
       span.className = 'archive-artifact-unavailable';
       li.append(span);
       downloads.append(li);

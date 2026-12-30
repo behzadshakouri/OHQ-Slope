@@ -420,6 +420,19 @@ def handler_for(jobs):
                         if parts[3] == 'result' and item['state'] != 'completed':
                             return self.send(409, {'error': 'Results are not available.'})
                         data = json.loads((jobs.folder / parts[2] / f'{parts[3]}.json').read_text())
+                        if parts[3] == 'result' and 'archive_artifact_availability' not in data:
+                            # A completed archived job whose saved result.json predates
+                            # this field entirely (Codex's 378 review): hydrate it here,
+                            # at serve time, from that job's own current archive files --
+                            # never inventing availability for a file its export never
+                            # wrote, and never rewriting the job's own stored result.json
+                            # (the file on disk stays exactly what that job actually
+                            # produced). A non-archived job never has an archive/
+                            # subfolder, so this is a no-op for it.
+                            archive_dir = jobs.folder / parts[2] / 'archive'
+                            if archive_dir.is_dir():
+                                data = dict(data, archive_artifact_availability=
+                                            archive_artifact_availability(archive_dir, data))
                         return self.send(200, data)
                     if len(parts) == 5 and parts[3] == 'archive':
                         # Fixed, curated artifact IDs only (ARCHIVE_ARTIFACTS) -- never a

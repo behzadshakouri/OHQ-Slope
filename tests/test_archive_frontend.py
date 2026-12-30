@@ -66,12 +66,16 @@ assert.equal($('archive-downloads').children.length, 10);
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_artifact_availability_controls_links_without_hiding_legacy_jobs(self):
-        """Codex 372 item 2: a job this field predates (no archive_artifact_
-        availability at all) must render every entry as a plain link/image,
-        unchanged from before this field existed; only an entry a REAL
-        availability manifest marks available:false shows the "not
-        available" text (with its reason, when one is given) instead of a
-        dead link/broken image -- never the reverse."""
+        """Codex 372 item 2, corrected by Codex's 378 review: a job this
+        field predates (no archive_artifact_availability at all) renders the
+        ORIGINAL six artifacts as a plain link/image, unchanged from before
+        this field existed -- but the four NEWER artifacts (which that same
+        job necessarily predates too, since they were added after this field
+        was) render as "not available" rather than a link/image that would
+        404 or show a broken image. Only an entry a REAL availability
+        manifest marks available:false shows the "not available" text (with
+        its reason, when one is given) for the original six; for the newer
+        four, "not mentioned" and "marked false" both mean unavailable."""
         frontend = Path(__file__).resolve().parents[1] / 'frontend/app.js'
         script = r'''
 const fs = require('node:fs');
@@ -97,11 +101,26 @@ const base = {
   },
   software_stage_status: {fs_protocol: {status: 'ok', error: null}},
 };
-// No availability field at all (a job this field predates): every one of
-// the 10 entries renders as a plain link, same as before this field existed.
+// No availability field at all (a job this field predates): the original
+// six entries render as plain links, same as before this field existed --
+// but the four newer ones (which that job necessarily predates too) render
+// as "not available", never a link to a PNG that job's own export never
+// wrote.
 renderArchive(base);
 assert.equal($('archive-downloads').children.length, 10);
-for (const li of $('archive-downloads').children) assert.equal(li.children[0].href !== undefined, true);
+// META order (fixed in app.js): 0 summary, 1 report, 2 pressure_plot,
+// 3 fs_plot, 4 pressure_csv, 5 fs_csv -- the original six, legacy-safe --
+// then 6 residual_normality_plot, 7 sensor_residuals_plot, 8 metrics_plot,
+// 9 parity_plot -- the four added once this field already existed.
+const children = $('archive-downloads').children;
+for (let i = 0; i <= 5; i++) {
+  assert.equal(children[i].children[0].href !== undefined, true, `expected a link at legacy index ${i}`);
+}
+for (let i = 6; i <= 9; i++) {
+  assert.equal(children[i].children[0].href, undefined, `expected no link at new index ${i}`);
+  assert.match(children[i].children[0].textContent, /not available/);
+  assert.equal(children[i].children[0].className, 'archive-artifact-unavailable');
+}
 // A real manifest marking one entry unavailable, with a reason: that one
 // entry shows the text (with the reason) instead of a link; every other
 // entry (available: true, or simply not mentioned) still links normally.
