@@ -71,7 +71,7 @@ from validation.external_cases import A1_CASE, new_output
 from validation.reference_history import compare, read_history, sha256, validate, write_json
 
 # The only parameter_provenance sub-fields run_task's declared-provenance
-# check knows how to verify (see _check_declared_provenance). `path` is
+# check knows how to verify (see check_declared_provenance). `path` is
 # deliberately NOT one of these: it is a machine-specific absolute
 # filesystem path (not portable across machines/Dropbox syncs), and the
 # run's own manifest-verified source_sha256 already pins the snapshot's
@@ -421,7 +421,7 @@ def evaluate_candidate(u, backend, through_h):
                 raw_signed_pressure_diagnostic=outcome.get('raw_signed_pressure_diagnostic'))
 
 
-def _check_declared_provenance(config, backend):
+def check_declared_provenance(config, backend):
     """config may OPTIONALLY declare parameter_provenance (what it believes
     the bound snapshot is: source_file/sha256/variant) and/or
     candidate_parameters (what it believes candidate_u decodes to). Neither
@@ -430,7 +430,14 @@ def _check_declared_provenance(config, backend):
     read and silently ignored -- found in Progress/301's review: a declared
     parameter_provenance with an all-zero hash and the wrong variant, and a
     declared candidate_parameters with Ks=99, both passed through
-    unexamined."""
+    unexamined.
+
+    Public (per Codex's 328 review, mirroring why validate_config was made
+    public for 325): needs only an already-constructed ArchivedHistoryBackend
+    (cheap local I/O -- manifest/history/snapshot reads and hashes, never a
+    solve or score), so backend.archived_catalog's resolve_entry can run it
+    as a preflight too, catching a declared-but-wrong provenance before any
+    job is queued, not only when a stage actually executes."""
     provenance = config.get('parameter_provenance')
     if provenance is not None:
         unsupported = sorted(set(provenance) - _SUPPORTED_PROVENANCE_KEYS)
@@ -455,7 +462,7 @@ def _check_declared_provenance(config, backend):
 def run_task(config):
     """config: case_id, run (completed history folder), model_variant,
     through_h_inclusive, candidate_u, and optionally parameter_provenance/
-    candidate_parameters (see _check_declared_provenance). Always uses
+    candidate_parameters (see check_declared_provenance). Always uses
     ArchivedHistoryBackend -- a fixed parameter-audit against an existing
     completed history, never a new solve. Returns the same explicit report
     evaluate_candidate does, plus source-hash/case-id provenance, the
@@ -463,7 +470,7 @@ def run_task(config):
     exported, whether or not the config declared one), and an explicit
     `mode` label."""
     backend = ArchivedHistoryBackend(config['run'], config['model_variant'], config.get('case_id', A1_CASE))
-    _check_declared_provenance(config, backend)
+    check_declared_provenance(config, backend)
     report = evaluate_candidate(config['candidate_u'], backend, config['through_h_inclusive'])
     report['mode'] = 'archived_history_audit_not_candidate_simulation'
     report['case_id'] = backend.case_id
