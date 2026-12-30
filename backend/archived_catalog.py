@@ -42,29 +42,37 @@ Three kinds of trust are kept separate on purpose:
     the same function when a job actually runs; this is deliberate redundancy
     (preflight at listing/resolution time, enforcement again at execution
     time), not a second, different check.
-  - CANDIDATE-VECTOR shape, also at every `resolve_entry`, via the already-
-    public `a1_calibration_objective.decode_parameters` (pure: length/
-    finiteness only, no backend/run access) on each declared stage's
-    candidate_u. Per Codex's 326 review: a config with a wrong-length or
-    non-finite candidate vector must not be advertised as usable merely
-    because its keys are shaped correctly.
-  - DECLARED-PROVENANCE binding, also at every `resolve_entry`: per Codex's
-    328 review (a probe catalog entry declaring a wrong parameter_provenance
-    -- an all-zero hash and a wrong variant -- was listed `available=True`,
-    even though actually running it fails the stage, correctly, at
-    execution time), each stage's OPTIONAL declared parameter_provenance/
-    candidate_parameters is now also checked here via `a1_calibration_
-    objective.check_declared_provenance` (made public this same tick,
-    mirroring why `validate_config` was made public for 325) against a
-    freshly-constructed `ArchivedHistoryBackend` -- cheap local I/O (a
-    manifest/history/snapshot read and hash each), never a solve or score,
-    so this remains an appropriate preflight cost. A config that declares
-    neither field (every entry registered so far, including the real
-    a1_reference/seed7 one) is unaffected: `check_declared_provenance` is a
-    no-op unless a declaration is actually present. `calib.run_task` still
-    performs the identical check every time a stage actually runs --
-    deliberate redundancy, not a second different check, same as
-    `validate_config`.
+  - CANDIDATE-VECTOR binding, ALWAYS at every `resolve_entry` (not gated on
+    anything the entry chooses to declare): `a1_calibration_objective.
+    check_candidate_u_matches_bound_parameters` (made public this tick,
+    extracted from `ArchivedHistoryBackend.evaluate`'s own first check, so
+    it is the one implementation, never duplicated) decodes each stage's
+    candidate_u and verifies it genuinely matches that archived run's own
+    bound `params_A1.json` snapshot -- using a freshly-constructed
+    `ArchivedHistoryBackend` (cheap local I/O: a manifest/history/snapshot
+    read and hash each, never a solve or score, so this remains an
+    appropriate preflight cost). Per Codex's 326 review a wrong-length/non-
+    finite candidate must be rejected (decode_parameters's own check, still
+    the first thing this does); per Codex's 330 review, a well-shaped but
+    WRONG candidate -- one that does not match the archive it claims to
+    belong to -- must be rejected too, whether or not the entry also
+    declares an (optional) parameter_provenance/candidate_parameters: an
+    earlier version of this module gated backend construction on that
+    declaration being present, which left an undeclared wrong candidate
+    (Codex's exact `[0.5]*8`-against-the-real-archive probe) unchecked.
+  - DECLARED-PROVENANCE binding, also at every `resolve_entry`, called
+    unconditionally alongside the always-on check above (per Codex's 328
+    review): each stage's OPTIONAL declared parameter_provenance/
+    candidate_parameters, if present, is checked via `a1_calibration_
+    objective.check_declared_provenance` (made public for 328, mirroring
+    why `validate_config` was made public for 325) against the same
+    backend. This SUPPLEMENTS the always-on candidate-binding check above;
+    it cannot replace it, since it is a no-op when neither optional field
+    is declared (true of every entry registered so far, including the real
+    a1_reference/seed7 one). `calib.run_task` still performs the identical
+    checks every time a stage actually runs -- deliberate redundancy,
+    preflight at listing/resolution time and enforcement again at
+    execution time, not a second, different check, same as `validate_config`.
 
 The catalog's own `case_id`/`run_id` are OPERATOR-CHOSEN SELECTOR keys (what
 a browser will eventually name), independent of `workflow_config['case_id']`,
@@ -80,7 +88,8 @@ import re
 from pathlib import Path
 
 from validation.a1_archived_workflow import validate_config
-from validation.a1_calibration_objective import ArchivedHistoryBackend, check_declared_provenance, decode_parameters
+from validation.a1_calibration_objective import (
+    ArchivedHistoryBackend, check_candidate_u_matches_bound_parameters, check_declared_provenance)
 from validation.case_report import load_run
 from validation.reference_history import sha256
 
@@ -233,24 +242,31 @@ def resolve_entry(catalog, case_id, run_id):
         raise CatalogError(f'Registered entry for {key!r} has an invalid workflow_config, caught by preflight '
                             f'before any job could be queued: {exc}') from exc
     for stage_name, stage in resolved_config.get('calibration_stages', {}).items():
+        # ALWAYS constructed (per Codex's 330 review): a registered candidate_u must
+        # genuinely match this archived run's own bound params_A1.json snapshot,
+        # whether or not the entry also declares an optional parameter_provenance/
+        # candidate_parameters -- gating this behind "only if declared" (this
+        # module's own prior approach) left an undeclared wrong candidate unchecked.
         try:
-            decode_parameters(stage['candidate_u'])
+            backend = ArchivedHistoryBackend(resolved_config['run'], stage['model_variant'],
+                                              resolved_config['case_id'])
+        except ValueError as exc:
+            raise CatalogError(f"Registered entry for {key!r} has an invalid calibration_stages[{stage_name!r}], "
+                                f"caught by preflight before any job could be queued: {exc}") from exc
+        try:
+            check_candidate_u_matches_bound_parameters(stage['candidate_u'], backend)
         except ValueError as exc:
             raise CatalogError(f"Registered entry for {key!r} has an invalid calibration_stages[{stage_name!r}]"
                                 f".candidate_u, caught by preflight before any job could be queued: {exc}") from exc
-        # Only construct the backend (an extra manifest/history/snapshot read+hash)
-        # when there is an actual declaration to check -- the common case (no
-        # declared provenance, including every entry registered so far) does
-        # strictly no more I/O than before this check existed.
-        if stage.get('parameter_provenance') is not None or stage.get('candidate_parameters') is not None:
-            try:
-                backend = ArchivedHistoryBackend(resolved_config['run'], stage['model_variant'],
-                                                  resolved_config['case_id'])
-                check_declared_provenance(stage, backend)
-            except ValueError as exc:
-                raise CatalogError(
-                    f"Registered entry for {key!r} has a calibration_stages[{stage_name!r}] declared "
-                    f"provenance that is caught by preflight before any job could be queued: {exc}") from exc
+        # check_declared_provenance is already a no-op when neither optional field is
+        # declared -- called unconditionally, it supplements the always-on check
+        # above, never replaces it.
+        try:
+            check_declared_provenance(stage, backend)
+        except ValueError as exc:
+            raise CatalogError(
+                f"Registered entry for {key!r} has a calibration_stages[{stage_name!r}] declared "
+                f"provenance that is caught by preflight before any job could be queued: {exc}") from exc
     return resolved_config, entry['label'], manifest
 
 

@@ -14,30 +14,27 @@ REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapp
 REAL_CATALOG = DROPBOX_ROOT / 'Progress/323_Worker_Archived_Catalog_Portal_2026-12-30/archive_catalog.json'
 
 
-def _make_run(folder, case_id=A1_CASE, rows=(), backend='test'):
-    folder = Path(folder)
-    folder.mkdir(parents=True)
-    write_history(folder / 'history.csv', list(rows))
-    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend=backend,
-               state='completed', history_sha256=sha256(folder / 'history.csv')))
-    return folder
-
-
-def _make_run_with_snapshot(folder, case_id=A1_CASE, rows=()):
-    """Like _make_run, but also writes a source_snapshot/params_A1.json and
-    the manifest's own source_sha256 for it -- what ArchivedHistoryBackend
-    (and so check_declared_provenance's preflight use in resolve_entry)
-    requires. Only the two tests that exercise that preflight need this;
-    every other test in this file uses the lighter _make_run."""
+def _make_run(folder, case_id=A1_CASE, rows=(), backend='test', bound_u=(0.5,) * 8):
+    """Always writes a source_snapshot/params_A1.json bound to decode_
+    parameters(bound_u) for both the full and split variants, and the
+    manifest's own source_sha256 for it -- required since Codex's 330
+    review: every resolve_entry call now ALWAYS constructs an
+    ArchivedHistoryBackend and checks the registered candidate_u against
+    it, not only when an entry additionally declares an optional
+    parameter_provenance/candidate_parameters. The default bound_u matches
+    _workflow_config()'s own default candidate_u=[0.5]*8 for both stages,
+    so every test using the defaults together resolves cleanly; a test
+    that needs a genuine mismatch passes a different bound_u or candidate_u."""
     folder = Path(folder)
     folder.mkdir(parents=True)
     write_history(folder / 'history.csv', list(rows))
     snapshot_dir = folder / 'source_snapshot'
     snapshot_dir.mkdir()
     snapshot_path = snapshot_dir / 'params_A1.json'
-    write_json(snapshot_path, dict(full=decode_parameters([1.0] * 8), split=decode_parameters([1.0] * 8)))
-    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend='test', state='completed',
-               history_sha256=sha256(folder / 'history.csv'),
+    bound_params = decode_parameters(list(bound_u))
+    write_json(snapshot_path, dict(full=bound_params, split=bound_params))
+    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend=backend,
+               state='completed', history_sha256=sha256(folder / 'history.csv'),
                source_sha256={'params_A1.json': sha256(snapshot_path)}))
     return folder
 
@@ -398,18 +395,37 @@ class ResolveEntryTests(unittest.TestCase):
             with self.assertRaisesRegex(CatalogError, 'candidate_u'):
                 resolve_entry(catalog, 'case_a', 'run_a')
 
-    def test_declared_provenance_is_unchecked_when_not_declared(self):
+    def test_declared_provenance_fields_are_optional_but_binding_is_always_checked(self):
         """The common case (no parameter_provenance/candidate_parameters
-        declared, true of every entry registered so far) must not require a
-        source_snapshot/params_A1.json to exist -- confirms the plain
-        _make_run fixture (used by nearly every other test here, with no
-        snapshot) keeps resolving exactly as before this tick's preflight
-        addition."""
+        declared, true of every entry registered so far) resolves cleanly
+        when candidate_u genuinely matches the bound snapshot -- declaring
+        neither optional field does not exempt an entry from the always-on
+        candidate-binding check (see the next test for the mismatch case)."""
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
             path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
             catalog = load_catalog(path)
             resolve_entry(catalog, 'case_a', 'run_a')  # must not raise
+
+    def test_codex_330_probe_wrong_candidate_without_any_declaration_rejected(self):
+        """Exact Codex 330 probe (Progress/330's
+        wrong_candidate_without_declarations.json): against the REAL
+        archive, full_26h.candidate_u swapped to [.5]*8 with NEITHER
+        optional field declared was listed available=True -- the prior
+        preflight only constructed ArchivedHistoryBackend when a
+        declaration was present, so an undeclared wrong candidate went
+        unchecked. Reproduced here with the local fixture: bound_u=1.0 (so
+        the snapshot's bound parameters differ from the default
+        candidate_u=0.5 the unchanged split_20h stage still uses)."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS, bound_u=(1.0,) * 8)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'candidate_u'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+            listed = list_entries(catalog)[0]
+            self.assertFalse(listed['available'])
+            self.assertIn('candidate_u', listed['detail'])
 
     def test_codex_328_probe_wrong_declared_provenance_rejected_before_queueing(self):
         """Exact Codex 328 probe (see Progress/328's
@@ -420,7 +436,7 @@ class ResolveEntryTests(unittest.TestCase):
         catches it), but only once a job was already queued. Now caught at
         resolve_entry/list_entries, before that."""
         with TemporaryDirectory() as temp:
-            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
             config = _workflow_config()
             config['calibration_stages']['full_26h']['parameter_provenance'] = dict(
                 sha256='0' * 64, variant='WRONG')
@@ -435,7 +451,7 @@ class ResolveEntryTests(unittest.TestCase):
 
     def test_codex_328_probe_wrong_declared_candidate_parameters_rejected(self):
         with TemporaryDirectory() as temp:
-            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
             config = _workflow_config()
             config['calibration_stages']['split_20h']['candidate_parameters'] = dict(
                 decode_parameters([0.5] * 8), Ks=99.0)
@@ -450,7 +466,7 @@ class ResolveEntryTests(unittest.TestCase):
         this preflight verifies a declaration against reality, it does not
         simply forbid declaring one."""
         with TemporaryDirectory() as temp:
-            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
             actual_hash = sha256(run_dir / 'source_snapshot' / 'params_A1.json')
             config = _workflow_config()
             config['calibration_stages']['full_26h']['parameter_provenance'] = dict(

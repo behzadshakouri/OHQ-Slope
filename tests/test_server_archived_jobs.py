@@ -26,6 +26,7 @@ from unittest import mock
 
 from backend import archived_catalog
 from backend.server import Jobs, handler_for
+from validation.a1_calibration_objective import decode_parameters
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
 
@@ -49,13 +50,24 @@ def _minimal_run(folder):
     against validation.a1_archived_workflow.run_workflow before writing this
     helper). Used ONLY to exercise the genuine stage-failure path below --
     never to claim a scientific result. The real registered archive (below)
-    is used for every happy-path assertion."""
+    is used for every happy-path assertion. Carries a source_snapshot bound
+    to _workflow_config()'s own default candidate_u=[0.5]*8 (both stages),
+    required since Codex's 330 review made candidate-binding an always-on
+    preflight check: without a genuinely bound snapshot the submit() calls
+    below would fail at that preflight, never reaching the genuine sparse-
+    data stage failure this fixture exists to exercise."""
     folder = Path(folder)
     folder.mkdir(parents=True)
     rows = [row(0, 'pore_pressure', 'P4', 'observations', 1.0), row(1, 'pore_pressure', 'P4', 'observations', 1.0)]
     write_history(folder / 'history.csv', rows)
+    snapshot_dir = folder / 'source_snapshot'
+    snapshot_dir.mkdir()
+    snapshot_path = snapshot_dir / 'params_A1.json'
+    bound_params = decode_parameters([0.5] * 8)
+    write_json(snapshot_path, dict(full=bound_params, split=bound_params))
     write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=A1_CASE, backend='test', state='completed',
-                                               history_sha256=sha256(folder / 'history.csv')))
+                                               history_sha256=sha256(folder / 'history.csv'),
+                                               source_sha256={'params_A1.json': sha256(snapshot_path)}))
     return folder
 
 
