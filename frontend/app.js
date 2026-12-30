@@ -647,6 +647,14 @@ const ARCHIVE_ARTIFACTS_META = [
   ['fs_plot', 'FS-period plot (PNG)', true],
   ['pressure_csv', 'Pressure-period statistics (CSV)', false],
   ['fs_csv', 'FS-period statistics (CSV)', false],
+  // Codex 372: four more hydrology-protocol figures, served the same way.
+  // residual_normality_plot is the one entry that can be legitimately absent
+  // even on an otherwise-completed job (scipy unavailable on that run's
+  // host) -- see archive_artifact_availability below, never a dead link.
+  ['residual_normality_plot', 'Pooled residual normality plot (PNG)', true],
+  ['sensor_residuals_plot', 'Per-sensor residuals plot (PNG)', true],
+  ['metrics_plot', 'NRMSE/NSE-by-sensor plot (PNG)', true],
+  ['parity_plot', 'Model-vs-measured parity plot (PNG)', true],
 ];
 function showArchiveResult(data) {
   const summary = data.scientific_summary;
@@ -715,8 +723,24 @@ function showArchiveResult(data) {
   }
   const downloads = $('archive-downloads');
   downloads.replaceChildren();
+  // Jobs completed before this field existed have no archive_artifact_
+  // availability at all -- treated the same as "unknown", so every entry
+  // renders exactly as it always did (a plain link/image), never newly
+  // hidden for a job this field simply predates. Only an entry this field
+  // actually marks available:false gets the "not available" text instead
+  // of a dead link/broken image.
+  const availability = data.archive_artifact_availability ?? {};
   for (const [id, label, isImage] of ARCHIVE_ARTIFACTS_META) {
     const li = document.createElement('li');
+    const info = availability[id];
+    if (info && !info.available) {
+      const span = document.createElement('span');
+      span.textContent = `${label}: not available for this run` + (info.reason ? ` (${info.reason})` : '.');
+      span.className = 'archive-artifact-unavailable';
+      li.append(span);
+      downloads.append(li);
+      continue;
+    }
     const url = `/api/jobs/${currentJob}/archive/${id}`;
     const link = document.createElement('a');
     link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener';
