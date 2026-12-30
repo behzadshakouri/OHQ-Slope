@@ -1,0 +1,266 @@
+"""Strict source-hash-bound loader/normalizer for the supplied archived
+calibration-trial trace logs (Milad's GeoStudio two-zone 12-monitoring-
+point calibration package: ``cal12_log.json``/``calfs_log.json``/
+``calfs2_log.json``/``calfs3_log.json``/``calfs4_log.json``, 43 recorded
+trials total), exposed through this project's shared config/CLI/report
+conventions.
+
+Bounded v1, per Codex's 428 review: this reports the 43 ALREADY-RECORDED
+optimizer trials byte-for-byte -- same ordered records, same fields,
+including each file's own already-computed ``J``/``Jfs`` where the
+source script itself recorded it. It never re-runs cal12.py/calfs*.py,
+never starts a new forward solve or optimizer search, and never invents
+a value the source never recorded: a file that does not carry ``Jfs``
+(``cal12_log.json``, ``calfs3_log.json``, ``calfs4_log.json``) reports
+it as ``None`` with an explicit reason, never a fabricated number. Each
+file's own in-file minimum ("lowest recorded <metric>") is reported only
+within that file -- never ranked or normalized across files, since
+``Jfs`` itself is computed by each source script relative to that run's
+own in-file minima (see ``calfs.py``'s own ``Jf()``), so mixing files
+would silently change its meaning.
+
+This is a distinct GeoStudio two-zone 12-point calibration package, a
+different case identity from the A1 flume/Xu et al. (2022) reference
+case this project's other validation modules audit -- never conflated
+by sensor-name or coordinate inference alone. Native OHQ parity and the
+forward/optimizer capability itself remain explicitly open regardless of
+this module; it only reports already-stored records.
+"""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+
+from validation.reference_history import sha256, write_json
+from validation.external_cases import new_output
+
+SCHEMA = 'ohq-slope.calibration-trace-report.v1'
+CASE_ID = 'geostudio_12pt_calibration_package'
+
+# Fixed, ordered file set this package always expects -- recorded trial
+# order within each file, never reordered or merged across files.
+REQUIRED_FILES = (
+    'cal12_log.json',
+    'calfs_log.json',
+    'calfs2_log.json',
+    'calfs3_log.json',
+    'calfs4_log.json',
+)
+
+# Fields every row in every file carries; validated present and finite.
+_REQUIRED_ROW_FIELDS = ('THS', 'MW', 'KS', 'cpu', 'steps', 'J')
+
+
+class TraceError(ValueError):
+    """Raised for a changed/missing file, a wrong case_id, a malformed
+    or non-finite record, or an output path that would overwrite
+    existing evidence or overlap the source tree."""
+
+
+def _is_finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_finite(file_name, row_index, field, value):
+    if not _is_finite_number(value):
+        raise TraceError(
+            f'{file_name}: row {row_index} field {field!r} is not a finite number ({value!r}).')
+
+
+def load_trace_file(path, expected_sha256):
+    """Load one trace log, refusing it outright if its content has
+    changed from the pinned ``expected_sha256`` or it is malformed.
+    Returns (rows, digest) with rows exactly as stored, in file order."""
+    path = Path(path)
+    if not path.is_file():
+        raise TraceError(f'Missing trace file: {path}')
+    digest = sha256(path)
+    if digest != expected_sha256:
+        raise TraceError(
+            f'{path.name}: sha256 mismatch (expected {expected_sha256}, got {digest}) -- '
+            'refusing to load a changed or wrongly-pinned file.')
+    try:
+        rows = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise TraceError(f'{path.name}: not valid JSON ({exc}).') from exc
+    if not isinstance(rows, list) or not rows:
+        raise TraceError(f'{path.name}: expected a nonempty JSON array of trial records.')
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise TraceError(f'{path.name}: row {i} is not a JSON object.')
+        for field in _REQUIRED_ROW_FIELDS:
+            if field not in row:
+                raise TraceError(f'{path.name}: row {i} missing required field {field!r}.')
+            _check_finite(path.name, i, field, row[field])
+        if 'rmse_pt' in row:
+            vector = row['rmse_pt']
+            if not isinstance(vector, list) or not vector:
+                raise TraceError(f'{path.name}: row {i} field "rmse_pt" is not a nonempty list.')
+            for j, value in enumerate(vector):
+                _check_finite(path.name, i, f'rmse_pt[{j}]', value)
+        for field, value in row.items():
+            if field != 'rmse_pt' and isinstance(value, float):
+                _check_finite(path.name, i, field, value)
+    return rows, digest
+
+
+def check_J_formula(row):
+    """Re-derive cal12.py's own J = 0.5 * (rmse_0-48 + rmse_48-216) and
+    return the absolute difference from the row's own stored J (0.0 for
+    every real record at the time this module was built)."""
+    expected = 0.5 * (row['rmse_0-48'] + row['rmse_48-216'])
+    return abs(expected - row['J'])
+
+
+def normalize_trace_file(file_name, rows, source_sha256):
+    """Attach trial_index/provenance to each row, unchanged otherwise,
+    and make a missing Jfs explicit (never fabricated)."""
+    normalized = []
+    for i, row in enumerate(rows):
+        record = dict(row)
+        record['trial_index'] = i
+        record['source_file'] = file_name
+        record['source_sha256'] = source_sha256
+        record['J_formula_difference'] = check_J_formula(row)
+        if 'Jfs' not in row:
+            record['Jfs'] = None
+            record['Jfs_reason'] = (
+                f'{file_name} does not record Jfs for its trials '
+                '(this stage\'s own source script never computed a joint FS objective).')
+        normalized.append(record)
+    return normalized
+
+
+def lowest_recorded(normalized_rows, metric):
+    """The single trial with the lowest recorded value of `metric`
+    within these rows (expected to be one file's own rows) -- an
+    explicitly per-file minimum, never a cross-file joint optimum."""
+    candidates = [r for r in normalized_rows
+                  if r.get(metric) is not None and _is_finite_number(r.get(metric))]
+    if not candidates:
+        return None
+    best = min(candidates, key=lambda r: r[metric])
+    files = {r['source_file'] for r in normalized_rows}
+    scope = files.pop() if len(files) == 1 else 'these rows'
+    return dict(
+        trial_index=best['trial_index'], source_file=best['source_file'], metric=metric,
+        value=best[metric],
+        label=f'lowest recorded {metric} within {scope} only (not a cross-file joint optimum)')
+
+
+def load_calibration_trace_package(config):
+    """config: {'case_id': ..., 'directory': str, 'expected_sha256': {filename: hex, ...}}.
+    Loads and normalizes all five required files; refuses a wrong
+    case_id, a missing/extra file declaration, or any file that fails
+    load_trace_file's own checks."""
+    if config.get('case_id') != CASE_ID:
+        raise TraceError(
+            f'Wrong case_id {config.get("case_id")!r}; this package is {CASE_ID!r} '
+            '(a GeoStudio 12-point calibration package, distinct from the A1 flume case).')
+    directory = Path(config['directory'])
+    expected = config.get('expected_sha256', {})
+    missing = set(REQUIRED_FILES) - set(expected)
+    if missing:
+        raise TraceError(f'Config missing expected_sha256 for: {sorted(missing)}')
+    extra = set(expected) - set(REQUIRED_FILES)
+    if extra:
+        raise TraceError(f'Config declares unexpected files not part of this package: {sorted(extra)}')
+
+    files = {}
+    all_rows = []
+    max_j_diff = 0.0
+    for name in REQUIRED_FILES:
+        rows, digest = load_trace_file(directory / name, expected[name])
+        normalized = normalize_trace_file(name, rows, digest)
+        files[name] = normalized
+        all_rows.extend(normalized)
+        max_j_diff = max(max_j_diff, max(r['J_formula_difference'] for r in normalized))
+
+    lowest_J_by_file = {name: lowest_recorded(rows, 'J') for name, rows in files.items()}
+    lowest_Jfs_by_file = {name: lowest_recorded(rows, 'Jfs') for name, rows in files.items()
+                          if any(r['Jfs'] is not None for r in rows)}
+
+    return dict(
+        schema=SCHEMA,
+        case_id=CASE_ID,
+        directory=str(directory),
+        total_trials=len(all_rows),
+        files_in_order=list(REQUIRED_FILES),
+        max_J_formula_difference=max_j_diff,
+        lowest_recorded_J_by_file=lowest_J_by_file,
+        lowest_recorded_Jfs_by_file=lowest_Jfs_by_file,
+        files=files,
+    )
+
+
+_CSV_SKIP_FIELDS = {'rmse_pt'}  # vector field; written to JSON only, not flattened into the CSV
+
+
+def _write_csv(path, rows):
+    fieldnames = [k for k in rows[0].keys() if k not in _CSV_SKIP_FIELDS]
+    with open(path, 'w', newline='') as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row[k] for k in fieldnames})
+
+
+def _write_overview_plot(path, package):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for name in package['files_in_order']:
+        rows = package['files'][name]
+        ax.plot([r['trial_index'] for r in rows], [r['J'] for r in rows],
+                marker='o', label=f'{name} (J)')
+        if any(r['Jfs'] is not None for r in rows):
+            jfs_rows = [r for r in rows if r['Jfs'] is not None]
+            ax.plot([r['trial_index'] for r in jfs_rows], [r['Jfs'] for r in jfs_rows],
+                    marker='s', linestyle='--', label=f'{name} (Jfs)')
+    ax.set_xlabel('trial index (recorded order within its own file)')
+    ax.set_ylabel('objective value')
+    ax.set_title('Archived calibration-trial objectives (replay of recorded trials; no new solve)')
+    ax.legend(fontsize=7, loc='upper right')
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def build_and_save_trace_report(config, output):
+    """Load+normalize the package, then write trace_report.json, one
+    CSV per source file, and one overview PNG into a fresh `output`
+    directory (refuses an existing target or one overlapping the
+    source directory, via the same new_output guard every other
+    archived workflow in this project already uses)."""
+    package = load_calibration_trace_package(config)
+    output = new_output(output, source=Path(config['directory']))
+    write_json(output / 'trace_report.json', package)
+    for name, rows in package['files'].items():
+        _write_csv(output / name.replace('.json', '.csv'), rows)
+    _write_overview_plot(output / 'trace_overview.png', package)
+    return package, output
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', required=True,
+                        help='JSON config: {"case_id", "directory", "expected_sha256": {...}}.')
+    parser.add_argument('--output', required=True,
+                        help='Output directory; must not already exist, and must not overlap '
+                             'the source directory.')
+    args = parser.parse_args(argv)
+    config = json.loads(Path(args.config).read_text())
+    package, output = build_and_save_trace_report(config, args.output)
+    print(json.dumps(dict(
+        output=str(output),
+        case_id=package['case_id'],
+        total_trials=package['total_trials'],
+        max_J_formula_difference=package['max_J_formula_difference'],
+    ), indent=2))
+
+
+if __name__ == '__main__':
+    main()
