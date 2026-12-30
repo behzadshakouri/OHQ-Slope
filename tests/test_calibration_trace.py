@@ -7,7 +7,7 @@ from unittest import mock
 
 from validation.calibration_trace import (CASE_ID, REQUIRED_FILES, SCHEMA, TraceError,
     build_and_save_trace_report, check_J_formula, load_calibration_trace_package,
-    load_trace_file, lowest_recorded, main, normalize_trace_file)
+    load_trace_file, lowest_recorded, main, normalize_trace_file, validate_report_settings)
 from validation.reference_history import sha256
 
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
@@ -227,6 +227,41 @@ class LowestRecordedTests(unittest.TestCase):
         self.assertIsNone(lowest_recorded(rows, 'does_not_exist'))
 
 
+class ValidateReportSettingsTests(unittest.TestCase):
+    """Regression for Codex's 448 review: validate_report_settings is the
+    one shared contract load_calibration_trace_package and backend.
+    calibration_trace_catalog both enforce for docx/include_reportfinal,
+    so a fix made here cannot silently fail to reach the other caller."""
+
+    def test_defaults_accepted(self):
+        validate_report_settings(False, False)  # must not raise
+
+    def test_docx_true_include_reportfinal_false_accepted(self):
+        validate_report_settings(True, False)
+
+    def test_docx_true_include_reportfinal_true_accepted(self):
+        validate_report_settings(True, True)
+
+    def test_non_bool_docx_refused(self):
+        with self.assertRaisesRegex(TraceError, 'docx must be a plain boolean'):
+            validate_report_settings('yes', False)
+
+    def test_non_bool_include_reportfinal_refused(self):
+        with self.assertRaisesRegex(TraceError, 'include_reportfinal must be a plain boolean'):
+            validate_report_settings(True, 1)
+
+    def test_include_reportfinal_true_without_docx_refused(self):
+        with self.assertRaisesRegex(TraceError, 'include_reportfinal is true but docx is not'):
+            validate_report_settings(False, True)
+
+    def test_calibration_trace_catalog_reuses_this_exact_function(self):
+        # Not a second, independently-written copy of the same rule (the
+        # drift Codex's 448 review flagged): the catalog module must import
+        # and call this identical function object.
+        from backend import calibration_trace_catalog
+        self.assertIs(calibration_trace_catalog.validate_report_settings, validate_report_settings)
+
+
 class BuildAndSaveTraceReportTests(unittest.TestCase):
 
     def test_writes_report_csvs_and_plot_real_package(self):
@@ -316,12 +351,20 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
                 build_and_save_trace_report(config, output)
             self.assertFalse(output.exists())
 
-    def test_include_reportfinal_true_with_docx_false_writes_nothing(self):
+    def test_include_reportfinal_true_with_docx_false_refused_before_output(self):
+        # Codex's 448 review: this combination used to be silently accepted here
+        # (docx defaulting to False just meant include_reportfinal was quietly
+        # ignored) while backend.calibration_trace_catalog already rejected the
+        # same combination -- two validation contracts that could drift. Now
+        # both call the same validate_report_settings, so this is refused here
+        # too, before load_calibration_trace_package does any file I/O, and
+        # nothing is written.
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / 'out'
             config = dict(_real_config(), include_reportfinal=True)
-            build_and_save_trace_report(config, output)
-            self.assertFalse((output / 'trial_tables.docx').exists())
+            with self.assertRaisesRegex(TraceError, 'include_reportfinal is true but docx is not'):
+                build_and_save_trace_report(config, output)
+            self.assertFalse(output.exists())
 
     def test_missing_python_docx_blocks_only_a_requested_docx_before_output_created(self):
         # Per Codex's 442 review: require_docx() must run before new_output creates

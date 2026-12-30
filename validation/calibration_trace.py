@@ -180,6 +180,32 @@ def lowest_recorded(normalized_rows, metric):
         label=f'lowest recorded {metric} within {scope} only (not a cross-file joint optimum)')
 
 
+def validate_report_settings(docx, include_reportfinal):
+    """Shared strict-bool + cross-field validation for the two optional
+    report-settings flags -- used by both this module's own
+    load_calibration_trace_package (the CLI/library config) and
+    backend.calibration_trace_catalog (the operator catalog's per-entry
+    settings), so the two surfaces share one validation contract instead
+    of two independently-maintained copies that can drift (Codex's 448
+    review: the catalog already rejected include_reportfinal=True without
+    docx=True, but this shared loader still silently accepted it).
+
+    Same bool-strictness convention as a1_archived_workflow.py's own
+    xlsx/docx keys (Codex's 386 review): a bare `if docx` on an
+    unvalidated value would accept a non-empty string/list/dict as
+    truthy. Raises TraceError; a caller needing a different exception
+    type (e.g. the catalog's own CalibrationTraceCatalogError) should
+    catch and re-raise with its own wording -- this function's own
+    contract is the rule, not the exception type."""
+    if type(docx) is not bool:
+        raise TraceError(f'docx must be a plain boolean (true/false), not {docx!r}.')
+    if type(include_reportfinal) is not bool:
+        raise TraceError(f'include_reportfinal must be a plain boolean (true/false), not {include_reportfinal!r}.')
+    if include_reportfinal and not docx:
+        raise TraceError('include_reportfinal is true but docx is not -- include_reportfinal only '
+                          'applies when docx is also true.')
+
+
 def load_calibration_trace_package(config):
     """config: {'case_id': ..., 'directory': str, 'expected_sha256': {filename: hex, ...}}.
     Loads and normalizes all five required files; refuses a wrong
@@ -197,14 +223,7 @@ def load_calibration_trace_package(config):
     extra = set(expected) - set(REQUIRED_FILES)
     if extra:
         raise TraceError(f'Config declares unexpected files not part of this package: {sorted(extra)}')
-    if type(config.get('docx', False)) is not bool:
-        # Same bool-strictness convention as a1_archived_workflow.py's own xlsx/docx
-        # keys (Codex's 386 review): a bare `if docx` on an unvalidated value would
-        # accept a non-empty string/list/dict as truthy.
-        raise TraceError(f'docx must be a plain boolean (true/false), not {config["docx"]!r}.')
-    if type(config.get('include_reportfinal', False)) is not bool:
-        raise TraceError('include_reportfinal must be a plain boolean (true/false), not '
-                          f'{config["include_reportfinal"]!r}.')
+    validate_report_settings(config.get('docx', False), config.get('include_reportfinal', False))
 
     files = {}
     all_rows = []

@@ -32,7 +32,8 @@ import json
 import re
 from pathlib import Path
 
-from validation.calibration_trace import CASE_ID, TraceError, load_calibration_trace_package
+from validation.calibration_trace import (CASE_ID, TraceError, load_calibration_trace_package,
+    validate_report_settings)
 from validation.reference_history import sha256
 
 CATALOG_SCHEMA = 'ohq-slope.calibration-trace-catalog.v1'
@@ -115,11 +116,15 @@ def _validate_pin_map(entry, index, trace_id, key, required_names):
 
 def _validate_report_settings(entry, index, trace_id):
     """Structural validation for the four optional report-settings keys
-    (Codex's 442/446 review). Strict-bool docx/include_reportfinal, same
-    convention as validation.calibration_trace's own strict-bool checks;
-    include_reportfinal=true requires docx=true (the Word writer's own
-    include_reportfinal is only meaningful when docx builds anything at
-    all). A docx-requesting entry must declare both pin maps, naming
+    (Codex's 442/446/448 review). docx/include_reportfinal's own strict-
+    bool + cross-field rule (include_reportfinal=true requires docx=true)
+    is delegated to validation.calibration_trace.validate_report_settings
+    -- the SAME shared validator load_calibration_trace_package itself
+    calls -- so this catalog and the plain CLI/library config enforce one
+    validation contract, not two independently-maintained copies that can
+    drift (Codex's 448 review: the CLI config used to silently accept the
+    inconsistent combination this catalog already rejected). A docx-
+    requesting entry must additionally declare both pin maps, naming
     exactly the scripts/reference-reports its own include_reportfinal
     setting implies -- never fewer (a silently-unpinned report would be
     unverifiable) and never more (an unused pin is a stale/confused
@@ -128,19 +133,12 @@ def _validate_report_settings(entry, index, trace_id):
     as it already is, and catches an operator who set a pin map but forgot
     to also set docx=true, rather than silently ignoring it."""
     docx = entry.get('docx', False)
-    if type(docx) is not bool:
-        raise CalibrationTraceCatalogError(
-            f'Calibration-trace catalog traces[{index}] ({trace_id!r}): docx must be a plain boolean '
-            f'(true/false), not {docx!r}.')
     include_reportfinal = entry.get('include_reportfinal', False)
-    if type(include_reportfinal) is not bool:
+    try:
+        validate_report_settings(docx, include_reportfinal)
+    except TraceError as exc:
         raise CalibrationTraceCatalogError(
-            f'Calibration-trace catalog traces[{index}] ({trace_id!r}): include_reportfinal must be a '
-            f'plain boolean (true/false), not {include_reportfinal!r}.')
-    if include_reportfinal and not docx:
-        raise CalibrationTraceCatalogError(
-            f'Calibration-trace catalog traces[{index}] ({trace_id!r}): include_reportfinal is true but '
-            f'docx is not -- include_reportfinal only applies when docx is also true.')
+            f'Calibration-trace catalog traces[{index}] ({trace_id!r}): {exc}') from exc
     if docx:
         required_scripts, required_docx_refs = _required_report_files(include_reportfinal)
         _validate_pin_map(entry, index, trace_id, 'report_script_sha256', required_scripts)
