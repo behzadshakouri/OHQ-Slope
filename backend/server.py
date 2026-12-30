@@ -203,15 +203,25 @@ class Jobs:
             # queued. Re-resolved again at execute() time, independently.
             if self.trace_catalog is None:
                 raise ValueError('No calibration-trace catalog is configured on this server.')
-            trace_config, trace_label, _package, trace_script_sha256 = calibration_trace_catalog.resolve_entry(
-                self.trace_catalog, request['trace_id'])
+            (trace_config, trace_label, _package, trace_script_sha256,
+             trace_report_script_sha256, trace_report_reference_docx_sha256) = (
+                calibration_trace_catalog.resolve_entry(self.trace_catalog, request['trace_id']))
             # Deep-copied for the same reason as archived's submitted_identity
             # below: trace_config's own expected_sha256 dict (and the source-
-            # script hashes) live on inside self.trace_catalog for as long as
-            # the process does, so a shallow snapshot could silently "follow"
-            # a later in-place catalog edit between submit and execute.
-            submitted_trace_identity = copy.deepcopy(
-                {'config': trace_config, 'source_script_sha256': trace_script_sha256})
+            # script/report-script/reference-report hashes) live on inside
+            # self.trace_catalog for as long as the process does, so a shallow
+            # snapshot could silently "follow" a later in-place catalog edit
+            # between submit and execute. report_script_sha256/report_
+            # reference_docx_sha256 are included here too (Codex's 442/446
+            # review: "map report settings/pins into the SAME resolved
+            # immutable submit-versus-execute identity") so a report-enabled
+            # entry's pins are covered by the exact same drift check as the
+            # five raw logs/five source scripts, not a second, separate one.
+            submitted_trace_identity = copy.deepcopy({
+                'config': trace_config, 'source_script_sha256': trace_script_sha256,
+                'report_script_sha256': trace_report_script_sha256,
+                'report_reference_docx_sha256': trace_report_reference_docx_sha256,
+            })
         if archived:
             # Fail fast, before allocating a job folder: an unknown selector or a
             # catalog entry whose run/config no longer checks out is refused here,
@@ -279,6 +289,19 @@ class Jobs:
                 # capability's own simpler identity (no manifest/backend/history
                 # to record -- a calibration-trace package has none of those; its
                 # own resolved config IS its complete identity).
+                # Per Codex's 442/446 review: the implementation file hash list
+                # must also cover calibration_trace_report.py/a1_report_lib.py
+                # when this entry's docx is requested -- they are load-bearing
+                # for the Word output but were not previously part of this
+                # capability's own identity (they are read bytes-only here,
+                # same as every other entry in this dict; never imported for
+                # this purpose).
+                trace_implementation_files = ('backend/server.py', 'backend/workflow.py',
+                    'backend/calibration_trace_catalog.py', 'validation/calibration_trace.py',
+                    'validation/external_cases.py', 'validation/reference_history.py')
+                if trace_config.get('docx', False):
+                    trace_implementation_files += ('validation/calibration_trace_report.py',
+                                                    'validation/a1_report_lib.py')
                 write_json(folder / 'provenance.json', {
                     'engine': json.loads((ROOT / 'config/engine.json').read_text()),
                     'calculation': 'archived_calibration_trace_v1',
@@ -286,15 +309,15 @@ class Jobs:
                     'trace_label': trace_label,
                     'trace_resolved_config': trace_config,
                     'trace_source_script_sha256': trace_script_sha256,
+                    'trace_report_script_sha256': trace_report_script_sha256,
+                    'trace_report_reference_docx_sha256': trace_report_reference_docx_sha256,
                     'trace_units': 'Parameter and metric units (THS/MW/KS/rmse/bias/maxabs/Jfs/etc.) are '
                         'recorded exactly as the source scripts stored them and are not independently '
                         'established or converted by this project; "cpu" is a source-recorded field, not a '
                         'benchmark performed here.',
                     'trace_catalog_source': self.trace_catalog.get('source'),
                     'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-                        for name in ('backend/server.py', 'backend/workflow.py',
-                                     'backend/calibration_trace_catalog.py', 'validation/calibration_trace.py',
-                                     'validation/external_cases.py', 'validation/reference_history.py')},
+                        for name in trace_implementation_files},
                     'ohq_hydrology_requested': False,
                 })
             else:
@@ -455,9 +478,14 @@ class Jobs:
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Resolving the registered calibration-trace package.', progress=.1)
-        trace_config, _label, _package, trace_script_sha256 = calibration_trace_catalog.resolve_entry(
-            self.trace_catalog, request['trace_id'])
-        resolved_identity = {'config': trace_config, 'source_script_sha256': trace_script_sha256}
+        (trace_config, _label, _package, trace_script_sha256,
+         trace_report_script_sha256, trace_report_reference_docx_sha256) = (
+            calibration_trace_catalog.resolve_entry(self.trace_catalog, request['trace_id']))
+        resolved_identity = {
+            'config': trace_config, 'source_script_sha256': trace_script_sha256,
+            'report_script_sha256': trace_report_script_sha256,
+            'report_reference_docx_sha256': trace_report_reference_docx_sha256,
+        }
         if resolved_identity != submitted_trace_identity:
             raise RuntimeError(
                 f"The registered calibration-trace catalog entry for {request['trace_id']!r} changed "

@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.calibration_trace_catalog import (CalibrationTraceCatalogError, CATALOG_SCHEMA,
-    SOURCE_SCRIPT_FILES, list_entries, load_catalog, resolve_entry)
+    REPORT_REFERENCE_DOCX_FILES, REPORT_SCRIPT_FILES, REPORTFINAL_REFERENCE_DOCX_FILE,
+    REPORTFINAL_SCRIPT_FILE, SOURCE_SCRIPT_FILES, list_entries, load_catalog, resolve_entry)
 from validation.calibration_trace import CASE_ID, REQUIRED_FILES
 from validation.reference_history import sha256
 
@@ -52,12 +53,37 @@ def _write_fixture_scripts(directory, marker='fixture'):
     return {name: sha256(directory / name) for name in SOURCE_SCRIPT_FILES}
 
 
+def _write_fixture_report_files(directory, include_reportfinal=False, marker='fixture'):
+    """Synthetic stand-ins for the report scripts/reference reports a
+    docx-requesting entry pins -- never parsed/imported/opened, only
+    hashed as bytes, same reasoning as _write_fixture_scripts above.
+    Returns (report_script_sha256, report_reference_docx_sha256)."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    scripts = REPORT_SCRIPT_FILES + ((REPORTFINAL_SCRIPT_FILE,) if include_reportfinal else ())
+    docx_refs = REPORT_REFERENCE_DOCX_FILES + ((REPORTFINAL_REFERENCE_DOCX_FILE,) if include_reportfinal else ())
+    for name in scripts:
+        (directory / name).write_text(f'# {marker} stand-in for {name}, never imported.\n')
+    for name in docx_refs:
+        (directory / name).write_bytes(f'{marker} stand-in bytes for {name}, never opened.'.encode())
+    return ({name: sha256(directory / name) for name in scripts},
+            {name: sha256(directory / name) for name in docx_refs})
+
+
 def _write_catalog(path, trace_id, directory, expected_sha256, source_script_sha256,
-                    label='a fixture package'):
-    catalog = dict(schema=CATALOG_SCHEMA,
-                   traces=[dict(trace_id=trace_id, label=label, directory=str(directory),
-                                expected_sha256=expected_sha256,
-                                source_script_sha256=source_script_sha256)])
+                    label='a fixture package', docx=None, include_reportfinal=None,
+                    report_script_sha256=None, report_reference_docx_sha256=None):
+    entry = dict(trace_id=trace_id, label=label, directory=str(directory),
+                 expected_sha256=expected_sha256, source_script_sha256=source_script_sha256)
+    if docx is not None:
+        entry['docx'] = docx
+    if include_reportfinal is not None:
+        entry['include_reportfinal'] = include_reportfinal
+    if report_script_sha256 is not None:
+        entry['report_script_sha256'] = report_script_sha256
+    if report_reference_docx_sha256 is not None:
+        entry['report_reference_docx_sha256'] = report_reference_docx_sha256
+    catalog = dict(schema=CATALOG_SCHEMA, traces=[entry])
     Path(path).write_text(json.dumps(catalog))
 
 
@@ -183,6 +209,213 @@ class LoadCatalogStructuralTests(unittest.TestCase):
             self.assertEqual(catalog['source']['sha256'], sha256(path))
 
 
+class ReportSettingsStructuralTests(unittest.TestCase):
+    """Codex's 442/446 review: optional per-entry docx/include_reportfinal
+    report settings and their pin maps. Absent/false (the default) must
+    leave every existing raw-trace-only entry's schema exactly as it
+    already is (test_valid_catalog_loads above already covers that, by
+    never setting these keys at all); these tests cover the new keys
+    themselves."""
+
+    def test_docx_non_bool_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx='yes')
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_include_reportfinal_non_bool_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True, include_reportfinal=1,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_include_reportfinal_without_docx_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=False, include_reportfinal=True)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_docx_true_without_report_script_sha256_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            _, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_docx_true_without_report_reference_docx_sha256_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, _ = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_report_pins_declared_without_docx_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_report_script_sha256_wrong_filename_set_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            del report_scripts['reportfs2.py']
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_report_script_sha256_missing_reportfinal_when_requested_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            # Built for the base three only, but include_reportfinal asks for a fourth.
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True, include_reportfinal=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_report_reference_docx_sha256_not_hex64_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            report_docx[REPORT_REFERENCE_DOCX_FILES[0]] = 'not-a-hash'
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            with self.assertRaises(CalibrationTraceCatalogError):
+                load_catalog(path)
+
+    def test_valid_docx_entry_loads_and_resolves(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            catalog = load_catalog(path)
+            (config, label, package, source_script_sha256,
+             resolved_report_scripts, resolved_report_docx) = resolve_entry(catalog, 'a')
+            self.assertTrue(config['docx'])
+            self.assertFalse(config['include_reportfinal'])
+            self.assertEqual(resolved_report_scripts, report_scripts)
+            self.assertEqual(resolved_report_docx, report_docx)
+
+    def test_valid_docx_include_reportfinal_entry_loads_and_resolves(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg', include_reportfinal=True)
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True, include_reportfinal=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            catalog = load_catalog(path)
+            (config, label, package, source_script_sha256,
+             resolved_report_scripts, resolved_report_docx) = resolve_entry(catalog, 'a')
+            self.assertTrue(config['docx'])
+            self.assertTrue(config['include_reportfinal'])
+            self.assertEqual(set(resolved_report_scripts), set(REPORT_SCRIPT_FILES) | {REPORTFINAL_SCRIPT_FILE})
+            self.assertEqual(set(resolved_report_docx),
+                              set(REPORT_REFERENCE_DOCX_FILES) | {REPORTFINAL_REFERENCE_DOCX_FILE})
+
+    def test_changed_report_script_since_registration_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            catalog = load_catalog(path)
+            (Path(tmp) / 'pkg' / 'report12.py').write_text('# changed after registration\n')
+            with self.assertRaises(CalibrationTraceCatalogError):
+                resolve_entry(catalog, 'a')
+
+    def test_changed_reference_docx_since_registration_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            catalog = load_catalog(path)
+            (Path(tmp) / 'pkg' / REPORT_REFERENCE_DOCX_FILES[0]).write_bytes(b'changed after registration')
+            with self.assertRaises(CalibrationTraceCatalogError):
+                resolve_entry(catalog, 'a')
+
+    def test_missing_report_script_since_registration_refused(self):
+        with TemporaryDirectory() as tmp:
+            hashes = _write_fixture_package(Path(tmp) / 'pkg')
+            scripts = _write_fixture_scripts(Path(tmp) / 'pkg')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg')
+            path = Path(tmp) / 'cat.json'
+            _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, docx=True,
+                            report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx)
+            catalog = load_catalog(path)
+            (Path(tmp) / 'pkg' / 'report12.py').unlink()
+            with self.assertRaises(CalibrationTraceCatalogError):
+                resolve_entry(catalog, 'a')
+
+    def test_a_bad_report_bundle_does_not_affect_an_unrelated_raw_entry(self):
+        """Codex's 446 review: a wrong/stale report bundle must make only
+        that specific entry unavailable, never falling back to raw
+        success nor disabling an unrelated entry's own guards."""
+        with TemporaryDirectory() as tmp:
+            hashes_a = _write_fixture_package(Path(tmp) / 'pkg_a')
+            scripts_a = _write_fixture_scripts(Path(tmp) / 'pkg_a')
+            report_scripts, report_docx = _write_fixture_report_files(Path(tmp) / 'pkg_a')
+            hashes_b = _write_fixture_package(Path(tmp) / 'pkg_b')
+            scripts_b = _write_fixture_scripts(Path(tmp) / 'pkg_b')
+            path = Path(tmp) / 'cat.json'
+            catalog_dict = dict(schema=CATALOG_SCHEMA, traces=[
+                dict(trace_id='report_enabled', label='has report', directory=str(Path(tmp) / 'pkg_a'),
+                     expected_sha256=hashes_a, source_script_sha256=scripts_a, docx=True,
+                     report_script_sha256=report_scripts, report_reference_docx_sha256=report_docx),
+                dict(trace_id='raw_only', label='raw only', directory=str(Path(tmp) / 'pkg_b'),
+                     expected_sha256=hashes_b, source_script_sha256=scripts_b),
+            ])
+            path.write_text(json.dumps(catalog_dict))
+            catalog = load_catalog(path)
+            # Stale the report-enabled entry's pinned report script.
+            (Path(tmp) / 'pkg_a' / 'report12.py').write_text('# changed after registration\n')
+            results = {r['trace_id']: r for r in list_entries(catalog)}
+            self.assertFalse(results['report_enabled']['available'])
+            self.assertTrue(results['raw_only']['available'])
+            # The raw entry's own resolve must still succeed outright.
+            resolve_entry(catalog, 'raw_only')
+
+
 class ResolveAndListEntryTests(unittest.TestCase):
 
     def test_unknown_trace_id_refused(self):
@@ -202,12 +435,17 @@ class ResolveAndListEntryTests(unittest.TestCase):
             path = Path(tmp) / 'cat.json'
             _write_catalog(path, 'a', Path(tmp) / 'pkg', hashes, scripts, label='My Label')
             catalog = load_catalog(path)
-            config, label, package, source_script_sha256 = resolve_entry(catalog, 'a')
+            (config, label, package, source_script_sha256,
+             report_script_sha256, report_reference_docx_sha256) = resolve_entry(catalog, 'a')
             self.assertEqual(config['case_id'], CASE_ID)
             self.assertEqual(config['expected_sha256'], hashes)
+            self.assertEqual(config['docx'], False)
+            self.assertEqual(config['include_reportfinal'], False)
             self.assertEqual(label, 'My Label')
             self.assertEqual(package['total_trials'], 5)
             self.assertEqual(source_script_sha256, scripts)
+            self.assertEqual(report_script_sha256, {})
+            self.assertEqual(report_reference_docx_sha256, {})
 
     def test_changed_file_since_registration_refused(self):
         with TemporaryDirectory() as tmp:
@@ -278,7 +516,8 @@ class RealCatalogTests(unittest.TestCase):
     def test_real_catalog_resolves_all_43_trials(self):
         catalog = load_catalog(REAL_CATALOG)
         self.assertEqual(set(catalog['entries']), {'geostudio_12pt_calibration_package'})
-        config, label, package, source_script_sha256 = resolve_entry(
+        (config, label, package, source_script_sha256,
+         report_script_sha256, report_reference_docx_sha256) = resolve_entry(
             catalog, 'geostudio_12pt_calibration_package')
         self.assertEqual(package['total_trials'], 43)
         self.assertEqual(package['max_J_formula_difference'], 0.0)
@@ -286,6 +525,9 @@ class RealCatalogTests(unittest.TestCase):
         self.assertEqual(set(source_script_sha256), set(SOURCE_SCRIPT_FILES))
         for name, digest in source_script_sha256.items():
             self.assertEqual(digest, sha256(PACKAGE_DIR / name))
+        # The real registered catalog does not request docx -- no report pins.
+        self.assertEqual(report_script_sha256, {})
+        self.assertEqual(report_reference_docx_sha256, {})
 
     def test_real_catalog_list_entries_available(self):
         catalog = load_catalog(REAL_CATALOG)
