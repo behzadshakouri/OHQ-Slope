@@ -98,7 +98,11 @@ FIXED artifact IDs -- `summary` (markdown), `report` (the full `workflow_
 report.json`, as JSON), `pressure_plot`/`fs_plot` (PNG), `pressure_csv`/
 `fs_csv` (CSV) -- never an arbitrary path: an unknown `artifact_id` is 404, and
 the resolved file is independently checked to stay inside that job's own
-`archive/` directory before being served. Returns 409 until the job's own
+`archive/` directory before being served -- including rejecting outright, as
+its own first check, an `archive/` entry that is itself a symlink (never
+reachable through this server's own normal job lifecycle, which only ever
+creates that directory with a plain `mkdir`, but not assumed safe to resolve
+and trust on the serving side either). Returns 409 until the job's own
 state is `completed` (a failed, cancelled, or still-running job never serves
 an artifact, even if some partial export happens to exist on disk) -- a
 genuine export-step failure (as opposed to a stage/software failure, which the
