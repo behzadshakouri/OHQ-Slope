@@ -236,27 +236,62 @@ def _write_csv(path, rows):
             writer.writerow({k: row[k] for k in fieldnames})
 
 
-def _write_overview_plot(path, package):
+def build_trace_overview_figure(package):
+    """One row per source file, with independent J/Jfs axes.
+
+    Plot stored values in recorded order. Never renormalize objectives or
+    share objective scales across files; J and Jfs have different meanings.
+    The caller owns the returned figure and must close it.
+    """
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    for name in package['files_in_order']:
-        rows = package['files'][name]
-        ax.plot([r['trial_index'] for r in rows], [r['J'] for r in rows],
-                marker='o', label=f'{name} (J)')
-        if any(r['Jfs'] is not None for r in rows):
+    names = package['files_in_order']
+    fig, axes = plt.subplots(len(names), 2, figsize=(11, 2.6 * len(names)),
+                             squeeze=False)
+    try:
+        for index, name in enumerate(names):
+            rows = package['files'][name]
+            j_ax, jfs_ax = axes[index]
+            j_ax.plot([r['trial_index'] for r in rows], [r['J'] for r in rows],
+                      marker='o', markersize=4)
+            j_ax.set_title(f'{name} — stored J', fontsize=10)
+            j_ax.set_ylabel('J (source units unverified)')
             jfs_rows = [r for r in rows if r['Jfs'] is not None]
-            ax.plot([r['trial_index'] for r in jfs_rows], [r['Jfs'] for r in jfs_rows],
-                    marker='s', linestyle='--', label=f'{name} (Jfs)')
-    ax.set_xlabel('trial index (recorded order within its own file)')
-    ax.set_ylabel('objective value')
-    ax.set_title('Archived calibration-trial objectives (replay of recorded trials; no new solve)')
-    ax.legend(fontsize=7, loc='upper right')
-    fig.tight_layout()
-    fig.savefig(path, dpi=120)
-    plt.close(fig)
+            jfs_ax.set_title(f'{name} — stored Jfs', fontsize=10)
+            if jfs_rows:
+                jfs_ax.plot([r['trial_index'] for r in jfs_rows],
+                            [r['Jfs'] for r in jfs_rows], marker='s', markersize=4,
+                            color='tab:orange')
+                jfs_ax.set_ylabel('Jfs (source normalization)')
+            else:
+                jfs_ax.text(.5, .5, 'Jfs not recorded in this file',
+                            ha='center', va='center', transform=jfs_ax.transAxes)
+                jfs_ax.set_yticks([])
+            for ax in (j_ax, jfs_ax):
+                ax.set_xlabel('Recorded trial index (within this file)')
+                ax.grid(alpha=.2)
+        fig.suptitle('Archived calibration trials — stored values; no new solve', fontsize=13)
+        fig.text(.5, .012,
+                 'Independent axes: do not compare J with Jfs or rank across files.\n'
+                 'Jfs normalization is source-defined and may change through the recorded trial history.',
+                 ha='center', fontsize=9)
+        fig.tight_layout(rect=(0, .045, 1, .965))
+        return fig
+    except Exception:
+        plt.close(fig)
+        raise
+
+
+def _write_overview_plot(path, package):
+    fig = build_trace_overview_figure(package)
+    import matplotlib.pyplot as plt
+
+    try:
+        fig.savefig(path, dpi=120)
+    finally:
+        plt.close(fig)
 
 
 def build_and_save_trace_report(config, output):
