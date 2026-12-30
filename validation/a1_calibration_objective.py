@@ -294,6 +294,40 @@ class SolverFailure(Exception):
     never be scored as if they were."""
 
 
+def check_candidate_matches_bound_parameters(parameters, backend):
+    """Pure comparison (no I/O, no scoring): do these ALREADY-DECODED
+    parameters match `backend`'s own bound snapshot, to within the same
+    ULP policy `parameters_match` always uses? Raises the backend's
+    standard mismatch message. Extracted from ArchivedHistoryBackend.
+    evaluate's own first check (confirmed behavior-preserving by its own
+    unchanged test suite) so it is the ONE implementation, reused by
+    `evaluate` itself and by the pure candidate_u-level preflight below --
+    never duplicated, per Codex's 330 review."""
+    if not parameters_match(parameters, backend.bound_parameters):
+        raise ValueError(
+            f"Candidate parameters do not match this archived run's bound snapshot "
+            f"({backend.variant!r} <- params_A1.json[{backend.snapshot_key!r}]) to within "
+            f'{MAX_PARAMETER_ULPS} ULPs; this backend is a fixed parameter-audit fixture, '
+            'not a candidate-specific solve.')
+
+
+def check_candidate_u_matches_bound_parameters(candidate_u, backend):
+    """Pure, full preflight from a raw candidate_u (what a catalog entry
+    actually stores): decode_parameters then check_candidate_matches_bound_
+    parameters. No backend.evaluate, no objective/RMSE, no bootstrap -- the
+    only I/O involved is whatever constructing `backend` already did.
+    Catches a registered candidate that does not genuinely match this
+    archived run's bound parameters BEFORE any job could be queued, whether
+    or not the catalog entry also declares an (optional) parameter_
+    provenance/candidate_parameters -- per Codex's 330 review, that
+    declaration-gated check (check_declared_provenance) supplements this
+    one, and cannot replace it: a candidate_u with no declaration at all
+    was previously unchecked against the archive it claims to belong to."""
+    decoded = decode_parameters(candidate_u)
+    check_candidate_matches_bound_parameters(decoded, backend)
+    return decoded
+
+
 class ArchivedHistoryBackend:
     """Fixed parameter-audit backend: every evaluate() call replays the SAME
     already-completed, hash-verified archived history. This is NOT a
@@ -343,12 +377,7 @@ class ArchivedHistoryBackend:
 
     def evaluate(self, parameters, through_h):
         _validate_parameters_shape(parameters)
-        if not parameters_match(parameters, self.bound_parameters):
-            raise ValueError(
-                f"Candidate parameters do not match this archived run's bound snapshot "
-                f"({self.variant!r} <- params_A1.json[{self.snapshot_key!r}]) to within "
-                f'{MAX_PARAMETER_ULPS} ULPs; this backend is a fixed parameter-audit fixture, '
-                'not a candidate-specific solve.')
+        check_candidate_matches_bound_parameters(parameters, self)
         through_h = _validate_through_h(through_h)
         detail = archived_pressure_objective(self.rows, self.variant, through_h)
         raw_diagnostic = signed_pressure_diagnostic(self.rows, self.variant, through_h)
