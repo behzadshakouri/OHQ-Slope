@@ -471,11 +471,24 @@ class ConfigValidationTests(unittest.TestCase):
             config = dict(_workflow_config(run_dir), analytical_csv='/some/fig15.csv')
             validate_config(config)  # must not raise
 
-    def test_analytical_csv_expected_sha256_is_an_accepted_optional_root_key(self):
+    def test_analytical_csv_expected_sha256_is_an_accepted_optional_root_key_when_paired_with_analytical_csv(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = dict(_workflow_config(run_dir), analytical_csv='/some/path.csv',
+                           analytical_csv_expected_sha256='a'*64)
+            validate_config(config)  # must not raise
+
+    def test_analytical_csv_expected_sha256_alone_with_no_analytical_csv_is_rejected(self):
+        # Codex's A40/370 review: previously accepted here (and then
+        # silently dropped at execution, since nothing had a path to check
+        # it against) -- a pin with nothing to pin is now rejected at this
+        # same structural, side-effect-free layer, so an invalid config is
+        # never reported available/queued or silently treated as disabled.
         with TemporaryDirectory() as tmp:
             run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
             config = dict(_workflow_config(run_dir), analytical_csv_expected_sha256='a'*64)
-            validate_config(config)  # must not raise
+            with self.assertRaisesRegex(ValueError, 'requires analytical_csv'):
+                validate_config(config)
 
     def test_full_26h_cannot_be_given_the_split_20h_spec(self):
         with TemporaryDirectory() as tmp:

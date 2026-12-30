@@ -476,9 +476,32 @@ class SupplementalReferenceTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/'fig15.csv'
             _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
-            with self.assertRaisesRegex(ValueError, 'at most one'):
+            with self.assertRaisesRegex(ValueError, 'not be combined'):
                 source_fs_protocol(rows, analytical_csv=path,
                                     supplemental_reference=_supplemental_reference(path, A1_CASE), case_id=A1_CASE)
+
+    def test_supplemental_reference_rejects_a_conflicting_loose_pin_too(self):
+        # Codex's A40/370 review: a valid descriptor plus a conflicting
+        # loose analytical_csv_expected_sha256 (no analytical_csv path)
+        # previously scored anyway -- the descriptor branch never looked at
+        # the loose pin at all, so it was silently ignored despite looking
+        # like a second identity check. Reproduced directly before fixing.
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            with self.assertRaisesRegex(ValueError, 'not be combined'):
+                source_fs_protocol(rows, analytical_csv_expected_sha256='0'*64,
+                                    supplemental_reference=_supplemental_reference(path, A1_CASE), case_id=A1_CASE)
+
+    def test_loose_pin_with_no_path_and_no_descriptor_is_rejected(self):
+        # Codex's A40/370 review: analytical_csv_expected_sha256 alone (no
+        # analytical_csv, no supplemental_reference) previously fell through
+        # to the "nothing configured" branch, silently dropping the pin.
+        # Reproduced directly before fixing.
+        rows = _structural_history()
+        with self.assertRaisesRegex(ValueError, 'requires analytical_csv'):
+            source_fs_protocol(rows, analytical_csv_expected_sha256='0'*64)
 
     def test_run_task_accepts_supplemental_reference_from_config(self):
         with TemporaryDirectory() as tmp:

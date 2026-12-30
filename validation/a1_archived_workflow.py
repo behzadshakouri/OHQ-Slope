@@ -86,9 +86,8 @@ def validate_config(config):
     seismic_load) is caught and reported unavailable before a job is ever
     queued, not only when the workflow finally runs."""
     _reject_unsupported_keys(config, _TOP_LEVEL_CONFIG_KEYS, 'Workflow config')
-    if config.get('analytical_csv') is not None and config.get('supplemental_reference') is not None:
-        raise ValueError('Workflow config: supply at most one of analytical_csv or supplemental_reference, '
-                          'not both.')
+    fsprot.check_analytical_identity_shape(config.get('analytical_csv'), config.get('analytical_csv_expected_sha256'),
+                                            config.get('supplemental_reference'), 'Workflow config')
     declared = config.get('calibration_stages', {})
     missing, extra = set(CALIBRATION_STAGE_NAMES) - set(declared), set(declared) - set(CALIBRATION_STAGE_NAMES)
     if missing or extra:

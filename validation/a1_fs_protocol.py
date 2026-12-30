@@ -469,6 +469,31 @@ def fs_depth_fit(history_rows, fs0):
                 geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M, depth_fit_undefined_reason=None)
 
 
+def check_analytical_identity_shape(analytical_csv, analytical_csv_expected_sha256, supplemental_reference,
+                                     label):
+    """Enforces one coherent analytical-reference identity form, reused
+    by source_fs_protocol/run_task and by a1_archived_workflow.
+    validate_config (Codex's A37/362 and, for the two cases below, A40/
+    370 reviews -- both reproduced directly before fixing): a full
+    descriptor alone (no loose path, no loose pin -- a loose pin
+    alongside a valid descriptor was previously silently ignored, never
+    checked against anything, despite looking like a second identity
+    check); a loose path alone or with its own analytical_csv_expected_
+    sha256 (the original, explicitly-unverified-unless-pinned legacy
+    form); or nothing at all. A loose analytical_csv_expected_sha256
+    with no analytical_csv (previously silently accepted, with the pin
+    simply never read back out of config -- Codex's exact '0'*64
+    reproduction) is rejected: a pin with no path to verify it against
+    is never a case this project fabricates meaning for."""
+    if supplemental_reference is not None and (analytical_csv is not None
+                                                 or analytical_csv_expected_sha256 is not None):
+        raise ValueError(f'{label}: supplemental_reference may not be combined with analytical_csv or '
+                          f'analytical_csv_expected_sha256 -- supply exactly one identity form.')
+    if analytical_csv_expected_sha256 is not None and analytical_csv is None:
+        raise ValueError(f'{label}: analytical_csv_expected_sha256 requires analytical_csv -- a pin with no '
+                          f'path to verify it against is never silently accepted.')
+
+
 def source_fs_protocol(history_rows, analytical_csv=None, analytical_csv_expected_sha256=None,
                         supplemental_reference=None, case_id=None):
     """analytical_csv/supplemental_reference are optional and, when
@@ -479,18 +504,17 @@ def source_fs_protocol(history_rows, analytical_csv=None, analytical_csv_expecte
     a1_archived_workflow.py's own strict by_period key-set check)
     behaves identically with or without it.
 
-    Supply at most one of analytical_csv (a bare path, optionally
-    paired with analytical_csv_expected_sha256 -- verified BEFORE
-    scoring) or supplemental_reference (the full versioned descriptor;
-    requires case_id, reuses validation.analytical_reference.
+    Supply at most one identity form: analytical_csv (a bare path,
+    optionally paired with analytical_csv_expected_sha256 -- verified
+    BEFORE scoring) or supplemental_reference (the full versioned
+    descriptor; requires case_id, reuses validation.analytical_reference.
     load_reference so the hash/schema/purpose/units/case_id are all
     verified together, once, before the already-verified curve is
-    scored). Giving both is rejected outright (Codex's A37/362 review:
-    mixed/unsupported pin fields must never be silently resolved by
-    precedence)."""
-    if analytical_csv is not None and supplemental_reference is not None:
-        raise ValueError('source_fs_protocol: supply at most one of analytical_csv or supplemental_reference, '
-                          'not both.')
+    scored). Any other combination is rejected outright by
+    check_analytical_identity_shape -- mixed/unsupported pin fields must
+    never be silently resolved by precedence or silently ignored."""
+    check_analytical_identity_shape(analytical_csv, analytical_csv_expected_sha256, supplemental_reference,
+                                     'source_fs_protocol')
     fs0, periods_out = fs_period_statistics(history_rows)
     if supplemental_reference is not None:
         if not case_id:
