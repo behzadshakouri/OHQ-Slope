@@ -88,7 +88,7 @@ import numpy as np
 
 from validation.case_report import load_run
 from validation.external_cases import A1_CASE, new_output
-from validation.reference_history import compare, sha256, validate, write_json
+from validation.reference_history import compare, validate, write_json
 
 SCHEMA = 'ohq-slope.a1-fs-protocol.v1'
 LOCATION = 'slope'
@@ -310,23 +310,9 @@ def _load_analytical_csv(path):
     so a malformed or corrupted supplemental file is rejected outright
     rather than silently reordered or coerced. Returns (times, values,
     sha256)."""
-    path = Path(path)
-    with path.open(newline='') as stream:
-        reader = csv.reader(stream)
-        header = [h.strip() for h in next(reader)]
-        if header != ['time_h', 'FS']:
-            raise ValueError(f"{path}: expected header ['time_h', 'FS'], got {header!r}.")
-        pairs = [(float(t), float(fs_val)) for t, fs_val in reader]
-    if len(pairs) < 2:
-        raise ValueError(f'{path}: at least 2 data rows are required for interpolation, got {len(pairs)}.')
-    times = np.array([t for t, _ in pairs])
-    values = np.array([v for _, v in pairs])
-    if not (np.all(np.isfinite(times)) and np.all(np.isfinite(values))):
-        raise ValueError(f'{path}: time_h and FS values must all be finite.')
-    if np.any(np.diff(times) <= 0):
-        raise ValueError(f'{path}: time_h values must be strictly increasing with no duplicates '
-                          '(in file order -- not silently sorted).')
-    return times, values, sha256(path)
+    from validation.analytical_reference import read_analytical_curve
+    curve = read_analytical_curve(path)
+    return np.asarray(curve.times_h), np.asarray(curve.fs), curve.source_sha256
 
 
 def paper_analytical_statistics(history_rows, analytical_csv):
