@@ -1,5 +1,5 @@
 """Source-compatible A1 narrative report (the abstract plus sections
-1-4 and part of 5 (5.1-5.2) so far).
+1-4 and part of 5 (5.1-5.3) so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -137,21 +137,42 @@ report's own real numbers once composed in true order) rather than
 hardcoding them, the same reason `rep.table()` itself returns a number
 instead of the caller guessing one.
 
-Sections 5.3-5.4 (statistical diagnostics, factor of safety -- the
-remaining two result tables and four figures), 5.5 (comparison with
-quantities reported by Xu et al.), discussion, conclusions (Sections
-6-7), the references and the final Rep(...).save(...) assembly are NOT
-implemented yet; each needs materially more data-wiring and is left
-for a later, separately bounded tick, consistent with this project's
-one-piece-at-a-time practice for every other capability-coverage gap
-closed so far.
+Section 5.3 (statistical diagnostics) also needed no new statistic:
+`source_hydrology_protocol`'s own `pooled_fit_residual_normality`
+(mean/sd/shapiro_p) is exactly `make_report.py`'s own `R['resid_fit']`,
+confirmed against the delivered text's own stated numbers (mean -0.14
+kPa, sd 0.86 kPa, Shapiro p 1.8e-22) to the precision rendered. Its four
+figures reuse the existing, already-tested view writers from
+`a1_hydrology_protocol` -- the delivered report's own combined Figure 3
+(pooled-residual histogram/Q-Q plus per-sensor residuals in one image)
+is embedded here as the two separate figures this project already built
+for it in an earlier tick, with two narrower, accurate captions rather
+than one forced onto two images. The normality conclusion is derived
+live from `shapiro_p` at the conventional alpha=0.05 level (wording
+only, not a new pass/fail criterion); the surrounding interpretive
+sentences (peakedness/tails, block-bootstrap rationale, one-sided
+hold-out residuals) have no simple scalar to derive them from and are
+kept as the delivered report's own stable text, as Section 5.2 did for
+its own non-recomputable clauses.
+
+Section 5.4 (factor of safety -- the remaining result table and one
+figure), 5.5 (comparison with quantities reported by Xu et al.),
+discussion, conclusions (Sections 6-7), the references and the final
+Rep(...).save(...) assembly are NOT implemented yet; each needs
+materially more data-wiring and is left for a later, separately bounded
+tick, consistent with this project's one-piece-at-a-time practice for
+every other capability-coverage gap closed so far.
 """
 import hashlib
 import json
+from pathlib import Path
 
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_period_statistics
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
-                                                pooled_rmse_statistics, sensor_period_statistics)
+                                                pooled_rmse_statistics, sensor_period_statistics,
+                                                source_hydrology_protocol, write_metrics_view,
+                                                write_parity_view, write_residual_normality_view,
+                                                write_sensor_residuals_view)
 from validation.a1_report_lib import f
 
 PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
@@ -609,3 +630,73 @@ def write_characteristic_times_section(rep, history_rows, by_sensor=None, fit_ta
     text += (f'. Onset-time errors of this size (up to {f(max(abs(v) for v in deltas.values()), 1)} h) are '
              f'the main cause of the residuals in Tables {fit_table_number}\u2013{held_out_table_number}.')
     rep.p(text)
+
+
+def write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=None):
+    """Section 5.3 (Statistical diagnostics): the parity figure, the
+    pooled-residual histogram/Q-Q and per-sensor residuals figures, the
+    NRMSE/NSE-by-sensor figure, and a closing paragraph on the pooled
+    fit-period residuals' normality. `protocol` defaults to a fresh
+    `source_hydrology_protocol` call -- its own `by_sensor` and
+    `pooled_fit_residual_normality` are exactly what every figure and
+    prose value here needs; no new statistic. `output_dir` is where the
+    four PNGs are (re)written via the existing, already-tested view
+    writers (`write_parity_view`/`write_residual_normality_view`/
+    `write_sensor_residuals_view`/`write_metrics_view`); created if it
+    does not already exist.
+
+    The delivered report's own Figure 3 ("pooled residuals of the fit...
+    and residuals per sensor...") is ONE combined image; this project
+    already built its equivalent as TWO separate figures in an earlier
+    tick (see those two writers' own docstrings) -- not revisited here,
+    so this section embeds them as two figures with two accurate,
+    narrower captions rather than forcing one caption onto two images or
+    building a third plotting function to recombine them.
+
+    The normality conclusion ("are/are not normally distributed") is
+    derived live from `shapiro_p` at the conventional alpha=0.05
+    significance level -- a wording choice for this one sentence, not a
+    new pass/fail criterion (`pooled_fit_residual_normality` itself still
+    thresholds nothing). The surrounding interpretive sentences
+    (peakedness/tails from onset-time errors; block-bootstrap CIs;
+    hold-out residuals one-sided) have no simple scalar to derive them
+    from and are kept as the delivered report's own stable, already-
+    reference-run-grounded text, the same treatment every other section
+    gives a genuinely interpretive (not recomputable) statement.
+
+    Raises if scipy is unavailable on this host (`pooled_fit_residual_
+    normality(...)['available']` is False): this section's normality
+    figure/prose cannot be faithfully produced without it, so it fails
+    clearly rather than silently omitting them.
+    """
+    if protocol is None:
+        protocol = source_hydrology_protocol(history_rows)
+    normality = protocol['pooled_fit_residual_normality']
+    if not normality['available']:
+        raise RuntimeError('write_statistical_diagnostics_section needs scipy for the pooled-residual '
+                            f'normality figure/prose: {normality["reason"]}.')
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    rep.h2('5.3 Statistical diagnostics')
+    rep.fig(write_parity_view(output_dir, history_rows, protocol=protocol),
+            f'Test {CASE}: model versus measured pore-water pressure. Black: 1:1 line; orange: fit '
+            '0\u201326 h with its regression line; blue triangles: hold-out points (20\u201326 h, 0\u2013'
+            '20 h parameters). Timing errors appear as loops around the 1:1 line.', 14.0)
+    rep.fig(write_residual_normality_view(output_dir, history_rows),
+            f'Test {CASE}: pooled residuals of the fit (histogram with normal density and normal '
+            'Q\u2013Q plot).', 15.5)
+    rep.fig(write_sensor_residuals_view(output_dir, history_rows),
+            f'Test {CASE}: residuals per sensor for the fit (orange) and the hold-out (blue).', 15.5)
+    rep.fig(write_metrics_view(output_dir, history_rows, protocol=protocol),
+            f'Test {CASE}: NRMSE (dashed line: 15 % criterion) and Nash\u2013Sutcliffe efficiency by '
+            'sensor for the fit and for the hold-out prediction (NSE below \u22124 is clipped).', 15.0)
+
+    normal_or_not = ('are not normally distributed' if normality['shapiro_p'] < 0.05
+                      else 'are not distinguishable from a normal distribution')
+    rep.p(f'The pooled residuals of the fit have a mean of {f(normality["mean"], 2)} kPa and a standard '
+          f'deviation of {f(normality["sd"], 2)} kPa, and {normal_or_not} (Shapiro\u2013Wilk p = '
+          f'{normality["shapiro_p"]:.1e}): the distribution is sharply peaked at zero (periods in which '
+          'both series are close to zero) with broad tails caused by onset-time errors. Confidence '
+          'intervals were therefore obtained by block bootstrap rather than from a normal approximation. '
+          'Hold-out residuals are one-sided, i.e. systematic rather than random.')

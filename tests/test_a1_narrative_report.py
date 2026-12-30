@@ -6,15 +6,18 @@ own module docstring for what is and is not in scope this tick.
 """
 import copy
 import math
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from docx import Document
 
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
-                                                pooled_rmse_statistics, sensor_period_statistics)
+                                                pooled_rmse_statistics, sensor_period_statistics,
+                                                source_hydrology_protocol)
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
@@ -22,6 +25,7 @@ from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORD
                                              write_characteristic_times_section, write_introduction,
                                              write_numerical_model_section, write_reference_data_section,
                                              write_results_pressure_fit_section,
+                                             write_statistical_diagnostics_section,
                                              write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
 from validation.reference_history import read_history
@@ -73,6 +77,16 @@ def _build_characteristic_times_document(rows, by_sensor=None, **kwargs):
     write_characteristic_times_section(rep, rows, by_sensor=by_sensor, **kwargs)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'section5_2_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_statistical_diagnostics_document(rows, protocol=None):
+    """write_statistical_diagnostics_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    with TemporaryDirectory() as tmp:
+        write_statistical_diagnostics_section(rep, rows, Path(tmp) / 'figs', protocol=protocol)
+        path = Path(tmp) / 'section5_3_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -793,6 +807,91 @@ class CharacteristicTimesSectionTests(unittest.TestCase):
     def test_custom_table_numbers_are_honoured(self):
         closing = self._closing_paragraph(fit_table_number=7, held_out_table_number=9)
         self.assertIn('Tables 7\u20139', closing)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class StatisticalDiagnosticsSectionTests(unittest.TestCase):
+    """write_statistical_diagnostics_section (Section 5.3) -- the four
+    figures and the closing normality paragraph, checked against the
+    delivered report's own Figures 2-4 and text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _closing_paragraph(self, rows=None, protocol=None):
+        document = _build_statistical_diagnostics_document(self.rows if rows is None else rows,
+                                                             protocol=protocol)
+        return next(p.text for p in document.paragraphs
+                     if p.text.startswith('The pooled residuals of the fit'))
+
+    def test_heading_and_four_figures_present(self):
+        document = _build_statistical_diagnostics_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('5.3 Statistical diagnostics', text)
+        self.assertEqual(len(document.inline_shapes), 4)
+        captions = [p.text for p in document.paragraphs if p.text.startswith('Figure ')]
+        self.assertEqual(len(captions), 4)
+        self.assertIn('model versus measured pore-water pressure', captions[0])
+        self.assertIn('histogram with normal density and normal Q\u2013Q plot', captions[1])
+        self.assertIn('residuals per sensor for the fit (orange) and the hold-out (blue)', captions[2])
+        self.assertIn('NRMSE', captions[3])
+        self.assertIn('Nash\u2013Sutcliffe efficiency', captions[3])
+
+    def test_matches_the_delivered_reports_own_closing_paragraph_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = next(l.strip() for l in lines if l.startswith('The pooled residuals of the fit'))
+        self.assertEqual(self._closing_paragraph(), expected)
+
+    def test_a_mutated_normality_value_changes_the_prose(self):
+        """Non-tautological: perturbing one already-computed protocol
+        value (not re-deriving it) must change the closing paragraph,
+        confirming it is read from protocol rather than a second
+        hardcoded copy."""
+        original_protocol = source_hydrology_protocol(self.rows)
+        mutated_protocol = copy.deepcopy(original_protocol)
+        mutated_protocol['pooled_fit_residual_normality']['mean'] = 3.21
+        original_closing = self._closing_paragraph(protocol=original_protocol)
+        mutated_closing = self._closing_paragraph(protocol=mutated_protocol)
+        self.assertNotEqual(original_closing, mutated_closing)
+        self.assertIn('3.21', mutated_closing)
+
+    def test_normality_wording_flips_above_the_alpha_threshold(self):
+        """Non-tautological: a shapiro_p above 0.05 must flip the
+        rendered wording, confirming it is a live conditional, not fixed
+        text that happens to match this one archive's own p-value."""
+        mutated_protocol = copy.deepcopy(source_hydrology_protocol(self.rows))
+        mutated_protocol['pooled_fit_residual_normality']['shapiro_p'] = 0.5
+        closing = self._closing_paragraph(protocol=mutated_protocol)
+        self.assertIn('are not distinguishable from a normal distribution', closing)
+        self.assertNotIn('are not normally distributed', closing)
+
+    def test_mean_sd_shapiro_p_match_an_independently_called_protocol(self):
+        """Cross-check against a SEPARATE call to source_hydrology_protocol
+        (not the one write_statistical_diagnostics_section makes
+        internally), confirming the two can never silently diverge."""
+        normality = source_hydrology_protocol(self.rows)['pooled_fit_residual_normality']
+        closing = self._closing_paragraph()
+        self.assertIn(f'{f(normality["mean"], 2)} kPa', closing)
+        self.assertIn(f'{f(normality["sd"], 2)} kPa', closing)
+        self.assertIn(f'{normality["shapiro_p"]:.1e}', closing)
+
+    def test_raises_clearly_when_scipy_is_unavailable(self):
+        with mock.patch.dict(sys.modules, {'scipy': None}):
+            with TemporaryDirectory() as tmp:
+                with self.assertRaises(RuntimeError):
+                    write_statistical_diagnostics_section(Rep(TITLE, SUBTITLE, '30 December 2026'),
+                                                           self.rows, Path(tmp) / 'figs')
+
+    def test_output_dir_is_created_if_missing(self):
+        with TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'nested' / 'figs'
+            self.assertFalse(missing.exists())
+            write_statistical_diagnostics_section(Rep(TITLE, SUBTITLE, '30 December 2026'),
+                                                   self.rows, missing)
+            self.assertTrue((missing / 'parity_view.png').is_file())
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):
