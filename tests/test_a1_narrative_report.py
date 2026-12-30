@@ -14,7 +14,9 @@ from unittest import mock
 
 from docx import Document
 
-from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
+from validation.a1_fs_protocol import (FS_FAILURE_TIME_H, PAPER_ANALYTICAL_AFTER_H,
+                                         PAPER_ANALYTICAL_THROUGH_H, fs_period_statistics,
+                                         source_fs_protocol)
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics,
                                                 source_hydrology_protocol)
@@ -22,7 +24,8 @@ from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORD
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
                                              _require_reference_run_identity, build_report, write_abstract,
-                                             write_characteristic_times_section, write_introduction,
+                                             write_characteristic_times_section,
+                                             write_factor_of_safety_section, write_introduction,
                                              write_numerical_model_section, write_reference_data_section,
                                              write_results_pressure_fit_section,
                                              write_statistical_diagnostics_section,
@@ -33,6 +36,9 @@ from validation.reference_history import read_history
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
 DELIVERED_REPORT_TEXT = DROPBOX_ROOT / 'Milad_delivery_2026-12-20/review_text/Final_Report_1_Verification_Test_A1.txt'
+A1_VALIDATED_CODE = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
+                     'A1_validated_code')
+ANALYTICAL_CSV_PATH = A1_VALIDATED_CODE / 'Fig15_A1_analytical.csv'
 
 
 def _all_text(document):
@@ -87,6 +93,19 @@ def _build_statistical_diagnostics_document(rows, protocol=None):
     with TemporaryDirectory() as tmp:
         write_statistical_diagnostics_section(rep, rows, Path(tmp) / 'figs', protocol=protocol)
         path = Path(tmp) / 'section5_3_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_factor_of_safety_document(rows, fs_protocol=None, analytical_csv=None,
+                                       analytical_csv_expected_sha256=None):
+    """write_factor_of_safety_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    with TemporaryDirectory() as tmp:
+        write_factor_of_safety_section(rep, rows, Path(tmp) / 'figs', fs_protocol=fs_protocol,
+                                         analytical_csv=analytical_csv,
+                                         analytical_csv_expected_sha256=analytical_csv_expected_sha256)
+        path = Path(tmp) / 'section5_4_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -895,9 +914,123 @@ class StatisticalDiagnosticsSectionTests(unittest.TestCase):
 
 
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class FactorOfSafetySectionTests(unittest.TestCase):
+    """write_factor_of_safety_section (Section 5.4) -- Table 7 (FS error
+    against the experimental curve, with the authors' analytical
+    solution as an optional fifth row), the one time-histories figure,
+    and the closing paragraph, checked against the delivered report's
+    own Figure 5/Table 7/text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _closing_paragraph(self, document):
+        return next(p.text for p in document.paragraphs
+                     if p.text.startswith('At the observed failure time'))
+
+    def _table_text(self, document):
+        return '\n'.join(cell.text for table in document.tables for row in table.rows
+                          for cell in row.cells)
+
+    def test_heading_table_and_figure_present_without_analytical(self):
+        document = _build_factor_of_safety_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('5.4 Factor of safety', text)
+        self.assertEqual(len(document.inline_shapes), 1)
+        self.assertEqual(len(document.tables), 1)
+        self.assertEqual(len(document.tables[0].rows), 5)  # header + 4 (no analytical row)
+        caption = next(p.text for p in document.paragraphs if p.text.startswith('Figure '))
+        self.assertIn('time histories only', caption)
+        self.assertNotIn('and with their analytical', caption)
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    def test_table_gains_the_analytical_row_when_configured(self):
+        document = _build_factor_of_safety_document(self.rows, analytical_csv=str(ANALYTICAL_CSV_PATH))
+        self.assertEqual(len(document.tables[0].rows), 6)  # header + 4 + the analytical row
+        last_row = document.tables[0].rows[-1]
+        self.assertTrue(last_row.cells[0].text.startswith('Authors\u2019 analytical solution, 3.4\u201326 h'))
+        caption = next(p.text for p in document.paragraphs if p.text.startswith('Figure '))
+        self.assertIn('and with their analytical (Iverson, 2000) solution', caption)
+
+    def test_table_rows_match_the_real_archive(self):
+        document = _build_factor_of_safety_document(self.rows)
+        table_text = self._table_text(document)
+        fs0, periods = fs_period_statistics(self.rows)
+        for period in ('check_measured_0_26', 'fit_0_26', 'cal_0_20', 'blind_20_26'):
+            d = periods[period]
+            self.assertIn(f(d['rmse'], 3), table_text)
+            self.assertIn(f(d['max_rel_pct'], 1), table_text)
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    @unittest.skipUnless(DELIVERED_REPORT_TEXT.is_file(), 'Delivered report text extraction is not available.')
+    def test_matches_the_delivered_reports_own_closing_paragraph_exactly(self):
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = next(l.strip() for l in lines if l.startswith('At the observed failure time'))
+        document = _build_factor_of_safety_document(self.rows, analytical_csv=str(ANALYTICAL_CSV_PATH))
+        self.assertEqual(self._closing_paragraph(document), expected)
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    def test_a_mutated_at_failure_value_changes_the_prose(self):
+        """Non-tautological: perturbing one already-computed fs_protocol
+        value (not re-deriving it) must change the closing paragraph,
+        confirming it is read from fs_protocol rather than a second
+        hardcoded copy."""
+        original = source_fs_protocol(self.rows, analytical_csv=str(ANALYTICAL_CSV_PATH))
+        mutated = copy.deepcopy(original)
+        mutated['fs_at_failure']['paper'] = 3.21
+        original_closing = self._closing_paragraph(_build_factor_of_safety_document(self.rows,
+                                                                                       fs_protocol=original))
+        mutated_closing = self._closing_paragraph(_build_factor_of_safety_document(self.rows,
+                                                                                      fs_protocol=mutated))
+        self.assertNotEqual(original_closing, mutated_closing)
+        self.assertIn('3.21', mutated_closing)
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    def test_cross_checks_against_an_independently_called_source_fs_protocol(self):
+        """Cross-check against a SEPARATE call to source_fs_protocol (not
+        the one write_factor_of_safety_section makes internally),
+        confirming the two can never silently diverge."""
+        independent = source_fs_protocol(self.rows, analytical_csv=str(ANALYTICAL_CSV_PATH))
+        document = _build_factor_of_safety_document(self.rows, analytical_csv=str(ANALYTICAL_CSV_PATH))
+        closing = self._closing_paragraph(document)
+        self.assertIn(f(independent['fs_at_failure']['paper'], 2), closing)
+        self.assertIn(f(independent['fs_depth_fit']['hs_P4'], 2), closing)
+        self.assertIn(f(independent['paper_analytical_0_26']['rmse'], 3), closing)
+
+    def test_analytical_row_and_sentence_omitted_with_reason_when_not_configured(self):
+        document = _build_factor_of_safety_document(self.rows)
+        self.assertEqual(len(document.tables[0].rows), 5)
+        closing = self._closing_paragraph(document)
+        self.assertIn('is omitted here: No analytical_csv configured for this run', closing)
+        self.assertNotIn('departs strongly', closing)
+
+    def test_undefined_depth_fit_reason_is_used_when_degenerate(self):
+        """Non-tautological: a degenerate fs_depth_fit (as the real
+        function itself would produce and document, never fabricated
+        here) must switch the prose to the undefined-reason branch
+        instead of the normal 'Fitting it...' sentence."""
+        fs_protocol = copy.deepcopy(source_fs_protocol(self.rows))
+        fs_protocol['fs_depth_fit']['hs_P4'] = None
+        fs_protocol['fs_depth_fit']['rmse_with_fitted_depths'] = None
+        fs_protocol['fs_depth_fit']['depth_fit_undefined_reason'] = 'synthetic test reason, degenerate input'
+        document = _build_factor_of_safety_document(self.rows, fs_protocol=fs_protocol)
+        closing = self._closing_paragraph(document)
+        self.assertIn('synthetic test reason, degenerate input', closing)
+        self.assertNotIn('Fitting it', closing)
+
+    def test_output_dir_is_created_if_missing(self):
+        with TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'nested' / 'figs'
+            self.assertFalse(missing.exists())
+            write_factor_of_safety_section(Rep(TITLE, SUBTITLE, '30 December 2026'), self.rows, missing)
+            self.assertTrue((missing / 'fs_period_view.png').is_file())
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
 class BuildReportTests(unittest.TestCase):
     """build_report -- the one assembler composing every section written
-    so far (1-5.3) into a single saved .docx, per Codex's review asking
+    so far (1-5.4) into a single saved .docx, per Codex's review asking
     for one shared entry point rather than per-section test-only
     compositions."""
 
@@ -918,9 +1051,9 @@ class BuildReportTests(unittest.TestCase):
             '3.1 Governing equations and discretisation', '3.2 Factor of safety and seismic module',
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
-            '5.3 Statistical diagnostics'])
-        self.assertEqual(len(document.tables), 6)
-        self.assertEqual(len(document.inline_shapes), 4)
+            '5.3 Statistical diagnostics', '5.4 Factor of safety'])
+        self.assertEqual(len(document.tables), 7)
+        self.assertEqual(len(document.inline_shapes), 5)
 
     def test_output_dir_is_created_if_missing(self):
         with TemporaryDirectory() as tmp:
@@ -1015,22 +1148,46 @@ class BuildReportTests(unittest.TestCase):
             self.assertFalse(inside.exists())
 
     def test_provided_stats_are_reused_without_calling_the_scorer_again(self):
-        """Non-tautological: with protocol/pooled/fs0/fs_periods all
-        supplied, build_report must never call source_hydrology_protocol/
-        pooled_rmse_statistics/fs_period_statistics again -- proving the
-        sharing is real, not merely output that happens to match."""
+        """Non-tautological: with protocol/pooled/fs_protocol/fs0/
+        fs_periods all supplied, build_report must never call source_
+        hydrology_protocol/pooled_rmse_statistics/source_fs_protocol/
+        fs_period_statistics again -- proving the sharing is real, not
+        merely output that happens to match. Per Codex's own concern
+        about a seeded statistic silently diverging from a caller-
+        supplied one: fs_protocol is included here too, now that
+        build_report would otherwise call source_fs_protocol itself
+        whenever fs_protocol is not given, even if fs0/fs_periods are."""
         protocol = source_hydrology_protocol(self.rows)
         pooled = pooled_rmse_statistics(self.rows)
-        fs0, fs_periods = fs_period_statistics(self.rows)
+        fs_protocol = source_fs_protocol(self.rows)
+        fs0, fs_periods = fs_protocol['fs0'], fs_protocol['by_period']
         with mock.patch('validation.a1_narrative_report.source_hydrology_protocol') as mock_protocol, \
              mock.patch('validation.a1_narrative_report.pooled_rmse_statistics') as mock_pooled, \
+             mock.patch('validation.a1_narrative_report.source_fs_protocol') as mock_fs_protocol, \
              mock.patch('validation.a1_narrative_report.fs_period_statistics') as mock_fs:
             with TemporaryDirectory() as tmp:
                 build_report(self.rows, Path(tmp) / 'out', date='30 December 2026', protocol=protocol,
-                             pooled=pooled, fs0=fs0, fs_periods=fs_periods)
+                             pooled=pooled, fs_protocol=fs_protocol, fs0=fs0, fs_periods=fs_periods)
         mock_protocol.assert_not_called()
         mock_pooled.assert_not_called()
+        mock_fs_protocol.assert_not_called()
         mock_fs.assert_not_called()
+
+    def test_analytical_csv_is_passed_through_to_section_five_four(self):
+        """build_report's own analytical_csv/analytical_csv_expected_
+        sha256 parameters must reach source_fs_protocol -- proving the
+        passthrough is real, not merely accepted and ignored. The mock
+        returns a real, independently-computed fs_protocol so build_
+        report completes normally without touching the sentinel path."""
+        canned = source_fs_protocol(self.rows)
+        with mock.patch('validation.a1_narrative_report.source_fs_protocol',
+                         return_value=canned) as mock_fs_protocol:
+            with TemporaryDirectory() as tmp:
+                build_report(self.rows, Path(tmp) / 'out', date='30 December 2026',
+                             analytical_csv='/sentinel/path.csv',
+                             analytical_csv_expected_sha256='sentinelhash')
+        mock_fs_protocol.assert_called_once_with(self.rows, analytical_csv='/sentinel/path.csv',
+                                                   analytical_csv_expected_sha256='sentinelhash')
 
     def test_known_scientific_failures_are_prominent_in_the_saved_report(self):
         """The existing hold-out criterion failure must stay visible in

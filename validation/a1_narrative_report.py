@@ -1,5 +1,5 @@
 """Source-compatible A1 narrative report (the abstract plus sections
-1-4 and part of 5 (5.1-5.3) so far).
+1-4 and part of 5 (5.1-5.4) so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -155,14 +155,43 @@ hold-out residuals) have no simple scalar to derive them from and are
 kept as the delivered report's own stable text, as Section 5.2 did for
 its own non-recomputable clauses.
 
+Section 5.4 (factor of safety) also needed no new statistic:
+`a1_fs_protocol.source_fs_protocol`'s own `by_period`/`fs_at_failure`/
+`fs_depth_fit`/`paper_analytical_0_26` are exactly `make_report.py`'s
+own `fs`/`fa`/`dfit`, confirmed field-for-field against both its
+`fsrow()` helper and the Section 5.4 paragraph template, and against
+the delivered text's own stated numbers (FS at failure 1.22/1.23/1.38;
+hold-out error 18.9 % with bias +0.153; hs = 1.27 m, RMSE 0.003 instead
+of 0.029; analytical RMSE 0.487 over 3.4-26 h) to the precision
+rendered -- the closing paragraph matches the delivered text's own
+sentence character for character. The authors' published analytical
+(Iverson, 2000) comparison is a comparison of two already-published
+reference series, not a model evaluation (source_fs_protocol's own
+docstring), and is genuinely optional at the data layer: configured
+via `analytical_csv`/`analytical_csv_expected_sha256` (this module
+hardcodes no Dropbox path), its row/sentence are strictly additive and
+honestly omitted, with the stated reason, when not configured, rather
+than fabricated or silently dropped. The delivered report's own
+Figure 5 has three panels (time histories, parity, residuals); the
+existing `write_fs_period_view` is the time-histories panel only, so
+-- as Section 5.1 did for Figure 1 -- it is embedded with an honest,
+narrower caption rather than forced to stand in for all three or
+extended with new plotting code inside this bounded section; the
+parity/residuals panels are left for a separately bounded tick.
+
 `build_report` is the one assembler/entry point for everything above --
 per Codex's review, remaining sections are to be added into this SAME
 function as they are written, rather than each staying a separate,
 test-only composition. Every section (write_abstract and write_
 numerical_model_section included, after a second review round) shares
 the SAME `source_hydrology_protocol`/`pooled_rmse_statistics`/
-`fs_period_statistics` call, computed exactly once per build, rather
-than each section separately recomputing its own -- a first revision
+`source_fs_protocol` call, computed exactly once per build, rather
+than each section separately recomputing its own -- `fs0`/`fs_periods`
+(used directly by the two sections above that predate `fs_protocol`)
+are derived from `source_fs_protocol`'s own `fs0`/`by_period` rather
+than a second `fs_period_statistics` call, identical by construction
+since FS has no seed/config to diverge over, unlike the hydrology
+protocol's bootstrap CI. A first revision
 left write_abstract/write_numerical_model_section recomputing
 independently on the claim that a seeded statistic "cannot disagree
 with itself," which Codex's review correctly rejected (a caller-
@@ -181,8 +210,7 @@ workflow/API/portal, matching the already-accepted xlsx opt-in's own
 pattern -- keeping python-docx an optional, lazily-probed dependency at
 that layer, exactly as openpyxl already is for the xlsx export.
 
-Section 5.4 (factor of safety -- the remaining result table and one
-figure), 5.5 (comparison with quantities reported by Xu et al.),
+Section 5.5 (comparison with quantities reported by Xu et al.),
 discussion, conclusions (Sections 6-7) and the references are NOT
 implemented yet; each needs materially more data-wiring and is left for
 a later tick, added into `build_report` once written, consistent with
@@ -194,7 +222,9 @@ import json
 from datetime import date as _date
 from pathlib import Path
 
-from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_period_statistics
+from validation.a1_fs_protocol import (FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, PAPER_ANALYTICAL_AFTER_H,
+                                         PAPER_ANALYTICAL_THROUGH_H, fs_period_statistics,
+                                         source_fs_protocol, write_fs_period_view)
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics,
                                                 source_hydrology_protocol, write_metrics_view,
@@ -741,10 +771,127 @@ def write_statistical_diagnostics_section(rep, history_rows, output_dir, protoco
           'Hold-out residuals are one-sided, i.e. systematic rather than random.')
 
 
+FS_RESULTS_TABLE_HEADER = ['Comparison with the authors\u2019 experimental curve', 'RMSE', 'Bias', 'MAE',
+                            'Max |e|', 'Max rel. error, %', 'R\u00b2', '\u2264 15 %']
+FS_RESULTS_TABLE_WIDTHS = [6.0, 1.4, 1.4, 1.4, 1.5, 2.0, 1.2, 1.3]
+
+
+def _fs_results_table_rows(by_period, analytical):
+    """Table 7's own rows: make_report.py's fsrow(lab, d_) reproduced
+    field-for-field (this project's own fstat names the same quantity
+    max_rel_pct where the source script's local dict calls it max_rel;
+    same value, no new statistic). The analytical row is appended only
+    when `analytical` (fs_protocol['paper_analytical_0_26']) is not
+    None -- optional at the data layer, strictly additive here too."""
+    def fsrow(label, d):
+        return [label, f(d['rmse'], 3), f(d['bias'], 3, True), f(d['mae'], 3), f(d['max_abs'], 3),
+                f(d['max_rel_pct'], 1), f(d['r2'], 2), 'Pass' if d['passed'] else 'Fail']
+    rows = [fsrow('Eq. 7 with measured pressures, 0\u201326 h (check)', by_period['check_measured_0_26']),
+            fsrow('Model, fit, 0\u201326 h', by_period['fit_0_26']),
+            fsrow('Model, calibration 0\u201320 h', by_period['cal_0_20']),
+            fsrow('Model, hold-out 20\u201326 h', by_period['blind_20_26'])]
+    if analytical is not None:
+        rows.append(fsrow(f'Authors\u2019 analytical solution, {f(PAPER_ANALYTICAL_AFTER_H, 1)}\u2013'
+                           f'{f(PAPER_ANALYTICAL_THROUGH_H, 0)} h', analytical))
+    return rows
+
+
+def write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=None, analytical_csv=None,
+                                     analytical_csv_expected_sha256=None):
+    """Section 5.4 (Factor of safety): Table 7 (FS error against the
+    experimental curve of Fig. 15 for the measured-pressure check, the
+    fit/cal/hold-out model periods and -- when available -- the
+    authors' own published analytical (Iverson, 2000) solution) and a
+    closing paragraph (FS at the observed failure time; the hold-out
+    error/bias; the unpublished slip-depth re-fit diagnostic; the
+    analytical-solution comparison). `fs_protocol` defaults to a fresh
+    `source_fs_protocol(history_rows, analytical_csv=analytical_csv,
+    analytical_csv_expected_sha256=analytical_csv_expected_sha256)`
+    call -- its own `by_period`, `fs_at_failure`, `fs_depth_fit` and
+    `paper_analytical_0_26` are exactly what every table row and prose
+    value here needs, confirmed field-for-field against make_report.
+    py's own fsrow()/Section 5.4 paragraph; no new statistic.
+
+    The authors' published analytical solution is a comparison of two
+    pieces of already-published reference data, not a model evaluation
+    (source_fs_protocol's own docstring) -- genuinely optional at the
+    data layer, strictly additive when configured (Fig15_A1_analytical.
+    csv is not a missing/gated input for this project; it is simply not
+    hardcoded into this repo module, since an absolute path to the
+    Dropbox delivery does not belong in portable validation/ code -- a
+    caller supplies analytical_csv explicitly, e.g. from a test's own
+    path constant). When no analytical CSV is configured this section
+    still writes the table/paragraph's core model-vs-measured content,
+    with the analytical row/sentence honestly omitted and the reason
+    stated (paper_analytical_0_26_unavailable_reason), rather than
+    fabricated or silently dropped.
+
+    The delivered report's own Figure 5 has three panels ("Left: time
+    histories; centre: parity; right: residuals"); the existing
+    `write_fs_period_view` (already wired into the archived workflow)
+    is the time-histories panel only -- no FS parity/residuals figure
+    writer exists yet. As with Section 5.1's own Figure 1 decision, this
+    embeds that one existing figure with an honest, narrower caption
+    rather than forcing a non-matching image to stand in for three
+    panels or building new plotting code within this bounded section;
+    the parity/residuals panels are left for a separately bounded tick.
+    """
+    if fs_protocol is None:
+        fs_protocol = source_fs_protocol(history_rows, analytical_csv=analytical_csv,
+                                          analytical_csv_expected_sha256=analytical_csv_expected_sha256)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    analytical = fs_protocol['paper_analytical_0_26']
+    by_period = fs_protocol['by_period']
+    at_failure = fs_protocol['fs_at_failure']
+    depth_fit = fs_protocol['fs_depth_fit']
+
+    rep.h2('5.4 Factor of safety')
+    caption = (f'Test {CASE}: factor of safety from Eq. 7 with modelled pore-water pressures compared '
+               'with the experimental curve of Xu et al. (2022, Fig. 15)')
+    if analytical is not None:
+        caption += ' and with their analytical (Iverson, 2000) solution'
+    caption += ('; time histories only (the delivered report\u2019s own Figure 5 also has parity and '
+                'residuals panels, not reproduced here).')
+    rep.fig(write_fs_period_view(output_dir, history_rows, protocol=fs_protocol), caption, 14.0)
+
+    rep.table(FS_RESULTS_TABLE_HEADER, _fs_results_table_rows(by_period, analytical),
+              f'Test {CASE}: factor-of-safety error against the experimental curve of Fig. 15 '
+              '(e = model \u2212 paper).', widths=FS_RESULTS_TABLE_WIDTHS, size=8)
+
+    blind = by_period['blind_20_26']
+    text = (f'At the observed failure time ({f(at_failure["t"], 1)} h) the authors\u2019 curve gives FS = '
+            f'{f(at_failure["paper"], 2)}, the fitted model {f(at_failure["fit"], 2)} and the hold-out '
+            f'model {f(at_failure["blind_model"], 2)}. In the hold-out the error reaches '
+            f'{f(blind["max_rel_pct"], 1)} % with a positive bias of {f(blind["bias"], 3)}, i.e. '
+            'stability is over-estimated because the modelled P4 pressure is too low. The depth '
+            f'h~s~ of the slip surface at P4 is not published; the geometric value '
+            f'({f(fs_protocol["geometry_hs4_m"], 2)} m) is used throughout.')
+    if depth_fit['depth_fit_undefined_reason'] is None:
+        text += (f' Fitting it to the authors\u2019 curve with the measured pressures gives h~s~ = '
+                  f'{f(depth_fit["hs_P4"], 2)} m and an RMSE of '
+                  f'{f(depth_fit["rmse_with_fitted_depths"], 3)} instead of '
+                  f'{f(by_period["check_measured_0_26"]["rmse"], 3)}, so the check with measured '
+                  'pressures is dominated by this assumption.')
+    else:
+        text += (' The depth re-fit against measured pressures is undefined here: '
+                  f'{depth_fit["depth_fit_undefined_reason"]}')
+    if analytical is not None:
+        text += (' The authors\u2019 analytical solution, which assumes a base-parallel slip surface at '
+                  f'2.5 m depth, departs strongly from their experimental curve (RMSE '
+                  f'{f(analytical["rmse"], 3)} over {f(PAPER_ANALYTICAL_AFTER_H, 1)}\u2013'
+                  f'{f(PAPER_ANALYTICAL_THROUGH_H, 0)} h), and is shown for reference only.')
+    else:
+        text += (' The comparison with the authors\u2019 published analytical (Iverson, 2000) solution is '
+                  f'omitted here: {fs_protocol["paper_analytical_0_26_unavailable_reason"]}')
+    rep.p(text)
+
+
 def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
-                  fs_periods=None):
+                  fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None):
     """The report assembler: every section written in this module so far
-    (Sections 1-5.3), composed into ONE saved .docx, in true document
+    (Sections 1-5.4), composed into ONE saved .docx, in true document
     order -- the single entry point Codex's review asked for in place of
     one-off, test-only compositions per section.
 
@@ -763,36 +910,52 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     Per Codex's review: a standalone public entry point must enforce
     this itself, not rely on a caller to have already checked it.
 
-    `protocol`/`pooled`/`fs0`/`fs_periods` each default to one fresh
-    call (source_hydrology_protocol/pooled_rmse_statistics/
-    fs_period_statistics) and are then shared, UNCHANGED, with every
+    `protocol`/`pooled`/`fs_protocol` each default to one fresh call
+    (source_hydrology_protocol/pooled_rmse_statistics/
+    source_fs_protocol) and are then shared, UNCHANGED, with every
     section that needs them -- write_abstract, write_numerical_model_
     section, write_results_pressure_fit_section, write_characteristic_
-    times_section and write_statistical_diagnostics_section all now
-    accept the relevant one(s), so every section reads from the SAME
-    values, computed exactly once per build. Per Codex's review: this
-    is also why the earlier revision's claim that an independent
-    recomputation "cannot disagree" with a caller-supplied protocol
-    does not hold in general (a caller-supplied one could come from a
-    different bootstrap_seed) -- sharing one set of values removes the
-    risk instead of asserting it away. There remains no cheap way to
-    verify that a caller-supplied `protocol`/`pooled`/`fs0`/`fs_periods`
-    actually describes the given `history_rows` without recomputing it
-    (recomputing would defeat the purpose of accepting it); a caller
-    that passes one in is trusted to have it from that same run/config,
-    the same trust `write_results_pressure_fit_section` etc. already
-    placed in their own by_sensor=/protocol= parameters.
+    times_section, write_statistical_diagnostics_section and write_
+    factor_of_safety_section all now accept the relevant one(s), so
+    every section reads from the SAME values, computed exactly once
+    per build. Per Codex's review: this is also why the earlier
+    revision's claim that an independent recomputation "cannot
+    disagree" with a caller-supplied protocol does not hold in general
+    (a caller-supplied one could come from a different bootstrap_seed)
+    -- sharing one set of values removes the risk instead of asserting
+    it away. `fs0`/`fs_periods` (used directly by write_abstract/write_
+    numerical_model_section, predating fs_protocol) default to `fs_
+    protocol`'s own `fs0`/`by_period` rather than a second fs_period_
+    statistics call -- identical by construction, since FS, unlike the
+    hydrology protocol's bootstrap CI, has no seed/config to diverge
+    over; `fs_period_statistics` is therefore called at most once per
+    build even when fs_protocol is freshly computed here. There remains
+    no cheap way to verify that a caller-supplied `protocol`/`pooled`/
+    `fs_protocol`/`fs0`/`fs_periods` actually describes the given
+    `history_rows` without recomputing it (recomputing would defeat the
+    purpose of accepting it); a caller that passes one in is trusted to
+    have it from that same run/config, the same trust `write_results_
+    pressure_fit_section` etc. already placed in their own by_sensor=/
+    protocol= parameters.
 
-    `output_dir` holds the Section 5.3 figure PNGs and the final
+    `analytical_csv`/`analytical_csv_expected_sha256` are passed to
+    source_fs_protocol only when `fs_protocol` is not already supplied;
+    they configure Section 5.4's own optional, strictly-additive
+    comparison with the authors' published analytical (Iverson, 2000)
+    solution (see write_factor_of_safety_section) and are ignored
+    otherwise. No default path is hardcoded here: an absolute path to
+    the Dropbox delivery does not belong in this portable repo module.
+
+    `output_dir` holds the Section 5.3/5.4 figure PNGs and the final
     `a1_narrative_report.docx`. `date` defaults to today (d Month
     YYYY); pass the source run's own date for a reproducible,
     job-bound report instead.
 
-    Section 5.4 (factor of safety), 5.5, discussion, conclusions,
-    references and any closing appendix are NOT written yet (see the
-    module docstring) and so are not in this function yet either; each
-    will be added here, in order, as it is implemented -- this function
-    is meant to keep growing in place, not to be replaced by a new one.
+    Section 5.5, discussion, conclusions, references and any closing
+    appendix are NOT written yet (see the module docstring) and so are
+    not in this function yet either; each will be added here, in
+    order, as it is implemented -- this function is meant to keep
+    growing in place, not to be replaced by a new one.
 
     Propagates whatever the preflight checks raise
     (_require_reference_run_identity's ValueError; a RuntimeError if
@@ -808,8 +971,11 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
                             f'figure/prose: {protocol["pooled_fit_residual_normality"]["reason"]}.')
     if pooled is None:
         pooled = pooled_rmse_statistics(history_rows)
+    if fs_protocol is None:
+        fs_protocol = source_fs_protocol(history_rows, analytical_csv=analytical_csv,
+                                           analytical_csv_expected_sha256=analytical_csv_expected_sha256)
     if fs0 is None or fs_periods is None:
-        fs0, fs_periods = fs_period_statistics(history_rows)
+        fs0, fs_periods = fs_protocol['fs0'], fs_protocol['by_period']
     if date is None:
         date = _date.today().strftime('%-d %B %Y')
     by_sensor = protocol['by_sensor']
@@ -825,6 +991,7 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     write_results_pressure_fit_section(rep, history_rows, by_sensor=by_sensor, pooled=pooled)
     write_characteristic_times_section(rep, history_rows, by_sensor=by_sensor)
     write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
+    write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=fs_protocol)
 
     path = output_dir / 'a1_narrative_report.docx'
     rep.save(path)
