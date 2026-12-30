@@ -3,6 +3,7 @@ import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from validation.calibration_trace import (CASE_ID, REQUIRED_FILES, SCHEMA, TraceError,
     build_and_save_trace_report, check_J_formula, load_calibration_trace_package,
@@ -321,6 +322,28 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             config = dict(_real_config(), include_reportfinal=True)
             build_and_save_trace_report(config, output)
             self.assertFalse((output / 'trial_tables.docx').exists())
+
+    def test_missing_python_docx_blocks_only_a_requested_docx_before_output_created(self):
+        # Per Codex's 442 review: require_docx() must run before new_output creates
+        # anything, so a missing optional python-docx dependency fails cleanly, not
+        # partway through (after trace_report.json/the five CSVs/the PNG already
+        # exist). Same mock target/rationale as
+        # test_a1_archived_workflow.py's test_missing_python_docx_blocks_only_the_
+        # requested_report_before_output_created: _DOCX_IMPORT_ERROR is cached once
+        # at a1_report_lib's own import, already-successful by the time this test
+        # runs, so simulating "docx was missing" means patching that cached
+        # sentinel directly.
+        with TemporaryDirectory() as tmp:
+            with mock.patch('validation.a1_report_lib._DOCX_IMPORT_ERROR', ImportError('no module named docx')):
+                default_out = Path(tmp) / 'out_default'
+                build_and_save_trace_report(_real_config(), default_out)  # docx not requested
+                self.assertTrue((default_out / 'trace_report.json').is_file())
+                self.assertFalse((default_out / 'trial_tables.docx').exists())
+
+                docx_out = Path(tmp) / 'out_docx'
+                with self.assertRaisesRegex(ValueError, 'python-docx'):
+                    build_and_save_trace_report(dict(_real_config(), docx=True), docx_out)
+                self.assertFalse(docx_out.exists())  # nothing created on the readiness failure
 
 
 class MainCliTests(unittest.TestCase):

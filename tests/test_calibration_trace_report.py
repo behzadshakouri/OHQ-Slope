@@ -341,6 +341,30 @@ class CombinedReportTests(unittest.TestCase):
             self.assertIn('not', full_text.lower())
             self.assertIn('recorded', full_text.lower())
 
+    def test_refuses_to_overwrite_an_existing_file(self):
+        # Per Codex's 442 review: this is a public function, callable on its own,
+        # not only via build_and_save_trace_report's already-guarded fresh output
+        # directory -- so it needs its own no-overwrite check.
+        package = _real_package()
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'trial_tables.docx'
+            build_trial_tables_report(package, target)
+            self.assertTrue(target.is_file())
+            with self.assertRaisesRegex(TraceError, 'overwrite'):
+                build_trial_tables_report(package, target)
+
+    def test_refuses_output_overlapping_the_source_directory(self):
+        # The real delivered package directory must never be written to -- the
+        # disjoint-tree check itself is a pure path comparison (no filesystem
+        # write) before any output is attempted, so this cannot touch it even on
+        # failure; the final assertFalse is a defense-in-depth confirmation, not
+        # the primary guard.
+        package = _real_package()
+        target = PACKAGE_DIR / 'trial_tables_must_never_be_written.docx'
+        with self.assertRaisesRegex(TraceError, 'disjoint'):
+            build_trial_tables_report(package, target)
+        self.assertFalse(target.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

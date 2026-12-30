@@ -34,6 +34,7 @@ from pathlib import Path
 
 from validation.reference_history import sha256, write_json
 from validation.external_cases import new_output
+from validation.a1_report_lib import require_docx
 
 SCHEMA = 'ohq-slope.calibration-trace-report.v1'
 CASE_ID = 'geostudio_12pt_calibration_package'
@@ -320,8 +321,18 @@ def build_and_save_trace_report(config, output):
     cal12_log.json/calfs_log.json/calfs2_log.json, plus (when the
     separate strictly-boolean `include_reportfinal` is also true)
     reportfinal.py's own hand-curated cross-file KS sweep -- see that
-    module's own docstring for exactly what each table reproduces."""
+    module's own docstring for exactly what each table reproduces.
+
+    Per Codex's 442 review: a requested `docx` is checked for readiness
+    (`require_docx`) BEFORE `new_output` creates anything on disk --
+    same readiness-before-output discipline as
+    `a1_archived_workflow.build_and_save_report`'s own xlsx/docx checks
+    -- so a missing optional python-docx dependency fails cleanly here,
+    before trace_report.json/the five CSVs/the overview PNG are
+    written, rather than partway through, after they already exist."""
     package = load_calibration_trace_package(config)
+    if config.get('docx', False):
+        require_docx()
     output = new_output(output, source=Path(config['directory']))
     write_json(output / 'trace_report.json', package)
     for name, rows in package['files'].items():

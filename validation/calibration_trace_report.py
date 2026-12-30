@@ -29,6 +29,8 @@ which this project does not have and does not fabricate (the
 already in the logs, and are not used here to avoid a second, parallel
 source of the same numbers).
 """
+from pathlib import Path
+
 from validation.a1_report_lib import Rep, f
 from validation.calibration_trace import TraceError
 
@@ -225,7 +227,23 @@ def build_trial_tables_report(package, output_path, source_files=TABLE_SUPPORTED
     `source_files` (default: all three single-file-supported logs), plus
     reportfinal.py's own curated cross-file table when
     `include_reportfinal` is true. Raises TraceError, before writing
-    anything, if any requested file is unsupported."""
+    anything, if any requested file is unsupported.
+
+    Per Codex's 442 review: this is a public function, callable on its
+    own (not only via build_and_save_trace_report's already-guarded
+    fresh output directory) -- so it needs its own existing-target/
+    source-overlap refusal, the same discipline new_output (external_
+    cases.py) gives every other writer in this project, adapted for a
+    single file target rather than a fresh directory (there is no
+    directory here to mkdir(exist_ok=False); the file itself must not
+    already exist). `package['directory']` is this package's own
+    already-verified source tree."""
+    output_path = Path(output_path).resolve()
+    source_dir = Path(package['directory']).resolve()
+    if output_path == source_dir or source_dir in output_path.parents or output_path in source_dir.parents:
+        raise TraceError(f'Output path {output_path} and source directory {source_dir} must be disjoint.')
+    if output_path.exists():
+        raise TraceError(f'Refusing to overwrite an existing file at {output_path}.')
     unsupported = [name for name in source_files if name not in _TRIAL_TABLE_SPECS]
     if unsupported:
         raise TraceError('; '.join(_unsupported_file_message(name) for name in unsupported))
