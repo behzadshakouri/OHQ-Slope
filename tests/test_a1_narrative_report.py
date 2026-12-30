@@ -1065,6 +1065,26 @@ class BuildReportTests(unittest.TestCase):
         self.assertEqual(len(document.tables), 7)
         self.assertEqual(len(document.inline_shapes), 6)
 
+    def test_missing_python_docx_is_refused_clearly_before_any_output_is_created(self):
+        """python-docx is optional: importing a1_report_lib (and every
+        module that imports it, transitively up to backend.server) must
+        never require it -- it is probed once at that import, cached in
+        _DOCX_IMPORT_ERROR (mirroring case_report._load_openpyxl's own
+        per-call probe, but cached rather than re-probed since a process
+        does not gain or lose an installed package mid-run). Patching
+        that cached sentinel directly simulates "docx was missing when
+        this process started" without reloading modules (which would
+        desync the require_docx name a1_narrative_report already
+        imported). build_report must refuse clearly, before output_dir
+        is even resolved, not a bare AttributeError/NameError partway
+        through writing."""
+        with mock.patch('validation.a1_report_lib._DOCX_IMPORT_ERROR', ImportError('no module named docx')):
+            with TemporaryDirectory() as tmp:
+                missing = Path(tmp) / 'out'
+                with self.assertRaisesRegex(ValueError, 'python-docx'):
+                    build_report(self.rows, missing, date='30 December 2026')
+                self.assertFalse(missing.exists())
+
     def test_output_dir_is_created_if_missing(self):
         with TemporaryDirectory() as tmp:
             missing = Path(tmp) / 'nested' / 'out'

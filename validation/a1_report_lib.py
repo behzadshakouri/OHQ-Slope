@@ -14,22 +14,53 @@ rendered report matches the original's look.
 
 Needs the `docx` (python-docx) package; installed user-locally
 (`pip install --user python-docx`), same precedent as this project's
-own scipy/openpyxl user-local installs. No lazy-load guard here: unlike
-hydrology/a1_hydrology_protocol.py's scipy import, nothing on
-`backend.server`'s own import chain reaches this module today.
+own scipy/openpyxl user-local installs. Lazily guarded (require_docx,
+below) for the same reason as case_report.py's own `_load_openpyxl`:
+once `a1_report_writer.write_public_report` is reachable from
+`a1_archived_workflow.py` (which `backend.server` does import), this
+module sits on that same import chain, so an eager `import docx` here
+would make the whole server fail to start without python-docx
+installed, for every request, not only a requested Word export.
+
+Unlike `_load_openpyxl`/`a1_hydrology_protocol._scipy_stats` (which
+re-probe their own optional import on every call, since an ABI
+mismatch is cheap to re-detect and scipy's own availability doesn't
+change mid-process either), this module probes once, at its own
+import, and caches the result in `_DOCX_IMPORT_ERROR`: every name
+below (`Document`, `_ALIGN`, ...) is a genuine module-level name
+the rest of this file already uses directly, so re-probing per call
+would mean re-importing and re-binding all of them inside every
+method that needs one, not just at one call site.
 """
 import re
 
-from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
+try:
+    from docx import Document
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt, RGBColor
+    _ALIGN = {'justify': WD_ALIGN_PARAGRAPH.JUSTIFY, 'left': WD_ALIGN_PARAGRAPH.LEFT,
+              'center': WD_ALIGN_PARAGRAPH.CENTER, 'right': WD_ALIGN_PARAGRAPH.RIGHT}
+    _DOCX_IMPORT_ERROR = None
+except ImportError as exc:
+    _DOCX_IMPORT_ERROR = exc
 
-_ALIGN = {'justify': WD_ALIGN_PARAGRAPH.JUSTIFY, 'left': WD_ALIGN_PARAGRAPH.LEFT,
-          'center': WD_ALIGN_PARAGRAPH.CENTER, 'right': WD_ALIGN_PARAGRAPH.RIGHT}
 _MARKUP = re.compile(r'(\*\*.+?\*\*|~.+?~|\^.+?\^|//.+?//)')
+
+
+def require_docx():
+    """python-docx is optional: only a caller that actually builds a Rep
+    (a narrative Word report) needs it, so importing this module, and
+    everything that imports it, must keep working with it uninstalled
+    (case_report._load_openpyxl's own pattern for openpyxl/xlsx). Call
+    this before any output is created -- Rep.__init__ already does, but
+    a caller that creates output BEFORE constructing a Rep (build_report's
+    own new_output call happens first) must call this itself, first."""
+    if _DOCX_IMPORT_ERROR is not None:
+        raise ValueError('Building a narrative Word report requires the optional python-docx package, '
+                          'which is not installed.') from _DOCX_IMPORT_ERROR
 
 
 class Rep:
@@ -42,6 +73,7 @@ class Rep:
     """
 
     def __init__(self, title, subtitle, date):
+        require_docx()
         self.d = Document()
         self.n_tables = 0
         self.n_figures = 0

@@ -244,7 +244,7 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 write_parity_view, write_residual_normality_view,
                                                 write_sensor_residuals_view)
 from validation.a1_pressure_report_figure import write_pressure_report_figure
-from validation.a1_report_lib import Rep, f
+from validation.a1_report_lib import Rep, f, require_docx
 from validation.external_cases import new_output
 
 PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
@@ -989,12 +989,15 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     order, as it is implemented -- this function is meant to keep
     growing in place, not to be replaced by a new one.
 
-    Propagates whatever the preflight checks raise
-    (_require_reference_run_identity's ValueError; a RuntimeError if
+    Propagates whatever the preflight checks raise (require_docx's
+    ValueError if the optional python-docx package is not installed,
+    checked first of all, before output_dir is even resolved;
+    _require_reference_run_identity's ValueError; a RuntimeError if
     scipy is unavailable; new_output's ValueError/FileExistsError) --
     never silently skips a section, and never leaves output_dir behind
     on a raise.
     """
+    require_docx()
     _require_reference_run_identity(history_rows, 'build_report')
     if protocol is None:
         protocol = source_hydrology_protocol(history_rows)
