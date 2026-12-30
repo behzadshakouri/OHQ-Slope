@@ -50,7 +50,7 @@ SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
 _TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv',
-                          'analytical_csv_expected_sha256'}
+                          'analytical_csv_expected_sha256', 'supplemental_reference'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -86,6 +86,9 @@ def validate_config(config):
     seismic_load) is caught and reported unavailable before a job is ever
     queued, not only when the workflow finally runs."""
     _reject_unsupported_keys(config, _TOP_LEVEL_CONFIG_KEYS, 'Workflow config')
+    if config.get('analytical_csv') is not None and config.get('supplemental_reference') is not None:
+        raise ValueError('Workflow config: supply at most one of analytical_csv or supplemental_reference, '
+                          'not both.')
     declared = config.get('calibration_stages', {})
     missing, extra = set(CALIBRATION_STAGE_NAMES) - set(declared), set(declared) - set(CALIBRATION_STAGE_NAMES)
     if missing or extra:
@@ -140,13 +143,23 @@ def run_workflow(config):
     candidate series, and deliberately kept out of the 12-criterion
     all_known_source_criteria_pass baseline -- see _scientific_summary's
     own separate paper_analytical_0_26 field) and, when analytical_csv is
-    configured by a caller that already pinned an expected hash (e.g.
-    archived_catalog.resolve_entry), optionally analytical_csv_expected_
-    sha256 -- cross-verified below against what fs_protocol actually
-    computed, so a file substituted after that caller's own identity
+    configured, optionally analytical_csv_expected_sha256 -- now also
+    passed through to the fs_protocol stage itself, which verifies it
+    BEFORE scoring (Codex's A37/362 review: previously accepted here but
+    never actually read back out of stage_configs, so a wrong pin was
+    silently ignored; see a1_fs_protocol.py's module docstring) -- AND
+    separately cross-verified below against what fs_protocol actually
+    computed, so a file substituted after a caller's own identity
     snapshot was taken (Codex 350 finding 2) fails loudly here too,
-    never only relying on that caller's own separate bookkeeping. No
-    other key is accepted
+    never only relying on that caller's own separate bookkeeping (this
+    second check is now redundant in the normal case, since the stage
+    itself already refuses a mismatch, but kept as deliberate defense in
+    depth). Or, instead of analytical_csv, optionally
+    supplemental_reference (the full versioned descriptor; mutually
+    exclusive with analytical_csv, see a1_fs_protocol.source_fs_protocol
+    and validation.analytical_reference) -- reused by both the standalone
+    and shared routes so they bind the same source case/units/purpose/
+    hash. No other key is accepted
     (see validate_config): a seismic or any other unsupported request is
     rejected here, before any stage runs.
 
@@ -171,7 +184,10 @@ def run_workflow(config):
                       for name in CALIBRATION_STAGE_NAMES}
     stage_configs['hydrology_protocol'] = dict(
         case_id=case_id, run=run_dir, bootstrap_seed=config.get('bootstrap_seed', hydro.BOOTSTRAP_SEED))
-    stage_configs['fs_protocol'] = dict(case_id=case_id, run=run_dir, analytical_csv=config.get('analytical_csv'))
+    stage_configs['fs_protocol'] = dict(
+        case_id=case_id, run=run_dir, analytical_csv=config.get('analytical_csv'),
+        analytical_csv_expected_sha256=config.get('analytical_csv_expected_sha256'),
+        supplemental_reference=config.get('supplemental_reference'))
 
     stage_functions = {**{f'calibration_objective_{name}': calib.run_task for name in CALIBRATION_STAGE_NAMES},
                         'hydrology_protocol': hydro.run_task, 'fs_protocol': fsprot.run_task}
@@ -203,7 +219,8 @@ def run_workflow(config):
                 software_stage_status={s['stage']: dict(status=s['status'], error=s['error']) for s in stages},
                 stage_reports={s['stage']: s['report'] for s in stages},
                 scientific_summary=_scientific_summary(
-                    stages, analytical_requested=stage_configs['fs_protocol'].get('analytical_csv') is not None))
+                    stages, analytical_requested=stage_configs['fs_protocol'].get('analytical_csv') is not None
+                    or stage_configs['fs_protocol'].get('supplemental_reference') is not None))
 
 
 def _scientific_summary(stages, analytical_requested=False):

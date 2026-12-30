@@ -72,6 +72,38 @@ configured. Independently verified against the ORIGINAL validate.py
 run's own stats.json (same oracle file as every other period) in
 tests/test_a1_fs_protocol.py.
 
+Hash identity (Codex's A37/362 review, reproduced directly before
+fixing): calling this module directly (run_task/source_fs_protocol/
+paper_analytical_statistics), as opposed to through
+backend.archived_catalog's own resolve_entry (which independently
+hash-verifies a registered supplemental_reference before ever setting
+analytical_csv in its resolved config), a config carrying a bare
+`analytical_csv` path plus an `analytical_csv_expected_sha256` that
+does NOT match the file's real bytes was previously scored anyway --
+the expected-hash field was accepted but silently never read back out
+of config, let alone compared against anything. Reproduced directly:
+run_task(dict(run=..., analytical_csv=<real file>,
+analytical_csv_expected_sha256='0'*64)) returned a normal report
+scored against the real file's own (different) hash. Fixed: when
+`analytical_csv_expected_sha256` is given, `_load_analytical_csv`/
+`read_analytical_curve` now verify it BEFORE any interpolation or
+scoring, raising ValueError on a mismatch -- the same behavior
+archived_catalog's own resolve_entry already had internally, now also
+enforced by this module's own public interface so no caller, catalog
+or direct/CLI, can bypass it. A caller wanting the FULL scientific-
+identity descriptor (schema/purpose/case_id/units, not just a bare
+hash) can instead pass `supplemental_reference` (the same shape
+backend.archived_catalog's own entries already use, reusing
+validation.analytical_reference.load_reference/
+validate_reference_descriptor -- no second parser); the already-
+verified curve this returns is scored directly from its own captured
+bytes, never by reopening the path unverified a second time.
+`analytical_csv` alone (no hash, no descriptor) remains the original,
+explicitly-unverified legacy diagnostic path, unchanged. Supplying
+BOTH `analytical_csv`/`analytical_csv_expected_sha256` AND
+`supplemental_reference` together is rejected outright, never silently
+resolved by precedence.
+
 Not built (future work, not authorized here): the A2 case's P1 branch
 (CFG['p1']=True path -- this A1 archive has no P1 series at all, by
 design, matching validate.py's own CFG['A1']['p1']=False); any new
@@ -86,6 +118,7 @@ from pathlib import Path
 
 import numpy as np
 
+from validation.analytical_reference import load_reference
 from validation.case_report import load_run
 from validation.external_cases import A1_CASE, new_output
 from validation.reference_history import compare, validate, write_json
@@ -302,20 +335,25 @@ def fs_period_statistics(history_rows):
     return fs0, periods_out
 
 
-def _load_analytical_csv(path):
+def _load_analytical_csv(path, expected_sha256=None):
     """Reads a two-column (time_h, FS) CSV -- the shape of the delivered
     Fig15_A1_analytical.csv (29 points) -- in FILE order, never silently
     re-sorted: strictly increasing, unique, finite times/values and >=2
     rows are enforced (Codex 342's own validation spec for this loader),
     so a malformed or corrupted supplemental file is rejected outright
     rather than silently reordered or coerced. Returns (times, values,
-    sha256)."""
+    sha256). expected_sha256, when given, is verified against the
+    actual bytes BEFORE parsing (Codex's A37/362 review: previously
+    accepted by callers but never actually checked here -- see the
+    module docstring); raises ValueError on a mismatch, never scores
+    the wrong file."""
     from validation.analytical_reference import read_analytical_curve
-    curve = read_analytical_curve(path)
+    curve = read_analytical_curve(path, expected_sha256)
     return np.asarray(curve.times_h), np.asarray(curve.fs), curve.source_sha256
 
 
-def paper_analytical_statistics(history_rows, analytical_csv):
+def paper_analytical_statistics(history_rows, analytical_csv=None, analytical_csv_expected_sha256=None,
+                                 curve=None, supplemental_reference=None):
     """validate.py's own res['fs']['paper_analytical_0_26'] =
     fstat(ana, paper, (T<=26)&(T>=3.4)): `ana` is the delivered
     Fig15_A1_analytical.csv (a published analytical FS curve) linearly
@@ -327,10 +365,32 @@ def paper_analytical_statistics(history_rows, analytical_csv):
     The window is applied literally on time values (not via
     _in_window's after_h/through_h semantics) to match the source's own
     inclusive '>=3.4' boundary exactly, with no reliance on how that
-    would translate onto this particular discrete grid."""
+    would translate onto this particular discrete grid.
+
+    Exactly one data source: `curve` (an already hash-verified
+    AnalyticalCurve, e.g. from validation.analytical_reference.
+    load_reference -- scores those exact captured bytes, never
+    reopening the path a second time unverified) or `analytical_csv` (a
+    bare path, the original unverified-legacy diagnostic, optionally
+    pinned via analytical_csv_expected_sha256, verified BEFORE scoring
+    -- Codex's A37/362 review). `supplemental_reference`, when given
+    instead of a pre-loaded `curve`, is the full descriptor (reused by
+    load_reference) and is recorded on the result for provenance, but
+    callers normally pass an already-loaded `curve` instead (see
+    source_fs_protocol) so the hash check happens exactly once."""
+    if sum(x is not None for x in (curve, analytical_csv)) != 1:
+        raise ValueError(f'{PAPER_ANALYTICAL_LABEL}: supply exactly one of curve or analytical_csv.')
     _assert_registered_grid(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)
     paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
-    src_times, src_values, source_sha256 = _load_analytical_csv(analytical_csv)
+    if curve is not None:
+        if analytical_csv_expected_sha256 is not None:
+            raise ValueError(f'{PAPER_ANALYTICAL_LABEL}: analytical_csv_expected_sha256 is not used with curve '
+                              f'-- curve is already hash-verified by its own loader.')
+        src_times, src_values, source_sha256 = np.asarray(curve.times_h), np.asarray(curve.fs), curve.source_sha256
+        source_path = curve.source_path
+    else:
+        src_times, src_values, source_sha256 = _load_analytical_csv(analytical_csv, analytical_csv_expected_sha256)
+        source_path = str(Path(analytical_csv).resolve())
     grid_times = sorted(paper_series)
     analytical_on_grid = {t: float(np.interp(t, src_times, src_values)) for t in grid_times}
     windowed = [t for t in grid_times if PAPER_ANALYTICAL_AFTER_H <= t <= PAPER_ANALYTICAL_THROUGH_H]
@@ -341,14 +401,15 @@ def paper_analytical_statistics(history_rows, analytical_csv):
     val = np.array([analytical_on_grid[t] for t in windowed])
     stats = fstat(val, ref)
     return dict(stats, label=PAPER_ANALYTICAL_LABEL, after_h_inclusive=PAPER_ANALYTICAL_AFTER_H,
-                through_h_inclusive=PAPER_ANALYTICAL_THROUGH_H, source_path=str(Path(analytical_csv).resolve()),
+                through_h_inclusive=PAPER_ANALYTICAL_THROUGH_H, source_path=source_path,
                 source_sha256=source_sha256, source_points=len(src_times),
                 source_time_range_h=[float(src_times[0]), float(src_times[-1])],
                 max_source_gap_h=float(np.diff(src_times).max()),
                 scored_time_range_h=[windowed[0], windowed[-1]],
                 interpolation_operator='numpy.interp linear interpolation with constant endpoint hold',
                 held_endpoint_scored_times_h=[t for t in windowed if t < src_times[0] or t > src_times[-1]],
-                scored_curve=[dict(time_h=t, fs=float(value)) for t, value in zip(windowed, val)])
+                scored_curve=[dict(time_h=t, fs=float(value)) for t, value in zip(windowed, val)],
+                supplemental_reference=supplemental_reference)
 
 
 def fs_at_failure(history_rows, fs0):
@@ -408,16 +469,40 @@ def fs_depth_fit(history_rows, fs0):
                 geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M, depth_fit_undefined_reason=None)
 
 
-def source_fs_protocol(history_rows, analytical_csv=None):
-    """analytical_csv is optional and, when given, strictly additive: it
-    adds paper_analytical_0_26 (and its _unavailable_reason sibling,
-    always None when configured) as top-level report keys only --
-    PERIOD_ORDER/by_period/periods are completely unaffected, so every
-    existing caller (including a1_archived_workflow.py's own strict
-    by_period key-set check) behaves identically with or without it."""
+def source_fs_protocol(history_rows, analytical_csv=None, analytical_csv_expected_sha256=None,
+                        supplemental_reference=None, case_id=None):
+    """analytical_csv/supplemental_reference are optional and, when
+    given, strictly additive: they add paper_analytical_0_26 (and its
+    _unavailable_reason sibling, always None when configured) as
+    top-level report keys only -- PERIOD_ORDER/by_period/periods are
+    completely unaffected, so every existing caller (including
+    a1_archived_workflow.py's own strict by_period key-set check)
+    behaves identically with or without it.
+
+    Supply at most one of analytical_csv (a bare path, optionally
+    paired with analytical_csv_expected_sha256 -- verified BEFORE
+    scoring) or supplemental_reference (the full versioned descriptor;
+    requires case_id, reuses validation.analytical_reference.
+    load_reference so the hash/schema/purpose/units/case_id are all
+    verified together, once, before the already-verified curve is
+    scored). Giving both is rejected outright (Codex's A37/362 review:
+    mixed/unsupported pin fields must never be silently resolved by
+    precedence)."""
+    if analytical_csv is not None and supplemental_reference is not None:
+        raise ValueError('source_fs_protocol: supply at most one of analytical_csv or supplemental_reference, '
+                          'not both.')
     fs0, periods_out = fs_period_statistics(history_rows)
-    if analytical_csv is not None:
-        paper_analytical = paper_analytical_statistics(history_rows, analytical_csv)
+    if supplemental_reference is not None:
+        if not case_id:
+            raise ValueError('source_fs_protocol: case_id is required to verify supplemental_reference.')
+        descriptor, curve = load_reference(supplemental_reference, case_id)
+        paper_analytical = paper_analytical_statistics(history_rows, curve=curve,
+                                                         supplemental_reference=descriptor)
+        paper_analytical_unavailable_reason = None
+    elif analytical_csv is not None:
+        paper_analytical = paper_analytical_statistics(
+            history_rows, analytical_csv=analytical_csv,
+            analytical_csv_expected_sha256=analytical_csv_expected_sha256)
         paper_analytical_unavailable_reason = None
     else:
         paper_analytical = None
@@ -439,15 +524,20 @@ def source_fs_protocol(history_rows, analytical_csv=None):
 
 def run_task(config):
     """config: run (a completed normalized-history folder), optionally
-    case_id (defaults to A1_CASE), and optionally analytical_csv (a path
-    to Fig15_A1_analytical.csv or an equivalent two-column time_h,FS
-    file; see source_fs_protocol). Loads and hash-verifies the run
-    exactly as case_report.load_run does (reused, not duplicated)."""
+    case_id (defaults to A1_CASE), and optionally EITHER analytical_csv
+    (a path to Fig15_A1_analytical.csv or an equivalent two-column
+    time_h,FS file, optionally paired with analytical_csv_expected_
+    sha256 -- verified BEFORE scoring, Codex's A37/362 review) OR
+    supplemental_reference (the full versioned descriptor; see
+    source_fs_protocol). Loads and hash-verifies the run exactly as
+    case_report.load_run does (reused, not duplicated)."""
     manifest, rows = load_run(config['run'])
     case_id = config.get('case_id', A1_CASE)
     if manifest['case_id'] != case_id:
         raise ValueError(f"Case id mismatch: task expects {case_id!r}, run has {manifest['case_id']!r}.")
-    protocol = source_fs_protocol(rows, analytical_csv=config.get('analytical_csv'))
+    protocol = source_fs_protocol(rows, analytical_csv=config.get('analytical_csv'),
+                                   analytical_csv_expected_sha256=config.get('analytical_csv_expected_sha256'),
+                                   supplemental_reference=config.get('supplemental_reference'), case_id=case_id)
     return dict(schema=SCHEMA, mode='archived_history_source_protocol_not_candidate_simulation',
                 case_id=case_id, run=str(Path(config['run']).resolve()), run_backend=manifest['backend'],
                 history_sha256=manifest['history_sha256'], protocol=protocol)
@@ -521,7 +611,9 @@ def write_markdown_summary(output, report):
                   f"rmse={_fmt(pa['rmse'])}, bias={_fmt(pa['bias'])}, max_abs={_fmt(pa['max_abs'])}, "
                   f"max_rel={_fmt(pa['max_rel_pct'])}%, r2={_fmt(pa['r2'])}, passed={pa['passed']}.",
                   f"Source: `{pa['source_path']}` ({pa['source_points']} points, "
-                  f"sha256 `{pa['source_sha256'][:12]}...`).",
+                  f"sha256 `{pa['source_sha256'][:12]}...`)"
+                  + (f", bound to supplemental_reference descriptor (case_id={pa['supplemental_reference']['case_id']!r})."
+                     if pa['supplemental_reference'] is not None else '.'),
                   f"Source time range: {pa['source_time_range_h']} h; maximum source gap: "
                   f"{pa['max_source_gap_h']:.6g} h. Operator: {pa['interpolation_operator']}.",
                   f"Scored time range: {pa['scored_time_range_h']} h; endpoint-held scored times: "
@@ -597,6 +689,10 @@ def build_and_save_report(config, output):
     effective_config = dict(run=str(run_dir), case_id=report['case_id'])
     if config.get('analytical_csv') is not None:
         effective_config['analytical_csv'] = str(Path(config['analytical_csv']).resolve())
+        if config.get('analytical_csv_expected_sha256') is not None:
+            effective_config['analytical_csv_expected_sha256'] = config['analytical_csv_expected_sha256']
+    if config.get('supplemental_reference') is not None:
+        effective_config['supplemental_reference'] = report['protocol']['paper_analytical_0_26']['supplemental_reference']
     write_json(output/'effective_config.json', effective_config)
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])

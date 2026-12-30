@@ -802,6 +802,19 @@ class RealArchivedWorkflowTests(unittest.TestCase):
         self.assertTrue(report['scientific_summary']['paper_analytical_0_26']['enabled'])
 
     def test_pinned_analytical_sha256_disagreeing_with_the_actual_file_is_refused(self):
+        # Codex's A37/362 review: a1_fs_protocol.run_task previously never
+        # read analytical_csv_expected_sha256 back out of its own config at
+        # all, so a wrong pin was silently ignored and scored anyway -- this
+        # is the exact reproduction, now at the workflow layer. Fixed at the
+        # source (a1_fs_protocol.py verifies BEFORE scoring), which is caught
+        # by _run_stage's existing exception handling as a graceful
+        # fs_protocol stage_failed -- NOT a run_workflow-level crash, and
+        # critically NOT silently ignored either: other stages still
+        # complete normally, but fs_protocol's own report is None and its
+        # status is never 'ok'. This is a strictly earlier, more fundamental
+        # catch than the still-present cross-check below (now redundant in
+        # the normal case, since the stage itself already refuses the
+        # mismatch, but kept as defense in depth).
         full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
         split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
         base_config = dict(case_id=A1_CASE, run=full_cfg['run'],
@@ -812,9 +825,27 @@ class RealArchivedWorkflowTests(unittest.TestCase):
                           split_20h=dict(model_variant=split_cfg['model_variant'],
                                          through_h_inclusive=split_cfg['through_h_inclusive'],
                                          candidate_u=split_cfg['candidate_u'])))
-        with self.assertRaisesRegex(ValueError, 'Internal consistency failure'):
-            run_workflow(dict(base_config, analytical_csv=str(ANALYTICAL_CSV_PATH),
-                               analytical_csv_expected_sha256='0'*64))
+        result = run_workflow(dict(base_config, analytical_csv=str(ANALYTICAL_CSV_PATH),
+                                    analytical_csv_expected_sha256='0'*64))
+        fs_status = result['software_stage_status']['fs_protocol']
+        self.assertEqual(fs_status['status'], 'stage_failed')
+        self.assertIn('hash mismatch', fs_status['error'])
+        self.assertIsNone(result['stage_reports']['fs_protocol'])
+        # Never silently ignored elsewhere either: other stages still ran.
+        self.assertEqual(result['software_stage_status']['hydrology_protocol']['status'], 'ok')
+
+    def test_fs_protocol_itself_rejects_a_wrong_analytical_pin_before_scoring(self):
+        # The same reproduction, directly against a1_fs_protocol.run_task,
+        # bypassing the workflow layer entirely -- this is Codex's own exact
+        # reproduction (run_task given a real CSV and a deliberately wrong
+        # analytical_csv_expected_sha256='0'*64 silently returned a normal,
+        # fully-scored report against the real hash). Now raises before any
+        # report is produced.
+        from validation.a1_fs_protocol import run_task as fs_run_task
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+            fs_run_task(dict(run=full_cfg['run'], case_id=A1_CASE, analytical_csv=str(ANALYTICAL_CSV_PATH),
+                              analytical_csv_expected_sha256='0'*64))
 
     def test_build_and_save_report_writes_every_stage_artifact(self):
         full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())

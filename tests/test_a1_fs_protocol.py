@@ -370,6 +370,143 @@ class PaperAnalyticalStatisticsTests(unittest.TestCase):
                 plt.close(figure)
 
 
+def _supplemental_reference(path, case_id, expected_sha256=None):
+    return dict(schema='ohq-slope.a1-supplemental-reference.v1', purpose='paper_analytical_0_26',
+                case_id=case_id, source_path=str(path), units={'time': 'hours', 'value': 'dimensionless_fs'},
+                label='test fixture', expected_sha256=expected_sha256 or sha256(path))
+
+
+class AnalyticalCsvHashIdentityTests(unittest.TestCase):
+    """Codex's A37/362 review: run_task given a real analytical_csv AND a
+    deliberately wrong analytical_csv_expected_sha256 ('0'*64) previously
+    returned a normal, fully-scored report against the file's real hash --
+    the expected-pin field was accepted but never actually read back out
+    of config, let alone compared. Reproduced directly before fixing
+    (confirmed the exact same call returned a scored report on the
+    pre-fix code); these tests cover the fix across paper_analytical_
+    statistics, source_fs_protocol, and run_task."""
+
+    def test_paper_analytical_statistics_rejects_wrong_pin_before_scoring(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                paper_analytical_statistics(rows, analytical_csv=path, analytical_csv_expected_sha256='0'*64)
+
+    def test_correct_pin_scores_identically_to_the_unpinned_call(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            real_sha = sha256(path)
+            unpinned = paper_analytical_statistics(rows, analytical_csv=path)
+            pinned = paper_analytical_statistics(rows, analytical_csv=path, analytical_csv_expected_sha256=real_sha)
+            for key in ('n', 'rmse', 'bias', 'max_rel_pct', 'source_sha256'):
+                self.assertEqual(pinned[key], unpinned[key], key)
+            self.assertIsNone(pinned['supplemental_reference'])
+
+    def test_run_task_rejects_wrong_pin_before_any_report_is_produced(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                run_task(dict(run=str(run), analytical_csv=str(csv_path),
+                               analytical_csv_expected_sha256='0'*64))
+
+    def test_run_task_with_correct_pin_matches_the_unpinned_report(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            real_sha = sha256(csv_path)
+            unpinned = run_task(dict(run=str(run), analytical_csv=str(csv_path)))
+            pinned = run_task(dict(run=str(run), analytical_csv=str(csv_path),
+                                    analytical_csv_expected_sha256=real_sha))
+            self.assertEqual(pinned['protocol']['paper_analytical_0_26']['n'],
+                              unpinned['protocol']['paper_analytical_0_26']['n'])
+
+    def test_cli_with_wrong_pin_fails_before_creating_any_output(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run), analytical_csv=str(csv_path),
+                                          analytical_csv_expected_sha256='0'*64))
+            output = Path(tmp)/'out'
+            with self.assertRaises(SystemExit):
+                main(['--config', str(config_path), '--output', str(output)])
+            self.assertFalse(output.exists())
+
+
+class SupplementalReferenceTests(unittest.TestCase):
+    """The full versioned descriptor (the same shape backend.archived_
+    catalog's own entries already use), accepted directly by run_task/
+    source_fs_protocol as an alternative to a bare analytical_csv path --
+    reuses validation.analytical_reference.load_reference, no second
+    parser or hash check."""
+
+    def test_source_fs_protocol_scores_identically_via_descriptor_or_bare_path(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            via_path = source_fs_protocol(rows, analytical_csv=path)
+            via_descriptor = source_fs_protocol(
+                rows, supplemental_reference=_supplemental_reference(path, A1_CASE), case_id=A1_CASE)
+            pa_path, pa_desc = via_path['paper_analytical_0_26'], via_descriptor['paper_analytical_0_26']
+            for key in ('n', 'rmse', 'bias', 'max_rel_pct', 'source_sha256'):
+                self.assertEqual(pa_desc[key], pa_path[key], key)
+            self.assertIsNone(pa_path['supplemental_reference'])
+            self.assertEqual(pa_desc['supplemental_reference']['case_id'], A1_CASE)
+
+    def test_wrong_pin_in_descriptor_is_rejected_before_scoring(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            bad = _supplemental_reference(path, A1_CASE, expected_sha256='0'*64)
+            with self.assertRaises(ValueError):
+                source_fs_protocol(rows, supplemental_reference=bad, case_id=A1_CASE)
+
+    def test_supplying_both_analytical_csv_and_supplemental_reference_is_rejected(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            with self.assertRaisesRegex(ValueError, 'at most one'):
+                source_fs_protocol(rows, analytical_csv=path,
+                                    supplemental_reference=_supplemental_reference(path, A1_CASE), case_id=A1_CASE)
+
+    def test_run_task_accepts_supplemental_reference_from_config(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            result = run_task(dict(run=str(run),
+                                    supplemental_reference=_supplemental_reference(csv_path, A1_CASE)))
+            pa = result['protocol']['paper_analytical_0_26']
+            self.assertIsNotNone(pa)
+            self.assertEqual(pa['supplemental_reference']['case_id'], A1_CASE)
+
+    def test_cli_with_supplemental_reference_records_it_in_effective_config(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run),
+                                          supplemental_reference=_supplemental_reference(csv_path, A1_CASE)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            effective = json.loads((output/'effective_config.json').read_text())
+            self.assertEqual(effective['supplemental_reference']['case_id'], A1_CASE)
+            report = json.loads((output/'report.json').read_text())
+            self.assertIsNotNone(report['protocol']['paper_analytical_0_26'])
+
+
 class SourceFsProtocolTests(unittest.TestCase):
     def test_wraps_schema_constants_and_limits(self):
         rows = _structural_history()
