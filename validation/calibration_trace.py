@@ -196,6 +196,11 @@ def load_calibration_trace_package(config):
     extra = set(expected) - set(REQUIRED_FILES)
     if extra:
         raise TraceError(f'Config declares unexpected files not part of this package: {sorted(extra)}')
+    if type(config.get('docx', False)) is not bool:
+        # Same bool-strictness convention as a1_archived_workflow.py's own xlsx/docx
+        # keys (Codex's 386 review): a bare `if docx` on an unvalidated value would
+        # accept a non-empty string/list/dict as truthy.
+        raise TraceError(f'docx must be a plain boolean (true/false), not {config["docx"]!r}.')
 
     files = {}
     all_rows = []
@@ -306,13 +311,20 @@ def build_and_save_trace_report(config, output):
     CSV per source file, and one overview PNG into a fresh `output`
     directory (refuses an existing target or one overlapping the
     source directory, via the same new_output guard every other
-    archived workflow in this project already uses)."""
+    archived workflow in this project already uses). When config's
+    strictly-boolean `docx` is true, also writes trial_tables.docx
+    (validation.calibration_trace_report): the recorded-trial table
+    for cal12_log.json/calfs_log.json only -- see that module's own
+    docstring for why calfs2/calfs3/calfs4 are not covered."""
     package = load_calibration_trace_package(config)
     output = new_output(output, source=Path(config['directory']))
     write_json(output / 'trace_report.json', package)
     for name, rows in package['files'].items():
         _write_csv(output / name.replace('.json', '.csv'), rows)
     _write_overview_plot(output / 'trace_overview.png', package)
+    if config.get('docx', False):
+        from validation.calibration_trace_report import build_trial_tables_report
+        build_trial_tables_report(package, output / 'trial_tables.docx')
     return package, output
 
 

@@ -264,6 +264,31 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             self.assertEqual(float(csv_rows[0]['J']), json_rows[0]['J'])
             self.assertEqual(csv_rows[0]['source_file'], 'cal12_log.json')
 
+    def test_docx_defaults_off_no_trial_tables_file_written(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            build_and_save_trace_report(_real_config(), output)
+            self.assertFalse((output / 'trial_tables.docx').exists())
+
+    def test_docx_true_writes_the_trial_tables_file(self):
+        from docx import Document
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True)
+            build_and_save_trace_report(config, output)
+            written = output / 'trial_tables.docx'
+            self.assertTrue(written.is_file())
+            reopened = Document(str(written))
+            self.assertEqual(len(reopened.tables), 2)
+
+    def test_docx_non_bool_is_refused_before_writing_anything(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx='true')
+            with self.assertRaises(TraceError):
+                build_and_save_trace_report(config, output)
+            self.assertFalse(output.exists())
+
 
 class MainCliTests(unittest.TestCase):
 
