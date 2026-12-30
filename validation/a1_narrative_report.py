@@ -158,12 +158,28 @@ its own non-recomputable clauses.
 `build_report` is the one assembler/entry point for everything above --
 per Codex's review, remaining sections are to be added into this SAME
 function as they are written, rather than each staying a separate,
-test-only composition; it shares one `source_hydrology_protocol` call
-across every section that can use it (never re-running the costlier
-sensor-statistics bootstrap once per section) and is where a future
-tick will wire in the strict, default-False optional Word-report export
-through the archived workflow/API/portal, matching the already-accepted
-xlsx opt-in's own pattern.
+test-only composition. Every section (write_abstract and write_
+numerical_model_section included, after a second review round) shares
+the SAME `source_hydrology_protocol`/`pooled_rmse_statistics`/
+`fs_period_statistics` call, computed exactly once per build, rather
+than each section separately recomputing its own -- a first revision
+left write_abstract/write_numerical_model_section recomputing
+independently on the claim that a seeded statistic "cannot disagree
+with itself," which Codex's review correctly rejected (a caller-
+supplied protocol could come from a different bootstrap_seed than
+either function's own default, which would then be a real, silent
+divergence, not a hypothetical one). `build_report` also checks
+history-identity and scipy-availability BEFORE creating any output
+(previously only checked partway through, inside write_numerical_
+model_section/write_statistical_diagnostics_section), and creates its
+output directory with `external_cases.new_output` -- refusing an
+already-existing target or one overlapping a given source tree --
+rather than a bare `mkdir(exist_ok=True)` that could silently overwrite
+a prior report. `build_report` is where a future tick will wire in the
+strict, default-False optional Word-report export through the archived
+workflow/API/portal, matching the already-accepted xlsx opt-in's own
+pattern -- keeping python-docx an optional, lazily-probed dependency at
+that layer, exactly as openpyxl already is for the xlsx export.
 
 Section 5.4 (factor of safety -- the remaining result table and one
 figure), 5.5 (comparison with quantities reported by Xu et al.),
@@ -185,6 +201,7 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 write_parity_view, write_residual_normality_view,
                                                 write_sensor_residuals_view)
 from validation.a1_report_lib import Rep, f
+from validation.external_cases import new_output
 
 PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
                               'NSE', 'KGE', 'NRMSE, %', '\u2264 15 %']
@@ -292,20 +309,26 @@ KEYWORDS = ('variably saturated flow; Richards equation; centrifuge model; '
             'rainfall-induced landslide; model verification; factor of safety')
 
 
-def write_abstract(rep, history_rows):
-    """The Abstract. Computes its own by_sensor/pooled/fs_periods directly
-    from history_rows (sensor_period_statistics, pooled_rmse_statistics,
-    fs_period_statistics) rather than sharing a precomputed bundle with
-    the other sections -- source_hydrology_protocol's own schema is an
-    external, already-depended-on contract (the portal/API read it) and
-    is deliberately left untouched here; a shared bundle for every
-    section can be designed once Sections 3-7 exist and their actual
-    needs are known, not guessed at now. Every number quoted is read
-    straight from those three calls, never hardcoded -- see the module
-    docstring for the real-archive cross-check already performed."""
-    by_sensor = sensor_period_statistics(history_rows)
-    pooled = pooled_rmse_statistics(history_rows)
-    _, fs_periods = fs_period_statistics(history_rows)
+def write_abstract(rep, history_rows, by_sensor=None, pooled=None, fs_periods=None):
+    """The Abstract. `by_sensor`/`pooled`/`fs_periods` each default to a
+    fresh sensor_period_statistics/pooled_rmse_statistics/
+    fs_period_statistics call, exactly as before; a caller that already
+    has them (build_report, sharing one computation across every
+    section) should pass them in instead. Per Codex's review: letting
+    this function silently recompute its own copy while other sections
+    use a caller-supplied one is only ever safe if both calls would
+    truly agree, which is not guaranteed in general (a caller-supplied
+    by_sensor could come from a different bootstrap_seed) -- accepting
+    the same values here removes the risk rather than asserting it
+    away. Every number quoted is read straight from those three values,
+    never hardcoded -- see the module docstring for the real-archive
+    cross-check already performed."""
+    if by_sensor is None:
+        by_sensor = sensor_period_statistics(history_rows)
+    if pooled is None:
+        pooled = pooled_rmse_statistics(history_rows)
+    if fs_periods is None:
+        _, fs_periods = fs_period_statistics(history_rows)
     p3f = by_sensor['P3']['periods']['fit']
     p4f = by_sensor['P4']['periods']['fit']
     p5f = by_sensor['P5']['periods']['fit']
@@ -384,7 +407,7 @@ def write_reference_data_section(rep, failure_time_h=FS_FAILURE_TIME_H, sensors=
                widths=[2, 2, 2, 8], align=['left', 'center', 'center', 'left'])
 
 
-def write_numerical_model_section(rep, history_rows, parameters=None, mass_balance_error=None):
+def write_numerical_model_section(rep, history_rows, parameters=None, mass_balance_error=None, fs0=None):
     """Section 3. `parameters`/`mass_balance_error` default to this
     module's own CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR constants
     (read directly from params_A1.json/stats.json -- see their own
@@ -395,11 +418,13 @@ def write_numerical_model_section(rep, history_rows, parameters=None, mass_balan
     history_rows from a different run/config raises instead of silently
     inheriting original-reference facts that do not describe it. FS0 is the
     one value in this section this project's own pipeline DOES compute
-    (`a1_fs_protocol.fs_period_statistics`'s own `compute_fs0`), read from
-    `history_rows` rather than hardcoded a second time, since it already
-    exists and was already verified bit-for-bit against stats.json in an
-    earlier tick -- correct for ANY given history_rows, so never gated by
-    the same identity check.
+    (`a1_fs_protocol.fs_period_statistics`'s own `compute_fs0`); `fs0`
+    defaults to a fresh call but a caller that already has one (build_
+    report, sharing one computation across every section) should pass
+    it in instead -- it is correct for ANY given history_rows (not
+    pinned to the one reference run, unlike parameters/mass_balance_
+    error above), so passing a precomputed one is never gated by the
+    identity check either.
     """
     if parameters is None or mass_balance_error is None:
         _require_reference_run_identity(history_rows, 'write_numerical_model_section')
@@ -407,7 +432,8 @@ def write_numerical_model_section(rep, history_rows, parameters=None, mass_balan
         parameters = CALIBRATED_PARAMETERS
     if mass_balance_error is None:
         mass_balance_error = MASS_BALANCE_ERROR
-    fs0, _ = fs_period_statistics(history_rows)
+    if fs0 is None:
+        fs0, _ = fs_period_statistics(history_rows)
 
     rep.h1('3. Numerical model and calibration')
     rep.h2('3.1 Governing equations and discretisation')
@@ -501,12 +527,13 @@ def _pressure_fit_table_rows(by_sensor, period):
     return rows
 
 
-def write_results_pressure_fit_section(rep, history_rows, by_sensor=None):
+def write_results_pressure_fit_section(rep, history_rows, by_sensor=None, pooled=None):
     """Section 5 (heading) and 5.1 (Pore-water pressure: time histories)
     -- the three goodness-of-fit tables (fit/cal/held-out) and the
     closing summary paragraph, bounded to exactly what needs no new
-    figure. `by_sensor` defaults to a fresh `sensor_period_statistics`
-    call; every value in both the tables and the prose comes from it
+    figure. `by_sensor`/`pooled` each default to a fresh
+    `sensor_period_statistics`/`pooled_rmse_statistics` call; every
+    value in both the tables and the prose comes from it
     (cross-checked against the delivered report's own Tables 3-5 and
     text: all 30 table cells and all values the prose states match
     exactly) -- `make_report.py`'s own `cr`/`on` locals are nothing
@@ -528,7 +555,8 @@ def write_results_pressure_fit_section(rep, history_rows, by_sensor=None):
     """
     if by_sensor is None:
         by_sensor = sensor_period_statistics(history_rows)
-    pooled = pooled_rmse_statistics(history_rows)
+    if pooled is None:
+        pooled = pooled_rmse_statistics(history_rows)
 
     rep.h1('5. Results')
     rep.h2('5.1 Pore-water pressure: time histories')
@@ -713,36 +741,52 @@ def write_statistical_diagnostics_section(rep, history_rows, output_dir, protoco
           'Hold-out residuals are one-sided, i.e. systematic rather than random.')
 
 
-def build_report(history_rows, output_dir, date=None, protocol=None):
+def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
+                  fs_periods=None):
     """The report assembler: every section written in this module so far
     (Sections 1-5.3), composed into ONE saved .docx, in true document
     order -- the single entry point Codex's review asked for in place of
     one-off, test-only compositions per section.
 
-    `protocol` defaults to a fresh `source_hydrology_protocol` call and
-    is then shared, unchanged, with every section that accepts a
-    precomputed one (write_results_pressure_fit_section/write_
-    characteristic_times_section/write_statistical_diagnostics_section,
-    via their own existing by_sensor=/protocol= parameters) -- so this
-    function computes the bootstrap-based sensor statistics exactly
-    ONCE no matter how many sections use them, rather than once per
-    section. A caller that already has one (e.g. a workflow's own
-    report['stage_reports']['hydrology_protocol']['protocol']) should
-    pass it here instead of letting this function compute a second,
-    independent one.
+    Preflight, before anything is written: history_rows' identity is
+    checked against the one reference run write_numerical_model_
+    section's own defaults are pinned to (_require_reference_run_
+    identity -- the same check that function makes internally; made
+    here too so a bad run is rejected before output_dir is even
+    created, not partway through writing it) and Section 5.3's own
+    scipy availability is checked the same way. Only once both pass is
+    output_dir created, via external_cases.new_output: it refuses an
+    output that already exists (old bytes there are left untouched) and
+    -- when `source` is given -- an output inside or overlapping it. A
+    rejected build therefore never leaves behind an empty or partial
+    directory and never writes into a caller's own archive/source tree.
+    Per Codex's review: a standalone public entry point must enforce
+    this itself, not rely on a caller to have already checked it.
 
-    write_abstract/write_numerical_model_section are called exactly as
-    they already were, each still making its own independent (seeded,
-    deterministic, already-tested) sensor_period_statistics/pooled_
-    rmse_statistics/fs_period_statistics calls -- threading the shared
-    `protocol` into those too is a further micro-optimisation with no
-    correctness effect (a seeded statistic cannot disagree with itself)
-    and is left out of this tick's bounded scope.
+    `protocol`/`pooled`/`fs0`/`fs_periods` each default to one fresh
+    call (source_hydrology_protocol/pooled_rmse_statistics/
+    fs_period_statistics) and are then shared, UNCHANGED, with every
+    section that needs them -- write_abstract, write_numerical_model_
+    section, write_results_pressure_fit_section, write_characteristic_
+    times_section and write_statistical_diagnostics_section all now
+    accept the relevant one(s), so every section reads from the SAME
+    values, computed exactly once per build. Per Codex's review: this
+    is also why the earlier revision's claim that an independent
+    recomputation "cannot disagree" with a caller-supplied protocol
+    does not hold in general (a caller-supplied one could come from a
+    different bootstrap_seed) -- sharing one set of values removes the
+    risk instead of asserting it away. There remains no cheap way to
+    verify that a caller-supplied `protocol`/`pooled`/`fs0`/`fs_periods`
+    actually describes the given `history_rows` without recomputing it
+    (recomputing would defeat the purpose of accepting it); a caller
+    that passes one in is trusted to have it from that same run/config,
+    the same trust `write_results_pressure_fit_section` etc. already
+    placed in their own by_sensor=/protocol= parameters.
 
-    `output_dir` holds the Section 5.3 figure PNGs (written by that
-    section itself) and the final `a1_narrative_report.docx`; created
-    if missing. `date` defaults to today (d Month YYYY); pass the
-    source run's own date for a reproducible, job-bound report instead.
+    `output_dir` holds the Section 5.3 figure PNGs and the final
+    `a1_narrative_report.docx`. `date` defaults to today (d Month
+    YYYY); pass the source run's own date for a reproducible,
+    job-bound report instead.
 
     Section 5.4 (factor of safety), 5.5, discussion, conclusions,
     references and any closing appendix are NOT written yet (see the
@@ -750,26 +794,35 @@ def build_report(history_rows, output_dir, date=None, protocol=None):
     will be added here, in order, as it is implemented -- this function
     is meant to keep growing in place, not to be replaced by a new one.
 
-    Propagates whatever the called sections themselves raise
-    (_require_reference_run_identity's ValueError; write_statistical_
-    diagnostics_section's RuntimeError if scipy is unavailable) --
-    never silently skips a section.
+    Propagates whatever the preflight checks raise
+    (_require_reference_run_identity's ValueError; a RuntimeError if
+    scipy is unavailable; new_output's ValueError/FileExistsError) --
+    never silently skips a section, and never leaves output_dir behind
+    on a raise.
     """
-    if date is None:
-        date = _date.today().strftime('%-d %B %Y')
+    _require_reference_run_identity(history_rows, 'build_report')
     if protocol is None:
         protocol = source_hydrology_protocol(history_rows)
+    if not protocol['pooled_fit_residual_normality']['available']:
+        raise RuntimeError('build_report needs scipy for Section 5.3\u2019s pooled-residual normality '
+                            f'figure/prose: {protocol["pooled_fit_residual_normality"]["reason"]}.')
+    if pooled is None:
+        pooled = pooled_rmse_statistics(history_rows)
+    if fs0 is None or fs_periods is None:
+        fs0, fs_periods = fs_period_statistics(history_rows)
+    if date is None:
+        date = _date.today().strftime('%-d %B %Y')
     by_sensor = protocol['by_sensor']
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_dir = new_output(output_dir, source=source)
 
     rep = Rep(TITLE, SUBTITLE, date)
-    write_abstract(rep, history_rows)
+    write_abstract(rep, history_rows, by_sensor=by_sensor, pooled=pooled, fs_periods=fs_periods)
     write_introduction(rep)
     write_reference_data_section(rep)
-    write_numerical_model_section(rep, history_rows)
+    write_numerical_model_section(rep, history_rows, fs0=fs0)
     write_statistical_framework_section(rep)
-    write_results_pressure_fit_section(rep, history_rows, by_sensor=by_sensor)
+    write_results_pressure_fit_section(rep, history_rows, by_sensor=by_sensor, pooled=pooled)
     write_characteristic_times_section(rep, history_rows, by_sensor=by_sensor)
     write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
 

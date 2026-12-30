@@ -968,17 +968,79 @@ class BuildReportTests(unittest.TestCase):
         self.assertIn(f(p3_fit['rmse']), table_text)
 
     def test_propagates_the_reference_run_identity_error_for_a_foreign_run(self):
+        """Per Codex's review: a rejected build must leave NO output
+        directory behind -- the identity check now runs before
+        new_output, not partway through writing."""
         foreign_rows = copy.deepcopy(self.rows)
         foreign_rows[0]['value'] += 1.0  # one value changed: same shape/grouping, different identity hash
         with TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'out'
             with self.assertRaises(ValueError):
-                build_report(foreign_rows, Path(tmp) / 'out', date='30 December 2026')
+                build_report(foreign_rows, out, date='30 December 2026')
+            self.assertFalse(out.exists())
 
     def test_propagates_scipy_unavailable_error(self):
+        """Per Codex's review: scipy availability is now a preflight
+        check too, so a rejected build leaves no output directory."""
         with mock.patch.dict(sys.modules, {'scipy': None}):
             with TemporaryDirectory() as tmp:
+                out = Path(tmp) / 'out'
                 with self.assertRaises(RuntimeError):
-                    build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+                    build_report(self.rows, out, date='30 December 2026')
+                self.assertFalse(out.exists())
+
+    def test_existing_output_directory_is_refused_and_left_untouched(self):
+        """Per Codex's review: build_report must refuse to write into an
+        already-existing target rather than silently overwriting it --
+        a pre-existing sentinel file must survive byte-identical."""
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'out'
+            out.mkdir()
+            sentinel = out / 'a1_narrative_report.docx'
+            sentinel.write_bytes(b'not a real docx, must survive untouched')
+            with self.assertRaises(FileExistsError):
+                build_report(self.rows, out, date='30 December 2026')
+            self.assertEqual(sentinel.read_bytes(), b'not a real docx, must survive untouched')
+            self.assertEqual(list(out.iterdir()), [sentinel])
+
+    def test_source_overlap_is_rejected(self):
+        """Per Codex's review: an output directory inside/overlapping a
+        given source tree must be rejected before anything is written."""
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'archive'
+            source.mkdir()
+            inside = source / 'narrative_report'
+            with self.assertRaises(ValueError):
+                build_report(self.rows, inside, source=source, date='30 December 2026')
+            self.assertFalse(inside.exists())
+
+    def test_provided_stats_are_reused_without_calling_the_scorer_again(self):
+        """Non-tautological: with protocol/pooled/fs0/fs_periods all
+        supplied, build_report must never call source_hydrology_protocol/
+        pooled_rmse_statistics/fs_period_statistics again -- proving the
+        sharing is real, not merely output that happens to match."""
+        protocol = source_hydrology_protocol(self.rows)
+        pooled = pooled_rmse_statistics(self.rows)
+        fs0, fs_periods = fs_period_statistics(self.rows)
+        with mock.patch('validation.a1_narrative_report.source_hydrology_protocol') as mock_protocol, \
+             mock.patch('validation.a1_narrative_report.pooled_rmse_statistics') as mock_pooled, \
+             mock.patch('validation.a1_narrative_report.fs_period_statistics') as mock_fs:
+            with TemporaryDirectory() as tmp:
+                build_report(self.rows, Path(tmp) / 'out', date='30 December 2026', protocol=protocol,
+                             pooled=pooled, fs0=fs0, fs_periods=fs_periods)
+        mock_protocol.assert_not_called()
+        mock_pooled.assert_not_called()
+        mock_fs.assert_not_called()
+
+    def test_known_scientific_failures_are_prominent_in_the_saved_report(self):
+        """The existing hold-out criterion failure must stay visible in
+        the Abstract, not only in the portal -- per Codex's review."""
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+            document = Document(str(path))
+        abstract = next(p.text for p in document.paragraphs if p.text.startswith('Abstract.'))
+        self.assertIn('exceeding the 15 % criterion', abstract)
+        self.assertIn('predictive capability is not demonstrated', abstract)
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):
