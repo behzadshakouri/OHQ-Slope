@@ -247,6 +247,13 @@ def _scientific_summary(stages, analytical_requested=False):
     wants one bottom-line answer has one, without changing what the
     baseline field itself means.
 
+    pooled_fit_residual_normality (None unless hydrology_protocol
+    completed) passes through a1_hydrology_protocol's own pooled fit-period
+    Shapiro-normality diagnostic (mean/sd/shapiro_p/n) unchanged -- like
+    paper_analytical_0_26, a read-only diagnostic the source script itself
+    never thresholds into a pass/fail, so none is invented here either;
+    never tracked into criteria_evaluated/all_known_source_criteria_pass.
+
     Per Codex's 312 review: all_known_source_criteria_pass is True ONLY
     when every stage completed AND every expected sensor/period slot
     (EXPECTED_HYDROLOGY_SENSORS x EXPECTED_HYDROLOGY_TAGS, EXPECTED_FS_
@@ -259,7 +266,7 @@ def _scientific_summary(stages, analytical_requested=False):
     incomplete coverage reads as None (incomplete/unknown), never True."""
     by_stage = {s['stage']: s for s in stages}
     summary = dict(calibration_objective={}, hydrology_protocol={}, fs_protocol={},
-                    paper_analytical_0_26=dict(enabled=False))
+                    paper_analytical_0_26=dict(enabled=False), pooled_fit_residual_normality=None)
     failing, undefined, gaps = [], [], []
     criteria_evaluated = 0
 
@@ -312,6 +319,13 @@ def _scientific_summary(stages, analytical_requested=False):
                                                                source_pass_held_out=values['source_pass_held_out'])
                 _track(f'hydrology_protocol.{sensor}.fit', values['source_pass_fit'])
                 _track(f'hydrology_protocol.{sensor}.held_out', values['source_pass_held_out'])
+        # Pooled across sensors, not per-sensor like by_sensor above -- a
+        # read-only diagnostic (validate.py never thresholds it into a
+        # pass/fail), so never tracked/_track-ed into criteria_evaluated or
+        # all_known_source_criteria_pass, same as calibration_objective's own
+        # loss/pooled_rmse_kPa fields.
+        summary['pooled_fit_residual_normality'] = hydrology['report']['protocol'].get(
+            'pooled_fit_residual_normality')
 
     fs = by_stage['fs_protocol']
     if fs['status'] != 'ok':
@@ -467,6 +481,10 @@ def write_markdown_summary(output, report):
     lines += ['', '| sensor | source_pass_fit | source_pass_held_out |', '|---|---|---|']
     for sensor, entry in summary['hydrology_protocol'].items():
         lines.append(f"| {sensor} | {entry['source_pass_fit']} | {entry['source_pass_held_out']} |")
+    pn = summary['pooled_fit_residual_normality']
+    if pn is not None:
+        lines += ['', 'Pooled fit-period residual normality (diagnostic only, not a pass/fail criterion): '
+                  f"n={pn['n']}, mean={pn['mean']:.6g} kPa, sd={pn['sd']:.6g} kPa, shapiro_p={pn['shapiro_p']:.6g}"]
     lines += ['', '| FS period | passed |', '|---|---|']
     for period, entry in summary['fs_protocol'].items():
         lines.append(f"| {period} | {entry['passed']} |")

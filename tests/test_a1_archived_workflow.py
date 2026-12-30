@@ -245,6 +245,42 @@ class ScientificSummaryTests(unittest.TestCase):
         self.assertEqual(summary['criteria_evaluated_count'], 0)
         self.assertIsNone(summary['all_known_source_criteria_pass'])
 
+    def test_pooled_fit_residual_normality_is_none_without_that_key_never_a_crash(self):
+        # _full_hydrology_stage's own fixture (used by nearly every test in
+        # this file) carries no pooled_fit_residual_normality key at all --
+        # confirms .get() degrades to None rather than raising KeyError,
+        # the same legacy-safety pattern paper_analytical_0_26 itself uses.
+        summary = _scientific_summary([
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _full_hydrology_stage(), _full_fs_stage(),
+        ])
+        self.assertIsNone(summary['pooled_fit_residual_normality'])
+
+    def test_pooled_fit_residual_normality_passes_through_unchanged_when_present(self):
+        diagnostic = dict(n=420, mean=-0.142, sd=0.865, shapiro_p=1.79e-22)
+        by_sensor = {s: dict(source_pass_fit=True, source_pass_held_out=True) for s in EXPECTED_HYDROLOGY_SENSORS}
+        stages = [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _ok('hydrology_protocol', dict(protocol=dict(by_sensor=by_sensor,
+                                                           pooled_fit_residual_normality=diagnostic))),
+            _full_fs_stage(),
+        ]
+        summary = _scientific_summary(stages)
+        self.assertEqual(summary['pooled_fit_residual_normality'], diagnostic)
+        # Never tracked as a criterion -- a pathologically non-normal value
+        # here must not affect the baseline pass/fail in any way.
+        self.assertIs(summary['all_known_source_criteria_pass'], True)
+
+    def test_pooled_fit_residual_normality_is_none_when_hydrology_stage_fails(self):
+        summary = _scientific_summary([
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _failed('hydrology_protocol'), _full_fs_stage(),
+        ])
+        self.assertIsNone(summary['pooled_fit_residual_normality'])
+
 
 class PaperAnalyticalSummaryTests(unittest.TestCase):
     """Codex 342/346: paper_analytical_0_26 must be its own always-visible

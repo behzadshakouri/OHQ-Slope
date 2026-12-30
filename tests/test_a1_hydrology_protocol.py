@@ -8,7 +8,7 @@ import numpy as np
 
 from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, PERIOD_ORDER, SENSORS,
     _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time, _raw_signed_diagnostic,
-    _stat, _verify_positive_part_relationship,
+    _stat, _verify_positive_part_relationship, pooled_fit_residual_normality,
     main, run_task, sensor_period_statistics, source_hydrology_protocol)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
@@ -17,6 +17,8 @@ DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stabilit
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
 ORACLE_PATH = (DROPBOX_ROOT / 'Progress/303_Codex_A1_Adapter_Acceptance_and_Hydrology_Protocol_2026-12-29'
                 / 'source_hydrology_stat_oracles.json')
+VALIDATE_STATS_ORACLE_PATH = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
+                               'A1_validated_code/reference_results/stats.json')
 
 
 class StatFormulaTests(unittest.TestCase):
@@ -653,6 +655,50 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         fit = self.by_sensor['P2']['periods']['fit']
         self.assertNotAlmostEqual(fit['raw_signed_diagnostic']['bias'], fit['bias'])
         self.assertGreater(fit['raw_signed_diagnostic']['rmse'], fit['rmse'])
+
+
+@unittest.skipUnless(VALIDATE_STATS_ORACLE_PATH.is_file(), 'Original validate.py stats.json oracle is not available.')
+class PooledFitResidualNormalityTests(unittest.TestCase):
+    """Reproduces validate.py's own `rf = pool('full', T<=26); dict(mean=
+    rf.mean(), sd=rf.std(), shapiro_p=stats.shapiro(rf).pvalue)` against the
+    author's OWN saved reference_results/stats.json['resid_fit'] -- the most
+    direct oracle available (the actual author run, not a re-derived
+    extraction)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+        cls.oracle = json.loads(VALIDATE_STATS_ORACLE_PATH.read_text())['resid_fit']
+        cls.result = pooled_fit_residual_normality(cls.rows)
+
+    def test_pooled_sample_count_is_four_sensors_times_the_105_point_fit_grid(self):
+        self.assertEqual(self.result['n'], 4 * 105)
+
+    def test_mean_and_sd_match_the_real_author_oracle_to_float64_precision(self):
+        self.assertAlmostEqual(self.result['mean'], self.oracle['mean'], places=12)
+        self.assertAlmostEqual(self.result['sd'], self.oracle['sd'], places=12)
+
+    def test_shapiro_p_closely_agrees_with_the_real_author_oracle(self):
+        # Shapiro-Wilk's own statistic is an iterative numerical routine, so
+        # unlike mean/sd (exact arithmetic) its last few digits can differ
+        # slightly across scipy/LAPACK builds -- agreement to 7 significant
+        # figures is the expected, benign outcome, not a looser threshold
+        # papering over a real discrepancy.
+        rel_diff = abs(self.result['shapiro_p'] - self.oracle['shapiro_p']) / self.oracle['shapiro_p']
+        self.assertLess(rel_diff, 1e-6)
+
+    def test_residuals_are_clearly_non_normal_matching_the_source_own_result(self):
+        # The source's own shapiro_p is astronomically small (~1.8e-22) --
+        # confirms this reproduction lands in the same qualitative regime,
+        # not just numerically close to an arbitrary number.
+        self.assertLess(self.result['shapiro_p'], 1e-10)
+
+    def test_is_surfaced_in_the_full_protocol_report_never_as_a_pass_fail_field(self):
+        protocol = source_hydrology_protocol(self.rows)
+        pn = protocol['pooled_fit_residual_normality']
+        self.assertEqual(pn, self.result)
+        self.assertNotIn('passed', pn)
+        self.assertNotIn('pass', pn)
 
 
 if __name__ == '__main__':

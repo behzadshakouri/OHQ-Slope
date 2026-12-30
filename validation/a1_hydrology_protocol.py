@@ -84,14 +84,35 @@ external_cases.new_output's output/source disjointness guard and its own
 history and saves report.json, an effective_config.json, a CSV table, a
 markdown summary and the pressure/period view PNG.
 
-Not built (future work, not authorized here): validate.py's Shapiro
-normality (needs either scipy, blocked here, or a from-scratch W-statistic
-approximation with no oracle to verify it against -- unlike slope/
-intercept and onset, that is not a closed-form, self-verifying
-computation), the Eq. 7 factor-of-safety reconstruction/depth-fit, or its
-own figures/Excel workbook. Running any new forward solve, fitting new
-material parameters, or promoting any result into the native/global
-pipeline or the app/engine pin.
+Worker (30 Dec 2026): validate.py's Shapiro normality closed. The prior
+scipy/numpy ABI mismatch (`oracle_provenance.json`'s own
+"numpy.dtype size changed... installed numpy 2.2.6 versus scipy version
+requirement <1.25") was a fixable user-local environment gap, not a
+missing input: installed a numpy-2.x-compatible scipy (1.15.3) into user
+site-packages, ahead of the broken system one on sys.path, touching
+nothing system-wide (fully reversible: `pip uninstall --user scipy`).
+`pooled_fit_residual_normality` reproduces validate.py's own
+`rf = pool('full', T<=26); dict(mean=.., sd=.., shapiro_p=stats.shapiro(rf)
+.pvalue)` exactly -- pooling the SAME _matched_arrays fit-period (obs,
+model) pairs this module already uses, across all four sensors in SENSORS
+order (matching validate.py's own KEYS traversal). Verified against the
+real archive and the author's own saved reference_results/stats.json
+oracle: mean and sd match to float64 precision (~1e-16); shapiro_p agrees
+to ~8 significant figures (1.78905907e-22 here versus 1.78905913e-22
+there) -- the one expected, benign source of residual disagreement, since
+Shapiro-Wilk's own algorithm is an iterative numerical routine whose last
+few digits can differ slightly across scipy/LAPACK builds, unlike the
+exact arithmetic mean/sd. validate.py itself never turns shapiro_p into a
+pass/fail boolean, so none is invented here either -- reported as a
+read-only diagnostic (mean/sd/shapiro_p/n), the same pattern this module
+already uses for onset/peak/u26, never folded into source_pass_fit/
+source_pass_held_out or any criteria-evaluated count.
+
+Not built (future work, not authorized here): the Eq. 7 factor-of-safety
+reconstruction/depth-fit (built separately in a1_fs_protocol.py) or
+validate.py's own figures/Excel workbook. Running any new forward solve,
+fitting new material parameters, or promoting any result into the
+native/global pipeline or the app/engine pin.
 """
 import argparse
 import csv
@@ -100,6 +121,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from scipy import stats
 
 from validation.case_report import load_run
 from validation.external_cases import A1_CASE, new_output
@@ -389,6 +411,25 @@ def _cross_check(stat_out, cross_entry, sensor, period):
         raise ValueError(f'{sensor}/{period}: internal n/bias/rmse/max_abs disagree with reference_history.compare.')
 
 
+def pooled_fit_residual_normality(history_rows):
+    """validate.py's own `rf = pool('full', T<=26)` then
+    `dict(mean=rf.mean(), sd=rf.std(), shapiro_p=stats.shapiro(rf).pvalue)`
+    -- pooled (model - observed) residuals at the fit period, across all
+    four sensors in SENSORS order (matching validate.py's own KEYS
+    traversal, via np.concatenate exactly like its own pool()). A read-only
+    diagnostic, never a pass/fail criterion -- validate.py itself never
+    thresholds shapiro_p, so none is invented here. std() uses numpy's
+    default ddof=0, matching validate.py's own bare `rf.std()` call."""
+    errors = []
+    fit = PERIODS['fit']
+    for sensor in SENSORS:
+        obs, mod = _matched_arrays(history_rows, fit['variant'], sensor, fit['after_h'], fit['through_h'])
+        errors.append(mod - obs)
+    pooled = np.concatenate(errors)
+    return dict(n=int(pooled.size), mean=float(pooled.mean()), sd=float(pooled.std()),
+                shapiro_p=float(stats.shapiro(pooled).pvalue))
+
+
 def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
     """The bounded 304 scope: per-sensor (P2-P5) fit/cal/held-out pressure
     statistics plus the fine-mesh fit-only NRMSE diagnostic, against the
@@ -458,7 +499,8 @@ def source_hydrology_protocol(history_rows, seed=BOOTSTRAP_SEED):
                 periods=dict(fit=dict(after_h_exclusive=None, through_h_inclusive=26.0),
                              cal=dict(after_h_exclusive=None, through_h_inclusive=20.0),
                              held_out=dict(after_h_exclusive=20.0, through_h_inclusive=26.0)),
-                by_sensor=sensor_period_statistics(history_rows, seed=seed))
+                by_sensor=sensor_period_statistics(history_rows, seed=seed),
+                pooled_fit_residual_normality=pooled_fit_residual_normality(history_rows))
 
 
 def run_task(config):
@@ -516,7 +558,7 @@ def write_markdown_summary(output, report):
     lines = [f"# A1 hydrology-only source evaluation protocol: {report['case_id']}", '',
               'Label: **source-protocol reproduction** of a subset of '
               "validate.py's own stat() -- not physical validation, not a new solve. "
-              'Out of scope: Shapiro normality, FS reconstruction, workbook.', '',
+              'Out of scope: FS reconstruction, figures/Excel workbook.', '',
               f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)",
               f"Bootstrap: seed={protocol['bootstrap_seed']}, block={protocol['bootstrap_block']}, "
@@ -548,6 +590,13 @@ def write_markdown_summary(output, report):
         lines.append(f"| {sensor} | {_fmt(d['onset_meas_h'])} | {_fmt(d['onset_model_h'])} | "
                       f"{_fmt(d['peak_meas_kPa'])} | {_fmt(d['peak_model_kPa'])} | "
                       f"{_fmt(d['u26_meas_kPa'])} | {_fmt(d['u26_model_kPa'])} |")
+    pn = protocol['pooled_fit_residual_normality']
+    lines += ['', '## Pooled fit-period residual normality (diagnostic only, not a pass/fail criterion)', '',
+              "validate.py's own `rf = pool('full', T<=26)` then Shapiro-Wilk on the pooled "
+              '(model - observed) residuals across all four sensors -- reported as-is, never '
+              'thresholded into a criterion.', '',
+              f"n={pn['n']}, mean={pn['mean']:.6g} kPa, sd={pn['sd']:.6g} kPa, "
+              f"shapiro_p={pn['shapiro_p']:.6g}"]
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
