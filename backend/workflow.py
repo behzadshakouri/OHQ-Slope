@@ -32,6 +32,16 @@ def validate_request(request):
         if not isinstance(request['case_id'], str) or not isinstance(request['run_id'], str):
             raise ValueError('case_id and run_id must be strings.')
         return dict(request)
+    if request.get('analysis') == 'archived_calibration_trace':
+        # Shape only, mirroring archived_a1_audit exactly: this module holds no
+        # catalog/state, so backend.server.Jobs (which owns the operator's
+        # calibration-trace catalog) does the real resolution and dispatch.
+        # Never reaches a native/live branch here or anywhere else in this file.
+        if set(request) != {'analysis', 'trace_id'}:
+            raise ValueError('An archived calibration-trace request must contain exactly analysis and trace_id.')
+        if not isinstance(request['trace_id'], str):
+            raise ValueError('trace_id must be a string.')
+        return dict(request)
     if request.get('analysis') == 'seepage_2d':
         if set(request) != {'analysis', 'section'}:
             raise ValueError('A 2D seepage request must contain analysis and section.')

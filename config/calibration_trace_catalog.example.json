@@ -1,0 +1,17 @@
+{
+  "schema": "ohq-slope.calibration-trace-catalog.v1",
+  "traces": [
+    {
+      "trace_id": "REPLACE_WITH_A_STABLE_SELECTOR_ID",
+      "label": "REPLACE_WITH_A_SHORT_HUMAN_LABEL",
+      "directory": "/absolute/path/to/Calibration_package_final (cal12_log.json, calfs_log.json, calfs2_log.json, calfs3_log.json, calfs4_log.json)",
+      "expected_sha256": {
+        "cal12_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
+        "calfs_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
+        "calfs2_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
+        "calfs3_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
+        "calfs4_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME"
+      }
+    }
+  ]
+}

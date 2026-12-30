@@ -12,11 +12,12 @@ import threading
 from urllib.parse import urlsplit
 import uuid
 
-from backend import archived_catalog
+from backend import archived_catalog, calibration_trace_catalog
 from backend.workflow import execute, validate_request
 from hydrology.column import ready
 from uncertainty.section_mcmc import mcmc_binary
 from validation.a1_archived_workflow import build_and_save_report
+from validation.calibration_trace import build_and_save_trace_report
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend'
@@ -71,6 +72,23 @@ ARCHIVE_ARTIFACTS = {
     # that did not request it, or one predating this feature, simply has no docx_report.
     'docx_report': ('docx/a1_narrative_report.docx',
                      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+}
+
+# Fixed, curated artifact IDs for a completed archived_calibration_trace job's
+# exported files -- same discipline as ARCHIVE_ARTIFACTS above (never a
+# client-supplied path), just a smaller, always-complete set: this capability
+# has no optional/legacy-dependent artifact (no scipy-style figure that can be
+# legitimately absent on an otherwise-completed job), since
+# build_and_save_trace_report always writes all seven of these together or
+# raises before writing any job result at all.
+TRACE_ARTIFACTS = {
+    'report': ('trace_report.json', 'application/json'),
+    'cal12_log': ('cal12_log.csv', 'text/csv; charset=utf-8'),
+    'calfs_log': ('calfs_log.csv', 'text/csv; charset=utf-8'),
+    'calfs2_log': ('calfs2_log.csv', 'text/csv; charset=utf-8'),
+    'calfs3_log': ('calfs3_log.csv', 'text/csv; charset=utf-8'),
+    'calfs4_log': ('calfs4_log.csv', 'text/csv; charset=utf-8'),
+    'overview_plot': ('trace_overview.png', 'image/png'),
 }
 
 
@@ -139,10 +157,11 @@ def write_json(path, data):
 
 
 class Jobs:
-    def __init__(self, folder, catalog=None):
+    def __init__(self, folder, catalog=None, trace_catalog=None):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.catalog = catalog
+        self.trace_catalog = trace_catalog
         self.lock = threading.RLock()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='slope')
         self.items = {}
@@ -177,6 +196,21 @@ class Jobs:
         request = validate_request(request)
         analysis = request.get('analysis')
         archived = analysis == 'archived_a1_audit'
+        trace = analysis == 'archived_calibration_trace'
+        if trace:
+            # Fail fast, before allocating a job folder: an unknown trace_id or a
+            # catalog entry whose files no longer check out is refused here, never
+            # queued. Re-resolved again at execute() time, independently.
+            if self.trace_catalog is None:
+                raise ValueError('No calibration-trace catalog is configured on this server.')
+            trace_config, trace_label, _package = calibration_trace_catalog.resolve_entry(
+                self.trace_catalog, request['trace_id'])
+            # Deep-copied for the same reason as archived's submitted_identity
+            # below: trace_config's own expected_sha256 dict lives on inside
+            # self.trace_catalog for as long as the process does, so a shallow
+            # snapshot could silently "follow" a later in-place catalog edit
+            # between submit and execute.
+            submitted_trace_identity = copy.deepcopy(trace_config)
         if archived:
             # Fail fast, before allocating a job folder: an unknown selector or a
             # catalog entry whose run/config no longer checks out is refused here,
@@ -239,6 +273,24 @@ class Jobs:
                                      'validation/a1_report_lib.py', 'validation/a1_pressure_report_figure.py')},
                     'ohq_hydrology_requested': False,
                 })
+            elif trace:
+                # Mirrors the archived branch above exactly, scoped to this
+                # capability's own simpler identity (no manifest/backend/history
+                # to record -- a calibration-trace package has none of those; its
+                # own resolved config IS its complete identity).
+                write_json(folder / 'provenance.json', {
+                    'engine': json.loads((ROOT / 'config/engine.json').read_text()),
+                    'calculation': 'archived_calibration_trace_v1',
+                    'trace_selector': {'trace_id': request['trace_id']},
+                    'trace_label': trace_label,
+                    'trace_resolved_config': trace_config,
+                    'trace_catalog_source': self.trace_catalog.get('source'),
+                    'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                        for name in ('backend/server.py', 'backend/workflow.py',
+                                     'backend/calibration_trace_catalog.py', 'validation/calibration_trace.py',
+                                     'validation/external_cases.py', 'validation/reference_history.py')},
+                    'ohq_hydrology_requested': False,
+                })
             else:
                 section = analysis in ('seepage_2d','seepage_2d_uncertainty','seepage_2d_mcmc')
                 # Snapshot the requested coupling and relevant source identities.
@@ -255,10 +307,11 @@ class Jobs:
                 'mode': request.get('mode', analysis), 'samples': request.get('samples', 1),
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Waiting for worker.'}
             self.update(job_id)
-            self.pool.submit(self.execute, job_id, request, submitted_identity if archived else None)
+            self.pool.submit(self.execute, job_id, request, submitted_identity if archived else None,
+                              submitted_trace_identity if trace else None)
             return self.get(job_id)
 
-    def execute(self, job_id, request, submitted_identity=None):
+    def execute(self, job_id, request, submitted_identity=None, submitted_trace_identity=None):
         try:
             with self.lock:
                 if self.items[job_id]['state'] in ('cancelled','interrupted'):
@@ -268,6 +321,8 @@ class Jobs:
                 return self.get(job_id)['state'] in ('cancelled','interrupted')
             if request.get('analysis') == 'archived_a1_audit':
                 result = self._execute_archived(job_id, request, cancelled, submitted_identity)
+            elif request.get('analysis') == 'archived_calibration_trace':
+                result = self._execute_calibration_trace(job_id, request, cancelled, submitted_trace_identity)
             else:
                 result = execute(request, self.folder / job_id,
                                  lambda value: self.update(job_id, progress=value),
@@ -383,6 +438,33 @@ class Jobs:
         # from before a given figure existed).
         return dict(report, archive_artifact_availability=archive_artifact_availability(archive_dir, report))
 
+    def _execute_calibration_trace(self, job_id, request, cancelled, submitted_trace_identity):
+        """Mirrors `_execute_archived` exactly, scoped to this capability's own
+        simpler shape: re-resolves the registered trace_id independently of
+        submit()'s own preflight (load_calibration_trace_package's own hash
+        check is the currency check here), and refuses to proceed if the
+        config now resolved differs from what submit() already recorded --
+        same provenance-integrity reasoning as the archived path, not a
+        second, different check."""
+        if cancelled():
+            raise InterruptedError('Run cancelled.')
+        self.update(job_id, message='Resolving the registered calibration-trace package.', progress=.1)
+        trace_config, _label, _package = calibration_trace_catalog.resolve_entry(
+            self.trace_catalog, request['trace_id'])
+        if trace_config != submitted_trace_identity:
+            raise RuntimeError(
+                f"The registered calibration-trace catalog entry for {request['trace_id']!r} changed "
+                "between submit and execute: the configuration resolved now no longer matches what was "
+                "already recorded in this job's own provenance.json at submit time. Refusing to execute "
+                "against a selector whose content no longer means what was queued; re-submit if this "
+                "change is expected.")
+        if cancelled():
+            raise InterruptedError('Run cancelled.')
+        self.update(job_id, message='Loading the archived calibration trials and exporting the trace report.',
+                    progress=.3)
+        package, _output = build_and_save_trace_report(trace_config, self.folder / job_id / 'trace')
+        return package
+
     def cancel(self, job_id):
         with self.lock:
             item = self.get(job_id)
@@ -442,11 +524,17 @@ def handler_for(jobs):
                 return self.send(200, {'status': 'ok', 'pressure_modes': ['prescribed_history', 'ohq_column'],
                     'ohq_hydrology_available': ready(), 'ohq_mcmc_available': mcmc_binary() is not None,
                     'archive_catalog_configured': jobs.catalog is not None,
+                    'calibration_trace_catalog_configured': jobs.trace_catalog is not None,
                     'engine': json.loads((ROOT / 'config/engine.json').read_text())})
             if path == '/api/archived-cases':
                 if jobs.catalog is None:
                     return self.send(200, {'configured': False, 'cases': []})
                 return self.send(200, {'configured': True, 'cases': archived_catalog.list_entries(jobs.catalog)})
+            if path == '/api/calibration-traces':
+                if jobs.trace_catalog is None:
+                    return self.send(200, {'configured': False, 'traces': []})
+                return self.send(200, {'configured': True,
+                                        'traces': calibration_trace_catalog.list_entries(jobs.trace_catalog)})
             if path == '/api/jobs':
                 return self.send(200, {'jobs': jobs.list()})
             parts = path.strip('/').split('/')
@@ -524,6 +612,27 @@ def handler_for(jobs):
                             # other JSON route here, never raw already-encoded bytes.
                             return self.send(200, json.loads(artifact_path.read_text()))
                         return self.send(200, artifact_path.read_bytes(), mime)
+                    if len(parts) == 5 and parts[3] == 'trace':
+                        # Mirrors the 'archive' artifact route immediately above exactly
+                        # (fixed IDs only, same no_symlink_path + containment + is_file
+                        # discipline) -- this capability's own job-folder subfolder name
+                        # ('trace') is deliberately distinct from A1's ('archive') so the
+                        # two never share a code path or an on-disk namespace.
+                        if item['state'] != 'completed':
+                            return self.send(409, {'error': 'Calibration-trace artifacts are not available '
+                                                             'until the job completes.'})
+                        if parts[4] not in TRACE_ARTIFACTS:
+                            return self.send(404, {'error': 'Not found.'})
+                        relative, mime = TRACE_ARTIFACTS[parts[4]]
+                        if not no_symlink_path(jobs.folder, parts[2], 'trace', *Path(relative).parts):
+                            return self.send(404, {'error': 'Not found.'})
+                        trace_dir = (jobs.folder / parts[2] / 'trace').resolve()
+                        artifact_path = (trace_dir / relative).resolve()
+                        if trace_dir not in artifact_path.parents or not artifact_path.is_file():
+                            return self.send(404, {'error': 'Not found.'})
+                        if mime == 'application/json':
+                            return self.send(200, json.loads(artifact_path.read_text()))
+                        return self.send(200, artifact_path.read_bytes(), mime)
                 except KeyError:
                     pass
             self.send(404, {'error': 'Not found.'})
@@ -568,11 +677,16 @@ def main():
     parser.add_argument('--archive-catalog', type=Path, default=None,
         help='Optional operator-maintained archived-case catalog (see config/archive_catalog.example.json). '
              'Omit to run with no archived-case feature, exactly as before this option existed.')
+    parser.add_argument('--calibration-trace-catalog', type=Path, default=None,
+        help='Optional operator-maintained calibration-trace catalog (see '
+             'config/calibration_trace_catalog.example.json). Omit to run with no calibration-trace feature.')
     args = parser.parse_args()
     # A configured but malformed/unreadable catalog fails startup rather than silently
     # running with the feature disabled -- an operator should see their own mistake.
     catalog = archived_catalog.load_catalog(args.archive_catalog) if args.archive_catalog else None
-    jobs = Jobs(args.jobs_dir, catalog=catalog)
+    trace_catalog = (calibration_trace_catalog.load_catalog(args.calibration_trace_catalog)
+                      if args.calibration_trace_catalog else None)
+    jobs = Jobs(args.jobs_dir, catalog=catalog, trace_catalog=trace_catalog)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(jobs))
     print(f'OHQ-Slope running at http://127.0.0.1:{server.server_port}', flush=True)
     try:

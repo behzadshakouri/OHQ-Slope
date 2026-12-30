@@ -1,0 +1,343 @@
+"""Wiring the operator calibration-trace catalog into the existing job
+queue/HTTP API, as a new analysis='archived_calibration_trace' type --
+dispatched directly to `validation.calibration_trace.build_and_save_trace_
+report`, never through backend.workflow's own live/native execute(). Mirrors
+tests/test_server_archived_jobs.py's own structure and the same class of
+regression it guards against (provenance-integrity drift between submit and
+execute, symlink-escape at any level of the artifact path), scoped down to
+this capability's simpler shape (no calibration stages, no candidate
+vectors, no manifest/backend/history identity -- a resolved config IS its
+complete identity here).
+"""
+from datetime import datetime, timezone
+import http.client
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+from backend import calibration_trace_catalog
+from backend.server import Jobs, TRACE_ARTIFACTS, handler_for
+from validation.calibration_trace import REQUIRED_FILES
+from validation.reference_history import sha256, write_json
+
+DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
+PACKAGE_DIR = DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/Calibration_package_final'
+REAL_CATALOG = DROPBOX_ROOT / 'Progress/430_Worker_Calibration_Trace_CLI_2026-12-30/calibration_trace_catalog.json'
+_real_available = REAL_CATALOG.is_file() and PACKAGE_DIR.is_dir()
+
+
+def _write_fixture_package(directory, marker=1.0):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    base = dict(THS=.5, MW=1e-3, KS=1., cpu=1., steps=10,
+                **{'rmse_0-48': marker, 'rmse_48-216': marker, 'J': marker})
+    for name in REQUIRED_FILES:
+        row = dict(base)
+        if name in ('calfs_log.json', 'calfs2_log.json'):
+            row['Jfs'] = .5
+        (directory / name).write_text(json.dumps([row]))
+    return {name: sha256(directory / name) for name in REQUIRED_FILES}
+
+
+def _catalog_with_fixture(path, directory, trace_id='fixture', label='Fixture package'):
+    hashes = _write_fixture_package(directory)
+    write_json(path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA,
+                           traces=[dict(trace_id=trace_id, label=label, directory=str(directory),
+                                        expected_sha256=hashes)]))
+    return calibration_trace_catalog.load_catalog(path)
+
+
+def _wait(jobs, job_id, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and jobs.get(job_id)['state'] in ('queued', 'running'):
+        time.sleep(.01)
+    return jobs.get(job_id)
+
+
+class SubmitDispatchTests(unittest.TestCase):
+    """Direct Jobs calls, no HTTP."""
+
+    def test_submit_without_catalog_configured_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = Jobs(temp)  # trace_catalog=None, exactly as every caller before this tick did
+            try:
+                with self.assertRaisesRegex(ValueError, 'No calibration-trace catalog'):
+                    jobs.submit(dict(analysis='archived_calibration_trace', trace_id='x'))
+                self.assertEqual(jobs.list(), [])
+            finally:
+                jobs.close()
+
+    def test_submit_unknown_trace_id_is_rejected_before_queueing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                with self.assertRaises(calibration_trace_catalog.CalibrationTraceCatalogError):
+                    jobs.submit(dict(analysis='archived_calibration_trace', trace_id='nope'))
+                self.assertEqual(jobs.list(), [])
+            finally:
+                jobs.close()
+
+    def test_submit_rejects_extra_or_missing_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                with self.assertRaises(ValueError):
+                    jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture', extra=1))
+                with self.assertRaises(ValueError):
+                    jobs.submit(dict(analysis='archived_calibration_trace'))
+            finally:
+                jobs.close()
+
+    def test_job_never_falls_through_to_live_execute(self):
+        """backend.server.execute (the live/native dispatch function) is
+        patched to raise if called at all. A genuine fixture completes
+        regardless, proving the trace path never reaches it."""
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                with mock.patch('backend.server.execute',
+                                 side_effect=AssertionError('LIVE EXECUTE CALLED for a calibration-trace request')):
+                    job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                    item = _wait(jobs, job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+            finally:
+                jobs.close()
+
+    def test_completed_job_writes_all_seven_artifacts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                item = _wait(jobs, job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                trace_dir = jobs.folder / job['id'] / 'trace'
+                for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+                    self.assertTrue((trace_dir / relative).is_file(), f'{artifact_id} -> {relative}')
+                result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                self.assertEqual(result['total_trials'], 5)
+            finally:
+                jobs.close()
+
+    def test_provenance_records_selector_label_and_source_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg', label='My Fixture')
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                _wait(jobs, job['id'])
+                provenance = json.loads((jobs.folder / job['id'] / 'provenance.json').read_text())
+                self.assertEqual(provenance['calculation'], 'archived_calibration_trace_v1')
+                self.assertEqual(provenance['trace_selector'], {'trace_id': 'fixture'})
+                self.assertEqual(provenance['trace_label'], 'My Fixture')
+                self.assertIn('validation/calibration_trace.py', provenance['source_sha256'])
+            finally:
+                jobs.close()
+
+    def test_catalog_mutation_between_submit_and_execute_fails_the_job(self):
+        """Mirrors test_server_archived_jobs.py's own Codex-332-derived
+        regression test: resolve_entry is spied so that, on its SECOND
+        call (execute's own re-resolve), the SAME trace_id is re-registered
+        to a different directory before the real resolve runs. Confirms
+        this fails the job instead of silently completing with drifted
+        provenance."""
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            hashes_a = _write_fixture_package(temp_path / 'pkg_a', marker=1.0)
+            hashes_b = _write_fixture_package(temp_path / 'pkg_b', marker=2.0)
+            catalog_path = temp_path / 'cat.json'
+            write_json(catalog_path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA, traces=[
+                dict(trace_id='t', label='v_a', directory=str(temp_path / 'pkg_a'), expected_sha256=hashes_a)]))
+            catalog = calibration_trace_catalog.load_catalog(catalog_path)
+            jobs = Jobs(temp_path / 'jobs', trace_catalog=catalog)
+            real_resolve = calibration_trace_catalog.resolve_entry
+            calls = []
+
+            def spy_resolve(cat, trace_id):
+                calls.append(1)
+                if len(calls) == 2:
+                    cat['entries'][trace_id] = dict(trace_id=trace_id, label='v_b',
+                                                      directory=str(temp_path / 'pkg_b'), expected_sha256=hashes_b)
+                return real_resolve(cat, trace_id)
+            try:
+                with mock.patch.object(calibration_trace_catalog, 'resolve_entry', side_effect=spy_resolve):
+                    job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='t'))
+                    item = _wait(jobs, job['id'])
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(item['state'], 'failed')
+                self.assertIn('changed between submit and execute', item['message'])
+                provenance = json.loads((jobs.folder / job['id'] / 'provenance.json').read_text())
+                self.assertEqual(provenance['trace_label'], 'v_a')
+            finally:
+                jobs.close()
+
+    @unittest.skipUnless(_real_available, 'Real registered calibration-trace catalog not present on this host.')
+    def test_real_catalog_job_completes_with_43_trials(self):
+        catalog = calibration_trace_catalog.load_catalog(REAL_CATALOG)
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_calibration_trace',
+                                        trace_id='geostudio_12pt_calibration_package'))
+                item = _wait(jobs, job['id'], timeout=60)
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                self.assertEqual(result['total_trials'], 43)
+                self.assertEqual(result['max_J_formula_difference'], 0.0)
+            finally:
+                jobs.close()
+
+
+class CalibrationTraceHTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _start(self, trace_catalog=None, folder=None):
+        self.jobs = Jobs(folder or Path(self.temp.name) / 'jobs', trace_catalog=trace_catalog)
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler_for(self.jobs))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.jobs.close()
+
+    def request(self, method, path, data=None):
+        client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        body = json.dumps(data) if data is not None else None
+        client.request(method, path, body, {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        raw = response.read()
+        status = response.status
+        mime = response.getheader('Content-Type')
+        client.close()
+        return status, (json.loads(raw) if mime == 'application/json' else raw)
+
+    def test_calibration_traces_route_without_catalog_configured(self):
+        self._start(trace_catalog=None)
+        code, health = self.request('GET', '/api/health')
+        self.assertEqual(code, 200)
+        self.assertFalse(health['calibration_trace_catalog_configured'])
+        code, body = self.request('GET', '/api/calibration-traces')
+        self.assertEqual(code, 200)
+        self.assertEqual(body, {'configured': False, 'traces': []})
+
+    def test_calibration_traces_route_lists_fixture_entry(self):
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        code, health = self.request('GET', '/api/health')
+        self.assertTrue(health['calibration_trace_catalog_configured'])
+        code, body = self.request('GET', '/api/calibration-traces')
+        self.assertEqual(code, 200)
+        self.assertTrue(body['configured'])
+        self.assertEqual(len(body['traces']), 1)
+        entry = body['traces'][0]
+        self.assertEqual(entry['trace_id'], 'fixture')
+        self.assertTrue(entry['available'])
+        self.assertNotIn('directory', entry)
+        self.assertNotIn('expected_sha256', entry)
+
+    def test_post_job_end_to_end_over_http_and_fetch_all_artifacts(self):
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        code, job = self.request('POST', '/api/jobs',
+                                  dict(analysis='archived_calibration_trace', trace_id='fixture'))
+        self.assertEqual(code, 202)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            item = self.jobs.get(job['id'])
+            if item['state'] not in ('queued', 'running'):
+                break
+            time.sleep(.01)
+        else:
+            self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertEqual(code, 200)
+        self.assertEqual(result['total_trials'], 5)
+        for artifact_id, (_relative, mime) in TRACE_ARTIFACTS.items():
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/{artifact_id}")
+            self.assertEqual(code, 200, f'{artifact_id}: {body}')
+            if mime == 'application/json':
+                self.assertEqual(body['total_trials'], 5)
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/not_a_real_artifact")
+        self.assertEqual(code, 404)
+
+    def test_trace_artifact_unavailable_before_completion_and_after_cancel(self):
+        """Occupies the single worker with a blocking gate (test_server.py's
+        own established pattern) so the submitted job provably never starts
+        executing, rather than racing a sleep against the real worker
+        thread."""
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        gate = threading.Event()
+        self.jobs.pool.submit(gate.wait)
+        try:
+            code, job = self.request('POST', '/api/jobs',
+                                      dict(analysis='archived_calibration_trace', trace_id='fixture'))
+            self.assertEqual(code, 202)
+            self.assertEqual(self.jobs.get(job['id'])['state'], 'queued')
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/report")
+            self.assertEqual(code, 409)
+            code, cancelled = self.request('DELETE', f"/api/jobs/{job['id']}")
+            self.assertEqual(code, 200)
+            self.assertEqual(cancelled['state'], 'cancelled')
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/report")
+            self.assertEqual(code, 409)
+            self.assertFalse((self.jobs.folder / job['id'] / 'trace').exists())
+        finally:
+            gate.set()
+
+    def test_post_unknown_trace_id_returns_400(self):
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        code, body = self.request('POST', '/api/jobs',
+                                   dict(analysis='archived_calibration_trace', trace_id='does-not-exist'))
+        self.assertEqual(code, 400)
+
+    def test_trace_route_rejects_a_symlink_at_any_level_of_the_chain(self):
+        """Mirrors test_server_archived_jobs.py's own symlink-escape
+        regression test exactly, for this capability's own 'trace'
+        artifact route and subfolder name."""
+        def build_job_level_symlink(jobs_folder, job_id, outside):
+            outside.mkdir(parents=True)
+            (outside / 'trace_report.json').write_text('{"ESCAPE": true}')
+            (jobs_folder / job_id).symlink_to(outside, target_is_directory=True)
+
+        def build_trace_level_symlink(jobs_folder, job_id, outside):
+            (jobs_folder / job_id).mkdir(parents=True)
+            outside.mkdir(parents=True)
+            (outside / 'trace_report.json').write_text('{"ESCAPE": true}')
+            (jobs_folder / job_id / 'trace').symlink_to(outside, target_is_directory=True)
+
+        for label, build in [('job', build_job_level_symlink), ('trace', build_trace_level_symlink)]:
+            with self.subTest(level=label):
+                self._start(trace_catalog=None, folder=Path(self.temp.name) / f'jobs_{label}')
+                job_id = {'job': 'd', 'trace': 'e'}[label] * 32
+                outside = Path(self.temp.name) / f'outside_{label}'
+                build(self.jobs.folder, job_id, outside)
+                with self.jobs.lock:
+                    self.jobs.items[job_id] = {'id': job_id, 'state': 'completed', 'progress': 1,
+                        'mode': 'archived_calibration_trace', 'samples': 1,
+                        'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Results ready.'}
+                code, body = self.request('GET', f'/api/jobs/{job_id}/trace/report')
+                self.assertEqual(code, 404, f'{label}-level symlink escape was not rejected: {body}')
+                self.assertEqual(body, {'error': 'Not found.'})
+
+
+if __name__ == '__main__':
+    unittest.main()

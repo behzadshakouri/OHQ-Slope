@@ -93,6 +93,9 @@ const isMcmc = () => selectedAnalysis() === 'seepage_2d_mcmc';
 const ARCHIVED_ANALYSIS = 'archived_a1_audit';
 const ARCHIVED_RESULT_SCHEMA = 'ohq-slope.a1-archived-workflow.v1';
 const isArchived = () => selectedAnalysis() === ARCHIVED_ANALYSIS;
+const CALIBRATION_TRACE_ANALYSIS = 'archived_calibration_trace';
+const CALIBRATION_TRACE_RESULT_SCHEMA = 'ohq-slope.calibration-trace-report.v1';
+const isCalibrationTrace = () => selectedAnalysis() === CALIBRATION_TRACE_ANALYSIS;
 let mcmcAvailable = false;
 let sectionExample = null;
 let sectionSeries = null;
@@ -134,39 +137,81 @@ function archiveSelectionValid() {
   const option = $('archive-case').selectedOptions[0];
   return Boolean(option) && !option.disabled;
 }
+let calibrationTraceCatalogConfigured = false;
+let calibrationTraces = [];
+function populateCalibrationTraces() {
+  const select = $('calibration-trace-id');
+  select.replaceChildren();
+  const status = $('calibration-trace-catalog-status');
+  if (!calibrationTraceCatalogConfigured) {
+    status.textContent = 'No calibration-trace catalog is configured on this server.';
+    select.disabled = true;
+    return;
+  }
+  if (!calibrationTraces.length) {
+    status.textContent = 'The configured catalog has no registered calibration-trial packages.';
+    select.disabled = true;
+    return;
+  }
+  const available = calibrationTraces.filter(entry => entry.available);
+  status.textContent = available.length ?
+    `${available.length} of ${calibrationTraces.length} catalog ${calibrationTraces.length===1?'entry is':'entries are'} available.` :
+    'Every catalog entry is currently unavailable; see each option for detail.';
+  select.disabled = false;
+  for (const entry of calibrationTraces) {
+    const option = document.createElement('option');
+    option.value = entry.trace_id;
+    option.textContent = entry.available ? entry.label : `${entry.label} (unavailable)`;
+    option.disabled = !entry.available;
+    if (entry.detail) option.title = entry.detail;
+    select.append(option);
+  }
+  const first = Array.from(select.options).find(option => !option.disabled);
+  if (first) select.value = first.value;
+}
+function calibrationTraceSelectionValid() {
+  const option = $('calibration-trace-id').selectedOptions[0];
+  return Boolean(option) && !option.disabled;
+}
 function driverChanged() {
   const section = isSection();
   const archived = isArchived();
-  $('stability-inputs').hidden = $('stability-inputs').disabled = section || archived;
+  const trace = isCalibrationTrace();
+  $('stability-inputs').hidden = $('stability-inputs').disabled = section || archived || trace;
   $('section-inputs').hidden = !section;
   $('archive-inputs').hidden = !archived;
+  $('calibration-trace-inputs').hidden = !trace;
   const uq = selectedAnalysis() === 'seepage_2d_uncertainty';
   $('section-uq-inputs').hidden = $('section-uq-inputs').disabled = !uq;
   $('section-mcmc-inputs').hidden = $('section-mcmc-inputs').disabled = !isMcmc();
   if (!section) for (const [id] of sectionDimensions) $(id).disabled = true;
   if (!currentJob) {
-    $('result-heading').textContent = archived ? 'A1 archived-history audit' : section ? sectionAnalyses[selectedAnalysis()] : 'Factor of safety';
+    $('result-heading').textContent = archived ? 'A1 archived-history audit' : trace ? 'Calibration-trial trace' : section ? sectionAnalyses[selectedAnalysis()] : 'Factor of safety';
     $('empty-prompt').textContent = archived ? 'Choose an archived case and run it to see its software audit.' :
+      trace ? 'Choose a registered calibration-trial package and run it to see its recorded trials.' :
       section ? 'Run a scenario to see its pressure and water balance.' :
       'Run a scenario to see its stability response.';
-    $('empty-help').hidden = section || archived;
+    $('empty-help').hidden = section || archived || trace;
   }
   const hydro=$('pressure-source').value==='ohq_column';
   $('column-inputs').hidden=!hydro;$('prescribed-inputs').hidden=hydro;
   document.querySelectorAll('#column-inputs input,#column-inputs select,#column-inputs textarea').forEach(node=>{node.disabled=!hydro;});
   $('pressure').disabled=hydro;
-  $('driver-title').textContent=archived?'Archived-history audit':isMcmc()?'Native OHQ-MCMC':uq?'Native OHQ uncertainty':section?'Native OHQ 2D seepage':hydro?'OHQ rainfall column':'Reference calculation';
-  $('driver-note').textContent=archived?'Re-checks a stored run\'s software stages against its own saved pressure history. Not a new simulation or forward prediction.':isMcmc()?'Fit one material’s saturated conductivity to pressure-head observations.':
+  $('driver-title').textContent=archived?'Archived-history audit':trace?'Calibration-trial trace':isMcmc()?'Native OHQ-MCMC':uq?'Native OHQ uncertainty':section?'Native OHQ 2D seepage':hydro?'OHQ rainfall column':'Reference calculation';
+  $('driver-note').textContent=archived?'Re-checks a stored run\'s software stages against its own saved pressure history. Not a new simulation or forward prediction.':
+    trace?'Loads one already-recorded archive of calibration trials and reports its rows exactly as recorded. Runs no solver, optimizer, or source script.':
+    isMcmc()?'Fit one material’s saturated conductivity to pressure-head observations.':
     uq?'Repeat the section solve with sampled hydraulic parameters.':
     section?'Run a configured soil section and inspect its pressure response and water balance.':hydro?'Prototype column: one OHQ run supplies pressure. Hydraulic inputs and failure depth are fixed; transient grid sensitivity remains.':'Pressure is supplied by you; no hydrologic simulation is used.';
-  $('engine-status').textContent=archived?'Archived audits replay stored data; native OHQ is not required or used.':engineAvailable?'OHQ console built and available.': 'OHQ is not built. Use Python reference with prescribed pressure, or build the console; see the README.';
+  $('engine-status').textContent=archived?'Archived audits replay stored data; native OHQ is not required or used.':trace?'Calibration-trial traces replay stored data; native OHQ is not required or used.':engineAvailable?'OHQ console built and available.': 'OHQ is not built. Use Python reference with prescribed pressure, or build the console; see the README.';
   if (isMcmc() && !mcmcAvailable) $('engine-status').textContent = 'Native OHQ-MCMC unavailable. Build it and set OHQ_MCMC_BINARY before starting the dashboard.';
-  $('submit').disabled = archived ? !archiveSelectionValid() :
+  $('submit').disabled = archived ? !archiveSelectionValid() : trace ? !calibrationTraceSelectionValid() :
     (((section||hydro||$('stability-engine').value==='ohq_json')&&!engineAvailable) || (isMcmc()&&!mcmcAvailable));
   rainfallChanged();
-  if (archived) {
+  if (archived || trace) {
     setHidden($('slope'), true); $('slope-dimensions').textContent = ''; $('slope-legend').replaceChildren();
-    $('slope-note').textContent = 'Not applicable to an archived audit.'; $('slope-mode').textContent = 'Archived audit';
+    $('slope-note').textContent = archived ? 'Not applicable to an archived audit.' : 'Not applicable to a calibration-trial trace.';
+    $('slope-mode').textContent = archived ? 'Archived audit' : 'Calibration-trial trace';
   } else if (!section) modeChanged();
   else updateSlopePreview();
 }
@@ -217,6 +262,10 @@ function scenario() {
   if (isArchived()) {
     if (!archiveSelectionValid()) throw new Error('Choose an available archived case and run.');
     return {analysis: ARCHIVED_ANALYSIS, ...JSON.parse($('archive-case').value)};
+  }
+  if (isCalibrationTrace()) {
+    if (!calibrationTraceSelectionValid()) throw new Error('Choose an available calibration-trial package.');
+    return {analysis: CALIBRATION_TRACE_ANALYSIS, trace_id: $('calibration-trace-id').value};
   }
   if (isSection()) {
     const analysis = selectedAnalysis();
@@ -776,16 +825,66 @@ function showArchiveResult(data) {
     downloads.append(li);
   }
 }
+const TRACE_ARTIFACTS_META = [
+  ['report', 'Full trace report (JSON)', false],
+  ['cal12_log', 'cal12_log.json trials (CSV)', false],
+  ['calfs_log', 'calfs_log.json trials (CSV)', false],
+  ['calfs2_log', 'calfs2_log.json trials (CSV)', false],
+  ['calfs3_log', 'calfs3_log.json trials (CSV)', false],
+  ['calfs4_log', 'calfs4_log.json trials (CSV)', false],
+  ['overview_plot', 'J/Jfs trajectories overview (PNG)', true],
+];
+function showCalibrationTraceResult(data) {
+  $('calibration-trace-summary').textContent =
+    `${data.total_trials} recorded trials across ${data.files_in_order.length} source files ` +
+    `(case ${data.case_id}). Max difference between each row's stored J and its own J formula, ` +
+    `re-derived independently: ${data.max_J_formula_difference}. Replay of already-recorded trials -- ` +
+    `no solver, optimizer, or source script was run.`;
+  const rows = $('calibration-trace-files');
+  rows.replaceChildren();
+  for (const name of data.files_in_order) {
+    const tr = document.createElement('tr');
+    const lowestJ = data.lowest_recorded_J_by_file[name];
+    const lowestJfs = data.lowest_recorded_Jfs_by_file[name];
+    for (const text of [name, lowestJ.trial_index, lowestJ.value.toFixed(4),
+                         lowestJfs ? lowestJfs.value.toFixed(4) : 'not recorded in this file']) {
+      const td = document.createElement('td'); td.textContent = text; tr.append(td);
+    }
+    rows.append(tr);
+  }
+  const downloads = $('calibration-trace-downloads');
+  downloads.replaceChildren();
+  for (const [id, label, isImage] of TRACE_ARTIFACTS_META) {
+    const li = document.createElement('li');
+    const url = `/api/jobs/${currentJob}/trace/${id}`;
+    const link = document.createElement('a');
+    link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener';
+    li.append(link);
+    if (isImage) {
+      const img = document.createElement('img');
+      img.src = url; img.alt = label; img.className = 'archive-plot';
+      li.append(document.createElement('br'), img);
+    }
+    downloads.append(li);
+  }
+}
 function showResult(data) {
   pauseAnimation();
   const archived = data.schema === ARCHIVED_RESULT_SCHEMA;
-  const section = !archived && Object.hasOwn(sectionAnalyses,data.analysis);
-  $('result-heading').textContent = archived ? 'A1 archived-history audit' : section ? sectionAnalyses[data.analysis] : 'Factor of safety';
+  const trace = data.schema === CALIBRATION_TRACE_RESULT_SCHEMA;
+  const section = !archived && !trace && Object.hasOwn(sectionAnalyses,data.analysis);
+  $('result-heading').textContent = archived ? 'A1 archived-history audit' : trace ? 'Calibration-trial trace' : section ? sectionAnalyses[data.analysis] : 'Factor of safety';
   $('section-result').hidden = !section;
   $('archive-result').hidden = !archived;
+  $('calibration-trace-result').hidden = !trace;
   if (archived) {
     $('empty').hidden = $('result').hidden = true;
     showArchiveResult(data);
+    return;
+  }
+  if (trace) {
+    $('empty').hidden = $('result').hidden = true;
+    showCalibrationTraceResult(data);
     return;
   }
   if (section) {
@@ -830,7 +929,7 @@ async function history() {
   if(!data.jobs.length) {const li=document.createElement('li');li.textContent='No runs yet.';$('jobs').append(li);}
   for(const job of data.jobs.slice(0,8)) {
     const li=document.createElement('li');const button=document.createElement('button');button.className='text-button';
-    button.textContent=`${job.mode===ARCHIVED_ANALYSIS?'Archived audit':sectionAnalyses[job.mode] ?? (job.mode==='ensemble'?'Ensemble':'Deterministic')} · ${new Date(job.created_utc).toLocaleTimeString()}`;
+    button.textContent=`${job.mode===ARCHIVED_ANALYSIS?'Archived audit':job.mode===CALIBRATION_TRACE_ANALYSIS?'Calibration-trial trace':sectionAnalyses[job.mode] ?? (job.mode==='ensemble'?'Ensemble':'Deterministic')} · ${new Date(job.created_utc).toLocaleTimeString()}`;
     button.onclick=()=>openJob(job.id);const state=document.createElement('span');state.textContent=job.state;
     li.append(button,state);$('jobs').append(li);
   }
@@ -838,7 +937,7 @@ async function history() {
 async function openJob(id) {
   pauseAnimation();
   clearTimeout(timer); const version=++viewVersion;currentJob=id;exported=null;$('download').disabled=true;
-  $('section-result').hidden=true;$('result').hidden=true;$('archive-result').hidden=true;$('empty').hidden=false;
+  $('section-result').hidden=true;$('result').hidden=true;$('archive-result').hidden=true;$('calibration-trace-result').hidden=true;$('empty').hidden=false;
   // A stale archive result (its scientific summary and, crucially, its six
   // artifact links -- built from the PREVIOUS currentJob's id) must never be
   // left visible under a newly opened job, including one that is still
@@ -848,6 +947,9 @@ async function openJob(id) {
   $('archive-analytical').textContent='';$('archive-analytical').hidden=true;$('archive-analytical').style.color='';
   $('archive-overall').textContent='';$('archive-overall').hidden=true;$('archive-overall').style.color='';
   $('archive-gaps').replaceChildren();$('archive-stages').replaceChildren();$('archive-downloads').replaceChildren();
+  // Same staleness guard as the archive fields above, for this job type's own result fields.
+  $('calibration-trace-summary').textContent='';$('calibration-trace-files').replaceChildren();
+  $('calibration-trace-downloads').replaceChildren();
   $('empty').firstElementChild.textContent='Waiting for results from this run.';
   await poll(id, version);
 }
@@ -856,8 +958,9 @@ async function poll(id, version) {
     const job=await api(`/api/jobs/${id}`);
     if(version!==viewVersion)return;
     const archivedJob = job.mode === ARCHIVED_ANALYSIS;
-    $('result-heading').textContent = archivedJob ? 'A1 archived-history audit' : sectionAnalyses[job.mode] ?? 'Factor of safety';
-    $('empty-help').hidden = archivedJob || Object.hasOwn(sectionAnalyses,job.mode);
+    const traceJob = job.mode === CALIBRATION_TRACE_ANALYSIS;
+    $('result-heading').textContent = archivedJob ? 'A1 archived-history audit' : traceJob ? 'Calibration-trial trace' : sectionAnalyses[job.mode] ?? 'Factor of safety';
+    $('empty-help').hidden = archivedJob || traceJob || Object.hasOwn(sectionAnalyses,job.mode);
     $('state').textContent=job.state;$('progress').value=job.progress;$('status').textContent=job.message;
     $('cancel').hidden=!['queued','running'].includes(job.state);
     if(job.state==='completed') {
@@ -884,6 +987,7 @@ $('stability-engine').onchange=()=>{stabilityEngineSelected=true;driverChanged()
 $('mode').onchange=modeChanged;$('reset').onclick=reset;
 $('analysis').onchange=driverChanged;
 $('archive-case').onchange=()=>{$('submit').disabled=!archiveSelectionValid();};
+$('calibration-trace-id').onchange=()=>{$('submit').disabled=!calibrationTraceSelectionValid();};
 $('scenario').addEventListener('input', ({target}) => {
   if (/^(slope_deg-|failure_depth_m-|column-depth_m$|section-json$)/.test(target.id)) updateSlopePreview();
 });
@@ -926,4 +1030,10 @@ api('/api/archived-cases').then(data=>{
   populateArchiveCases();
   if (isArchived()) driverChanged();
 }).catch(error=>{$('archive-catalog-status').textContent=error.message;});
+api('/api/calibration-traces').then(data=>{
+  calibrationTraceCatalogConfigured = data.configured;
+  calibrationTraces = data.traces;
+  populateCalibrationTraces();
+  if (isCalibrationTrace()) driverChanged();
+}).catch(error=>{$('calibration-trace-catalog-status').textContent=error.message;});
 history().catch(error=>{$('status').textContent=`Server unavailable: ${error.message}`;});
