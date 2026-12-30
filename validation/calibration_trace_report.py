@@ -1,77 +1,201 @@
-"""Recorded-trial-table excerpt for the archived GeoStudio calibration logs.
+"""Recorded-trial-table excerpts for the archived GeoStudio calibration logs.
 
-Reproduces ONLY the per-trial table ("Table 1") that two of the delivered
-calibration-package report scripts print directly from their own
-``*_log.json`` file -- ``report12.py`` (``cal12_log.json``) and
-``reportfs.py`` (``calfs_log.json``) -- using fields
-``validation/calibration_trace.py`` already loads, normalizes and
-verifies (hash-pinned, schema-checked, J re-derived to exact agreement).
-Both scripts' own table rows read ``J``/``Jfs`` straight from the log with
-no recomputation, so this needs no new formula of its own.
+Reproduces the per-trial table ("Table 1") that each of the four delivered
+calibration-package report scripts prints from already-recorded fields --
+``report12.py`` (``cal12_log.json``), ``reportfs.py`` (``calfs_log.json``),
+``reportfs2.py`` (``calfs2_log.json``) and ``reportfinal.py`` (a hand-
+curated subset spanning ``calfs4_log.json`` whole plus specific rows of
+``calfs3_log.json``/``calfs2_log.json``) -- using fields
+``validation/calibration_trace.py`` already loads, normalizes and verifies
+(hash-pinned, schema-checked, J re-derived to exact agreement).
 
-This is deliberately NOT a reproduction of either script's full report.
-Their abstract, figures and Bishop/SLOPE-W factor-of-safety cross-check
-all need the ``*_best.npz``/``*_best.json`` re-run outputs, which this
-project does not have and does not fabricate.
+``report12.py``/``reportfs.py`` read ``J``/``Jfs`` straight from the log,
+no recomputation. ``reportfs2.py``/``reportfinal.py`` each compute their
+own bespoke, report-specific "best trial" score from the raw fields
+instead -- re-derived here from their own source code, then verified
+byte-exact against the REAL originally-delivered reports found in the
+Dropbox package (``Calibration_FS_min_max_report.docx``,
+``Final_Calibration_Report_THS1.docx``; see
+``tests/test_calibration_trace_report.py``'s delivered-docx parity tests).
+An earlier tick had wrongly logged these reports as not delivered, due to
+a search bug (see Project/Remaining_work.md, 30 Dec 2026) -- corrected
+once the real files were found.
 
-``calfs2_log.json``, ``calfs3_log.json`` and ``calfs4_log.json`` are
-explicitly NOT covered: their own report scripts (``reportfs2.py``,
-``reportfinal.py``) each compute a bespoke, report-specific "best trial"
-score from the raw fields -- not the ``J``/``Jfs`` already exposed here --
-and ``reportfinal.py`` additionally builds its table from a hand-curated
-subset spanning three different log files. Reproducing those would mean
-re-deriving that scoring, not just re-presenting already-verified data;
-left for a separate, explicitly scoped decision (see the question posted
-to Codex in ``Project/Claude_Questions_and_Codex_Answers.md``,
-30 Dec 2026).
+This is deliberately NOT a reproduction of any script's full report.
+Every one's abstract, figures and Bishop/SLOPE-W factor-of-safety
+cross-check all need the ``*_best.npz`` re-run field-history outputs,
+which this project does not have and does not fabricate (the
+``*_best.json`` scalar snapshots do exist, but only duplicate values
+already in the logs, and are not used here to avoid a second, parallel
+source of the same numbers).
 """
 from validation.a1_report_lib import Rep, f
 from validation.calibration_trace import TraceError
 
-# The only two files whose own report script's table is a direct,
-# no-recomputation read of fields this module already exposes.
-TABLE_SUPPORTED_FILES = ('cal12_log.json', 'calfs_log.json')
+TABLE_SUPPORTED_FILES = ('cal12_log.json', 'calfs_log.json', 'calfs2_log.json')
+
+
+def _stored_scores(metric):
+    return lambda rows: [row[metric] for row in rows]
+
+
+def _reportfs2_scores(rows):
+    """reportfs2.py's own 5-term score (pressure RMSE 0-48h/48-216h, FS
+    RMSE, |FSmin error|, |FSmax,post error|, each divided by its own
+    smallest value among these rows, FS-extreme terms floored at 1e-3) --
+    re-derived from reportfs2.py's own source, verified byte-exact
+    (every row, to 2 displayed decimals) against the real delivered
+    Calibration_FS_min_max_report.docx."""
+    keys = ('rmse_0-48', 'rmse_48-216', 'fs_rmse_0-216')
+    mn = {k: min(row[k] for row in rows) for k in keys}
+    m1 = min(abs(row['fs_min_err']) for row in rows) + 1e-3
+    m2 = min(abs(row['fs_max_post_err']) for row in rows) + 1e-3
+    return [
+        sum([row[k] / mn[k] for k in keys]
+            + [(abs(row['fs_min_err']) + 1e-3) / m1,
+               (abs(row['fs_max_post_err']) + 1e-3) / m2]) / 5.0
+        for row in rows
+    ]
+
 
 _TRIAL_TABLE_SPECS = {
     'cal12_log.json': dict(
-        metric='J',
         original_script='report12.py',
-        header=['THS', 'm_w,min (kPa^-1)', 'KS', 'RMSE 0-48 h', 'RMSE 48-216 h',
+        score_fn=_stored_scores('J'),
+        score_label='J',
+        header=['THS', 'mw,min (kPa-1)', 'KS', 'RMSE 0-48 h', 'RMSE 48-216 h',
                 'RMSE 0-216 h', 'Bias 0-216 h', 'J'],
-        row=lambda l: [f"{l['THS']:.3f}", f"{l['MW']:.1e}", f"{l['KS']:.2f}",
-                       f(l['rmse_0-48']), f(l['rmse_48-216']), f(l['rmse_0-216']),
-                       f(l['bias_0-216'], 2, True), f(l['J'])],
+        row=lambda l, s: [f"{l['THS']:.3f}", f"{l['MW']:.1e}", f"{l['KS']:.2f}",
+                          f(l['rmse_0-48']), f(l['rmse_48-216']), f(l['rmse_0-216']),
+                          f(l['bias_0-216'], 2, True), f(s)],
         widths=[1.6, 2.6, 1.4, 2.0, 2.2, 2.2, 2.0, 1.4],
         caption='Calibration trials (pressure error over the 12 points, kPa). '
                 'Bias = solver minus GeoStudio.',
     ),
     'calfs_log.json': dict(
-        metric='Jfs',
         original_script='reportfs.py',
-        header=['THS', 'm_w,min (kPa^-1)', 'KS', 'p RMSE 0-48 h', 'p RMSE 48-216 h',
-                'FS RMSE 0-216 h', 'min FS', 'min FS - GS', 'J_FS'],
-        row=lambda l: [f"{l['THS']:.2f}", f"{l['MW']:.1e}", f"{l['KS']:.2f}",
-                       f(l['rmse_0-48']), f(l['rmse_48-216']), f(l['fs_rmse_0-216'], 4),
-                       f(l['fs_min'], 4), f(l['fs_min_err'], 4, True), f(l['Jfs'], 3)],
+        score_fn=_stored_scores('Jfs'),
+        score_label='Jfs',
+        header=['THS', 'mw,min (kPa-1)', 'KS', 'p RMSE 0-48 h', 'p RMSE 48-216 h',
+                'FS RMSE 0-216 h', 'min FS', 'min FS - GS', 'JFS'],
+        row=lambda l, s: [f"{l['THS']:.2f}", f"{l['MW']:.1e}", f"{l['KS']:.2f}",
+                          f(l['rmse_0-48']), f(l['rmse_48-216']), f(l['fs_rmse_0-216'], 4),
+                          f(l['fs_min'], 4), f(l['fs_min_err'], 4, True), f(s, 3)],
         widths=[1.3, 2.3, 1.2, 1.9, 2.2, 2.2, 1.6, 1.9, 1.4],
         caption='Trials. Pressure errors in kPa over the 12 points. '
                 'FS errors = code minus GeoStudio.',
     ),
+    'calfs2_log.json': dict(
+        original_script='reportfs2.py',
+        score_fn=_reportfs2_scores,
+        score_label="reportfs2.py's own J, not the log's stored J",
+        header=['THS', 'mw,min', 'KS', 'p 0-48 h', 'p 48-216 h',
+                'FS RMSE', 'FSmin', 'err', 'FSmax,post', 'err', 'J'],
+        row=lambda l, s: [f"{l['THS']:.2f}", f"{l['MW']:.1e}", f"{l['KS']:.2f}",
+                          f(l['rmse_0-48']), f(l['rmse_48-216']), f(l['fs_rmse_0-216'], 4),
+                          f(l['fs_min'], 4), f(l['fs_min_err'], 4, True),
+                          f(l['fs_max_post'], 4), f(l['fs_max_post_err'], 4, True), f(s, 2)],
+        widths=[1.1, 1.7, 1.0, 1.4, 1.7, 1.5, 1.5, 1.4, 1.9, 1.4, 1.0],
+        caption='Trials (pressure RMSE in kPa over 12 points; errors = code minus GeoStudio). '
+                "J is reportfs2.py's own score (5-term normalized mean), not the log's stored J.",
+    ),
 }
+
+# reportfinal.py's own hand-curated cross-file subset: calfs4 whole, plus
+# specific THS/KS rows filtered out of calfs3 and calfs2 -- re-derived
+# from reportfinal.py's own source, verified byte-exact (every row, to 2
+# displayed decimals) against the real delivered
+# Final_Calibration_Report_THS1.docx.
+_REPORTFINAL_HEADER = ['KS', 'p RMSE 0-48 h', 'p RMSE 48-216 h', 'FS RMSE',
+                       'FSmin', 'err', 'FSmax,post', 'err', 'J']
+_REPORTFINAL_WIDTHS = [1.2, 2.0, 2.3, 1.7, 1.7, 1.6, 2.1, 1.6, 1.1]
+_REPORTFINAL_CAPTION = ('Calibration of KS (THS = 1, m_w,min = 1.0e-03 kPa^-1). Pressure in kPa '
+                        'over the 12 points; errors = code minus GeoStudio. J is reportfinal.py\'s '
+                        'own score over this curated KS sweep, not the log\'s stored J.')
+
+
+def _reportfinal_rows(package):
+    """calfs4_log.json whole + calfs3_log.json rows with THS==1 and
+    KS in (1.4, 1.8) + calfs2_log.json rows with THS==1, KS==1.6,
+    MW==1e-3 -- exactly reportfinal.py's own selection, sorted by KS."""
+    for name in ('calfs2_log.json', 'calfs3_log.json', 'calfs4_log.json'):
+        if name not in package['files']:
+            raise TraceError(f'{name}: required by reportfinal.py\'s own curated subset, '
+                              f'but not present in this package.')
+    l4 = package['files']['calfs4_log.json']
+    l3 = package['files']['calfs3_log.json']
+    l2 = package['files']['calfs2_log.json']
+    rows = (list(l4)
+            + [r for r in l3 if abs(r['THS'] - 1) < 1e-9 and r['KS'] in (1.4, 1.8)]
+            + [r for r in l2 if abs(r['THS'] - 1) < 1e-9 and abs(r['KS'] - 1.6) < 1e-9
+               and abs(r['MW'] - 1e-3) < 1e-12])
+    return sorted(rows, key=lambda r: r['KS'])
+
+
+def _reportfinal_scores(rows):
+    """Same 5-term shape as reportfs2.py's own score, but over
+    reportfinal.py's own curated subset and its own per-row
+    fs_max_post_err (recomputed here exactly as reportfinal.py recomputes
+    it: fs_max_post - fs_max_post_gs, since calfs3/calfs4 rows do not
+    already carry a stored fs_max_post_err the way calfs2 rows do).
+
+    fs_max_post_err is kept as a plain list aligned by position in
+    `rows`, not a dict keyed by `trial_index`: that index is only unique
+    within one source file, and calfs4's and calfs3's own rows collide
+    on it once combined (caught by the delivered-docx parity test)."""
+    keys = ('rmse_0-48', 'rmse_48-216', 'fs_rmse_0-216')
+    fs_max_post_err = [row['fs_max_post'] - row['fs_max_post_gs'] for row in rows]
+    mn = {k: min(row[k] for row in rows) for k in keys}
+    m1 = min(abs(row['fs_min_err']) for row in rows) + 1e-3
+    m2 = min(abs(e) for e in fs_max_post_err) + 1e-3
+    return [
+        sum([row[k] / mn[k] for k in keys]
+            + [(abs(row['fs_min_err']) + 1e-3) / m1,
+               (abs(fs_max_post_err[i]) + 1e-3) / m2]) / 5.0
+        for i, row in enumerate(rows)
+    ], fs_max_post_err
+
+
+def add_reportfinal_table_section(rep, package):
+    """Append reportfinal.py's own curated cross-file Table 1. Raises
+    TraceError if calfs2_log.json/calfs3_log.json/calfs4_log.json are
+    not all present (reportfinal.py's own subset needs all three)."""
+    rows = _reportfinal_rows(package)
+    scores, fs_max_post_err = _reportfinal_scores(rows)
+    best_i = min(range(len(rows)), key=lambda i: scores[i])
+    best_row, best_score = rows[best_i], scores[best_i]
+
+    rep.h1('Archived recorded trials -- reportfinal.py\'s curated KS sweep '
+           '(calfs4_log.json + selected calfs3_log.json/calfs2_log.json rows)')
+    rep.p('reportfinal.py\'s own trial set: every trial this package has on record for '
+          'calfs4_log.json, plus the specific THS=1 rows reportfinal.py itself selects out of '
+          'calfs3_log.json (KS in 1.4, 1.8) and calfs2_log.json (KS=1.6) -- the same hand-curated '
+          'KS sweep (THS=1, m_w,min=1.0e-03 kPa^-1) reportfinal.py\'s own report studies. Not that '
+          'script\'s abstract, figures or factor-of-safety cross-check, which need re-run outputs '
+          'this project does not have.')
+    table_rows = []
+    for row, err, score in zip(rows, fs_max_post_err, scores):
+        table_rows.append([
+            f"{row['KS']:.1f}", f(row['rmse_0-48']), f(row['rmse_48-216']),
+            f(row['fs_rmse_0-216'], 4), f(row['fs_min'], 4), f(row['fs_min_err'], 4, True),
+            f(row['fs_max_post'], 4), f(err, 4, True), f(score, 2),
+        ])
+    note = (f'Selected (lowest reportfinal.py-own J): KS = {best_row["KS"]:.1f}, J = {best_score:.2f}.')
+    rep.table(_REPORTFINAL_HEADER, table_rows, _REPORTFINAL_CAPTION,
+              widths=_REPORTFINAL_WIDTHS, note=note)
 
 
 def _unsupported_file_message(source_file):
     return (
-        f'{source_file}: this file\'s own original report script computes a bespoke, '
-        'report-specific score from the raw fields (not the J/Jfs already exposed by '
-        'validation.calibration_trace) -- reproducing its table is not covered by this '
-        'module. See Project/Remaining_work.md and the Q&A file, 30 Dec 2026.')
+        f'{source_file}: not one of this module\'s supported files '
+        f'({", ".join(TABLE_SUPPORTED_FILES)}, or use add_reportfinal_table_section for the '
+        'curated cross-file sweep).')
 
 
 def add_trial_table_section(rep, package, source_file):
     """Append one heading + table (this file's recorded trials only) to
-    an already-created `rep`. Raises TraceError for a source_file whose
-    own report needs a bespoke score this module does not compute."""
+    an already-created `rep`. Raises TraceError for an unsupported
+    source_file."""
     spec = _TRIAL_TABLE_SPECS.get(source_file)
     if spec is None:
         raise TraceError(_unsupported_file_message(source_file))
@@ -79,28 +203,29 @@ def add_trial_table_section(rep, package, source_file):
         raise TraceError(f'{source_file}: not present in this package (files_in_order='
                           f'{package["files_in_order"]!r}).')
     rows = package['files'][source_file]
-    lowest_by_file = package[f'lowest_recorded_{spec["metric"]}_by_file']
-    best_ref = lowest_by_file.get(source_file)
-    if best_ref is None:
-        raise TraceError(f'{source_file}: no recorded {spec["metric"]!r} to select a trial by.')
-    best_row = rows[best_ref['trial_index']]
+    scores = spec['score_fn'](rows)
+    best_i = min(range(len(rows)), key=lambda i: scores[i])
+    best_row, best_score = rows[best_i], scores[best_i]
 
     rep.h1(f'Archived recorded trials -- {source_file}')
     rep.p(f'Every trial this package has on record for {source_file}, read directly from the '
-          f'hash-verified log (no new solve, no recomputed {spec["metric"]}). Reproduces the '
-          f'per-trial table that {spec["original_script"]} itself prints from this same file; '
-          'not that script\'s abstract, figures or factor-of-safety cross-check, which need '
-          're-run outputs this project does not have.')
-    table_rows = [spec['row'](row) for row in rows]
-    note = (f'Selected set (lowest recorded {spec["metric"]}): THS = {best_row["THS"]:.3f}, '
+          f'hash-verified log. Reproduces the per-trial table that {spec["original_script"]} '
+          f'itself prints from this same file ({spec["score_label"]}); not that script\'s '
+          'abstract, figures or factor-of-safety cross-check, which need re-run outputs this '
+          'project does not have.')
+    table_rows = [spec['row'](row, score) for row, score in zip(rows, scores)]
+    note = (f'Selected set (lowest {spec["score_label"]}): THS = {best_row["THS"]:.3f}, '
             f'm_w,min = {best_row["MW"]:.1e} kPa^-1, KS = {best_row["KS"]:.2f}.')
     rep.table(spec['header'], table_rows, spec['caption'], widths=spec['widths'], note=note)
 
 
-def build_trial_tables_report(package, output_path, source_files=TABLE_SUPPORTED_FILES):
+def build_trial_tables_report(package, output_path, source_files=TABLE_SUPPORTED_FILES,
+                               include_reportfinal=False):
     """Save one docx with one recorded-trial table per name in
-    `source_files` (default: both supported files). Raises TraceError,
-    before writing anything, if any requested file is unsupported."""
+    `source_files` (default: all three single-file-supported logs), plus
+    reportfinal.py's own curated cross-file table when
+    `include_reportfinal` is true. Raises TraceError, before writing
+    anything, if any requested file is unsupported."""
     unsupported = [name for name in source_files if name not in _TRIAL_TABLE_SPECS]
     if unsupported:
         raise TraceError('; '.join(_unsupported_file_message(name) for name in unsupported))
@@ -108,10 +233,14 @@ def build_trial_tables_report(package, output_path, source_files=TABLE_SUPPORTED
               f'GeoStudio 12-point calibration package -- {package["case_id"]}',
               'Recorded-trial excerpt, not an original-script report reproduction')
     rep.p('This document lists, for each named file, exactly the recorded trials already '
-          'exposed by validation.calibration_trace -- nothing recomputed, nothing simulated. '
-          'It is not a reproduction of either source report script\'s own abstract, figures or '
-          'factor-of-safety cross-check: those need re-run outputs this project does not have.')
+          'exposed by validation.calibration_trace -- nothing simulated, nothing invented. Some '
+          'tables use the log\'s own stored J/Jfs; others (named explicitly) re-derive the '
+          'original report script\'s own bespoke score, verified against the real delivered '
+          'report. None of this is a reproduction of any source script\'s own abstract, figures '
+          'or factor-of-safety cross-check: those need re-run outputs this project does not have.')
     for name in source_files:
         add_trial_table_section(rep, package, name)
+    if include_reportfinal:
+        add_reportfinal_table_section(rep, package)
     rep.save(output_path)
     return output_path

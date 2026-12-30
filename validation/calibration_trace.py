@@ -201,6 +201,9 @@ def load_calibration_trace_package(config):
         # keys (Codex's 386 review): a bare `if docx` on an unvalidated value would
         # accept a non-empty string/list/dict as truthy.
         raise TraceError(f'docx must be a plain boolean (true/false), not {config["docx"]!r}.')
+    if type(config.get('include_reportfinal', False)) is not bool:
+        raise TraceError('include_reportfinal must be a plain boolean (true/false), not '
+                          f'{config["include_reportfinal"]!r}.')
 
     files = {}
     all_rows = []
@@ -313,9 +316,11 @@ def build_and_save_trace_report(config, output):
     source directory, via the same new_output guard every other
     archived workflow in this project already uses). When config's
     strictly-boolean `docx` is true, also writes trial_tables.docx
-    (validation.calibration_trace_report): the recorded-trial table
-    for cal12_log.json/calfs_log.json only -- see that module's own
-    docstring for why calfs2/calfs3/calfs4 are not covered."""
+    (validation.calibration_trace_report): the recorded-trial table for
+    cal12_log.json/calfs_log.json/calfs2_log.json, plus (when the
+    separate strictly-boolean `include_reportfinal` is also true)
+    reportfinal.py's own hand-curated cross-file KS sweep -- see that
+    module's own docstring for exactly what each table reproduces."""
     package = load_calibration_trace_package(config)
     output = new_output(output, source=Path(config['directory']))
     write_json(output / 'trace_report.json', package)
@@ -324,7 +329,8 @@ def build_and_save_trace_report(config, output):
     _write_overview_plot(output / 'trace_overview.png', package)
     if config.get('docx', False):
         from validation.calibration_trace_report import build_trial_tables_report
-        build_trial_tables_report(package, output / 'trial_tables.docx')
+        build_trial_tables_report(package, output / 'trial_tables.docx',
+                                  include_reportfinal=config.get('include_reportfinal', False))
     return package, output
 
 

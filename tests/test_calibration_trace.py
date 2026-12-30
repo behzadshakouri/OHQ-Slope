@@ -279,7 +279,7 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             written = output / 'trial_tables.docx'
             self.assertTrue(written.is_file())
             reopened = Document(str(written))
-            self.assertEqual(len(reopened.tables), 2)
+            self.assertEqual(len(reopened.tables), 3)  # cal12, calfs, calfs2 (default tables)
 
     def test_docx_non_bool_is_refused_before_writing_anything(self):
         with TemporaryDirectory() as tmp:
@@ -288,6 +288,39 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             with self.assertRaises(TraceError):
                 build_and_save_trace_report(config, output)
             self.assertFalse(output.exists())
+
+    def test_include_reportfinal_defaults_off_three_tables_only(self):
+        from docx import Document
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True)
+            build_and_save_trace_report(config, output)
+            reopened = Document(str(output / 'trial_tables.docx'))
+            self.assertEqual(len(reopened.tables), 3)
+
+    def test_include_reportfinal_true_adds_the_fourth_table(self):
+        from docx import Document
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True, include_reportfinal=True)
+            build_and_save_trace_report(config, output)
+            reopened = Document(str(output / 'trial_tables.docx'))
+            self.assertEqual(len(reopened.tables), 4)
+
+    def test_include_reportfinal_non_bool_is_refused_before_writing_anything(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True, include_reportfinal='true')
+            with self.assertRaises(TraceError):
+                build_and_save_trace_report(config, output)
+            self.assertFalse(output.exists())
+
+    def test_include_reportfinal_true_with_docx_false_writes_nothing(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), include_reportfinal=True)
+            build_and_save_trace_report(config, output)
+            self.assertFalse((output / 'trial_tables.docx').exists())
 
 
 class MainCliTests(unittest.TestCase):
