@@ -755,7 +755,14 @@ async function history() {
 async function openJob(id) {
   pauseAnimation();
   clearTimeout(timer); const version=++viewVersion;currentJob=id;exported=null;$('download').disabled=true;
-  $('section-result').hidden=true;$('result').hidden=true;$('empty').hidden=false;
+  $('section-result').hidden=true;$('result').hidden=true;$('archive-result').hidden=true;$('empty').hidden=false;
+  // A stale archive result (its scientific summary and, crucially, its six
+  // artifact links -- built from the PREVIOUS currentJob's id) must never be
+  // left visible under a newly opened job, including one that is still
+  // queued/running or that fails/is cancelled rather than completing (Codex's
+  // 340/A27 review, reproduced directly with a synthetic DOM before this fix).
+  $('archive-execution').textContent='';$('archive-scientific').textContent='';
+  $('archive-gaps').replaceChildren();$('archive-stages').replaceChildren();$('archive-downloads').replaceChildren();
   $('empty').firstElementChild.textContent='Waiting for results from this run.';
   await poll(id, version);
 }
