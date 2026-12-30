@@ -51,6 +51,16 @@ ARCHIVE_ARTIFACTS = {
     'sensor_residuals_plot': ('hydrology_protocol/sensor_residuals_view.png', 'image/png'),
     'metrics_plot': ('hydrology_protocol/metrics_view.png', 'image/png'),
     'parity_plot': ('hydrology_protocol/parity_view.png', 'image/png'),
+    # The one nine-sheet source-comparison workbook (validation/a1_workbook.py,
+    # Codex's 382 task), reproducing validate.py's own native-chart xlsx
+    # output. execute() below always requests it (xlsx=True), the same
+    # unconditional treatment as every other entry here -- never a client-
+    # supplied/per-request choice. A job from before this feature existed
+    # simply has no validation_data.xlsx on disk, the same legacy-job case
+    # already handled for the four entries above (available is_file()-false,
+    # with a generic-but-honest reason, never a fabricated specific one).
+    'workbook': ('validation_data.xlsx',
+                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
 }
 
 
@@ -330,7 +340,17 @@ class Jobs:
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Running the archived-audit workflow and exporting its artifacts.',
                     progress=.3)
-        report, archive_dir = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
+        # xlsx=True added here (never mutating resolved_config/the live catalog
+        # entry it came from -- dict(...) makes a new, shallow top-level copy):
+        # every archived job also gets the one nine-sheet source-comparison
+        # workbook, the same unconditional treatment as this job's other ten
+        # fixed artifacts, not a client-configurable request field. openpyxl
+        # is already a dependency of this server's own archived-audit path
+        # (same footing as matplotlib for the other figures); a job predating
+        # this feature simply has no workbook, exactly like a job predating
+        # any other one of these fixed artifacts (see archive_artifact_
+        # availability's existing legacy-job handling).
+        report, archive_dir = build_and_save_report(dict(resolved_config, xlsx=True), self.folder / job_id / 'archive')
         failed = {name: status for name, status in report['software_stage_status'].items()
                   if status['status'] != 'ok'}
         if failed:

@@ -490,8 +490,21 @@ def build_and_save_report(config, output):
         artifact_locations[stage], export_status[stage] = f'{stage}/', 'exported'
 
     if xlsx:
-        write_validation_workbook(output, report)
-        artifact_locations['workbook'], export_status['workbook'] = WORKBOOK_FILENAME, 'exported'
+        # Same "skip, never raise, if any required stage did not complete"
+        # discipline as the per-stage loops above -- write_validation_workbook
+        # itself refuses a report where any of its four required stages isn't
+        # 'ok' (regardless of scientific pass/fail), so that check is made
+        # here FIRST, before calling it, exactly like every other exporter in
+        # this function: a genuine stage/software failure must surface once,
+        # as execute()'s own RuntimeError, never twice over, as a second,
+        # workbook-shaped exception from build_and_save_report itself.
+        workbook_required_stages = ('calibration_objective_full_26h', 'calibration_objective_split_20h',
+                                     'hydrology_protocol', 'fs_protocol')  # a1_workbook.write_validation_workbook's own `required`
+        if all(report['software_stage_status'][stage]['status'] == 'ok' for stage in workbook_required_stages):
+            write_validation_workbook(output, report)
+            artifact_locations['workbook'], export_status['workbook'] = WORKBOOK_FILENAME, 'exported'
+        else:
+            artifact_locations['workbook'], export_status['workbook'] = None, 'not_exported_stage_failed'
 
     final_report = dict(report, artifact_locations=artifact_locations, export_status=export_status)
     write_json(output/'effective_config.json', dict(input_config=config, resolved_stage_configs=stage_configs))

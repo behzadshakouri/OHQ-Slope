@@ -655,6 +655,10 @@ const ARCHIVE_ARTIFACTS_META = [
   ['sensor_residuals_plot', 'Per-sensor residuals plot (PNG)', true],
   ['metrics_plot', 'NRMSE/NSE-by-sensor plot (PNG)', true],
   ['parity_plot', 'Model-vs-measured parity plot (PNG)', true],
+  // The one nine-sheet source-comparison workbook (validation/a1_workbook.py),
+  // reproducing validate.py's own native-chart xlsx output. Not an image --
+  // a plain download link, like summary/report/the two CSVs above.
+  ['workbook', 'Source-comparison workbook (XLSX)', false],
 ];
 // These four IDs did not exist until archive_artifact_availability already
 // did (Codex 378) -- a job whose result predates that field entirely (no
@@ -663,7 +667,7 @@ const ARCHIVE_ARTIFACTS_META = [
 // available without the manifest's explicit say-so; doing so would fetch a
 // PNG that run's own export never wrote and silently show a broken image.
 const ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA = new Set([
-  'residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot',
+  'residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot', 'workbook',
 ]);
 function showArchiveResult(data) {
   const summary = data.scientific_summary;

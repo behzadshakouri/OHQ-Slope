@@ -567,6 +567,13 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
             code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/{artifact_id}")
             self.assertEqual(code, 200, artifact_id)
             self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n', artifact_id)
+        # The one nine-sheet source-comparison workbook (validation/a1_workbook.py,
+        # Codex's 382 task): execute() always requests it (xlsx=True), so a
+        # real completed job serves it over HTTP exactly like every other
+        # fixed artifact. b'PK\x03\x04' is the zip/xlsx magic, not a stub.
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/workbook")
+        self.assertEqual(code, 200)
+        self.assertEqual(body[:4], b'PK\x03\x04')
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_csv")
         self.assertEqual(code, 200)
         self.assertIn(b',', body)
@@ -588,7 +595,8 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # fine -- confirming do_GET's own is_file() gate (never a client-
         # supplied availability flag) is what actually protects a real legacy
         # job, not merely something this test fabricates in isolation.
-        new_artifact_ids = ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot')
+        new_artifact_ids = ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot',
+                            'workbook')
         for artifact_id in new_artifact_ids:
             relative, _mime = ARCHIVE_ARTIFACTS[artifact_id]
             (self.jobs.folder / job['id'] / 'archive' / relative).unlink()
