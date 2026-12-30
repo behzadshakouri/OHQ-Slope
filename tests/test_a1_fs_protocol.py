@@ -1,19 +1,16 @@
 import csv
 import json
 import math
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock
 
 import numpy as np
 
 from validation.a1_fs_protocol import (GAMMA_KN_M3, HS1_M, HS4_M, METHODOLOGICAL_LIMITS,
     PAPER_ANALYTICAL_AFTER_H, PAPER_ANALYTICAL_THROUGH_H, PERIOD_ORDER, _assert_registered_grid,
-    _correlation, _load_analytical_csv, _series, compute_fs0, fs_at_failure, fs_depth_fit, fs_from_pressure,
-    fstat, fs_period_statistics, main, paper_analytical_statistics, run_task, source_fs_protocol,
-    write_fs_chart_workbook, CAL_HELD_OUT_VARIANT, FIT_VARIANT, LOCATION, OBSERVATION_VARIANT, QUANTITY)
+    _correlation, _load_analytical_csv, compute_fs0, fs_at_failure, fs_depth_fit, fs_from_pressure,
+    fstat, fs_period_statistics, main, paper_analytical_statistics, run_task, source_fs_protocol)
 from validation.external_cases import A1_CASE
 from validation.reference_history import read_history, row, sha256, write_history, write_json
 
@@ -371,124 +368,6 @@ class PaperAnalyticalStatisticsTests(unittest.TestCase):
                 self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
             finally:
                 plt.close(figure)
-
-
-class FsChartWorkbookTests(unittest.TestCase):
-    """write_fs_chart_workbook: the FS-side counterpart of
-    a1_hydrology_protocol's write_pressure_chart_workbook -- one
-    FS_timeseries data sheet plus one real openpyxl ScatterChart bound to
-    its own cells, never a PNG, never new computation."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not REAL_RUN.is_dir():
-            raise unittest.SkipTest('Real A1 archive is not available.')
-        cls.rows = read_history(REAL_RUN/'history.csv')
-
-    def test_writes_a_real_nontrivial_workbook(self):
-        with TemporaryDirectory() as tmp:
-            path = write_fs_chart_workbook(Path(tmp), self.rows)
-            self.assertEqual(path, Path(tmp)/'fs_timeseries_workbook.xlsx')
-            self.assertTrue(path.is_file())
-            self.assertGreater(path.stat().st_size, 5000)
-
-    def test_data_sheet_matches_series_independently_read_from_history(self):
-        import openpyxl
-        with TemporaryDirectory() as tmp:
-            path = write_fs_chart_workbook(Path(tmp), self.rows)
-            wb = openpyxl.load_workbook(path)
-        ws = wb['FS_timeseries']
-        header = [c.value for c in ws[1]]
-        self.assertEqual(header, ['time_h', 'measured', 'model_fit_0_26h', 'model_cal_0_20h'])
-        times = [ws.cell(row=r, column=1).value for r in range(2, ws.max_row + 1)]
-        obs = dict(_series(self.rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
-        fit = dict(_series(self.rows, QUANTITY, LOCATION, FIT_VARIANT))
-        cal = dict(_series(self.rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT))
-        for col, source in ((2, obs), (3, fit), (4, cal)):
-            actual = [ws.cell(row=r, column=col).value for r in range(2, ws.max_row + 1)]
-            expected = [source[t] for t in times]
-            for a, e in zip(actual, expected):
-                # xlsx's own float<->decimal-string round trip can lose the
-                # very last ULP -- Excel's numeric XML serialization, not
-                # this module's own layout logic.
-                self.assertAlmostEqual(a, e, places=9, msg=f'col {col}')
-
-    def test_chart_is_bound_to_its_own_columns_with_no_markers(self):
-        import openpyxl
-        with TemporaryDirectory() as tmp:
-            path = write_fs_chart_workbook(Path(tmp), self.rows)
-            wb = openpyxl.load_workbook(path)
-        charts = wb['Charts']._charts
-        self.assertEqual(len(charts), 1)
-        chart = charts[0]
-        n = len(dict(_series(self.rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)))
-        self.assertEqual(chart.title.tx.rich.p[0].r[0].t, 'Factor of safety')
-        self.assertEqual(chart.x_axis.title.tx.rich.p[0].r[0].t, 'Time (h)')
-        self.assertEqual(chart.y_axis.title.tx.rich.p[0].r[0].t, 'FS')
-        expected_labels = ('Measured', 'Model fit 0-26h', 'Model cal 0-20h')
-        self.assertEqual(len(chart.series), 3)
-        for j, series in enumerate(chart.series):
-            self.assertEqual(series.tx.v, expected_labels[j])
-            self.assertEqual(series.xVal.numRef.f, f"'FS_timeseries'!$A$2:$A${n + 1}")
-            col = openpyxl.utils.get_column_letter(2 + j)
-            self.assertEqual(series.yVal.numRef.f, f"'FS_timeseries'!${col}$2:${col}${n + 1}")
-            self.assertIsNone(series.marker.symbol)  # NestedNoneSet('none') -> explicit <symbol val="none"/>
-
-    def test_mismatched_time_grids_raise_instead_of_misaligning(self):
-        filtered = []
-        dropped = False
-        for r in self.rows:
-            if not dropped and r['variant'] == FIT_VARIANT and r['quantity'] == QUANTITY and r['time_h'] == 0.0:
-                dropped = True
-                continue
-            filtered.append(r)
-        self.assertTrue(dropped)
-        with TemporaryDirectory() as tmp, self.assertRaises(ValueError):
-            write_fs_chart_workbook(Path(tmp), filtered)
-
-    def test_does_not_mutate_the_history_rows_it_is_given(self):
-        before = len(self.rows)
-        with TemporaryDirectory() as tmp:
-            write_fs_chart_workbook(Path(tmp), self.rows)
-        self.assertEqual(len(self.rows), before)
-
-
-class FsChartWorkbookOptInFlagTests(unittest.TestCase):
-    """build_and_save_report's xlsx flag (Codex's 384 review): the
-    workbook export is opt-in, exactly case_report.py's own --xlsx
-    pattern and a1_hydrology_protocol's identical copy, never
-    unconditional -- repeating the mandatory-optional-dependency
-    regression this project already fixed once for scipy would be the
-    same mistake with openpyxl."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not REAL_RUN.is_dir():
-            raise unittest.SkipTest('Real A1 archive is not available.')
-
-    def test_xlsx_is_opt_in_and_does_not_change_default_outputs(self):
-        from validation.a1_fs_protocol import build_and_save_report
-        with TemporaryDirectory() as tmp:
-            _, without = build_and_save_report(dict(run=str(REAL_RUN)), Path(tmp)/'without')
-            self.assertFalse((without/'fs_timeseries_workbook.xlsx').exists())
-            _, with_xlsx = build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), Path(tmp)/'with')
-            self.assertTrue((with_xlsx/'fs_timeseries_workbook.xlsx').is_file())
-            for name in ('report.json', 'fs_period_view.png'):
-                self.assertTrue((with_xlsx/name).exists())
-
-    def test_missing_openpyxl_blocks_only_requested_xlsx_before_output_created(self):
-        from validation.a1_fs_protocol import build_and_save_report
-        with TemporaryDirectory() as tmp:
-            with mock.patch.dict(sys.modules, {'openpyxl': None}):
-                default_out = Path(tmp)/'out_default'
-                _, output = build_and_save_report(dict(run=str(REAL_RUN)), default_out)  # xlsx not requested: unaffected
-                self.assertTrue((output/'report.json').is_file())
-                self.assertFalse((output/'fs_timeseries_workbook.xlsx').exists())
-
-                xlsx_out = Path(tmp)/'out_xlsx'
-                with self.assertRaisesRegex(ValueError, 'openpyxl'):
-                    build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), xlsx_out)
-                self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
 
 
 def _supplemental_reference(path, case_id, expected_sha256=None):

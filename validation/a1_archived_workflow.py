@@ -50,7 +50,7 @@ SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
 _TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv',
-                          'analytical_csv_expected_sha256', 'supplemental_reference', 'xlsx'}
+                          'analytical_csv_expected_sha256', 'supplemental_reference'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -158,13 +158,7 @@ def run_workflow(config):
     exclusive with analytical_csv, see a1_fs_protocol.source_fs_protocol
     and validation.analytical_reference) -- reused by both the standalone
     and shared routes so they bind the same source case/units/purpose/
-    hash. Also optionally xlsx (default False, passed through to both
-    hydrology_protocol and fs_protocol unchanged -- see each module's own
-    build_and_save_report): the native-chart Excel workbook export is an
-    optional, explicit opt-in, never unconditional, since openpyxl is an
-    optional dependency (case_report.py's own --xlsx pattern) and a
-    baseline run must keep working with it uninstalled. No other key is
-    accepted
+    hash. No other key is accepted
     (see validate_config): a seismic or any other unsupported request is
     rejected here, before any stage runs.
 
@@ -188,12 +182,11 @@ def run_workflow(config):
                                                              case_id=case_id, run=run_dir)
                       for name in CALIBRATION_STAGE_NAMES}
     stage_configs['hydrology_protocol'] = dict(
-        case_id=case_id, run=run_dir, bootstrap_seed=config.get('bootstrap_seed', hydro.BOOTSTRAP_SEED),
-        xlsx=config.get('xlsx', False))
+        case_id=case_id, run=run_dir, bootstrap_seed=config.get('bootstrap_seed', hydro.BOOTSTRAP_SEED))
     stage_configs['fs_protocol'] = dict(
         case_id=case_id, run=run_dir, analytical_csv=config.get('analytical_csv'),
         analytical_csv_expected_sha256=config.get('analytical_csv_expected_sha256'),
-        supplemental_reference=config.get('supplemental_reference'), xlsx=config.get('xlsx', False))
+        supplemental_reference=config.get('supplemental_reference'))
 
     stage_functions = {**{f'calibration_objective_{name}': calib.run_task for name in CALIBRATION_STAGE_NAMES},
                         'hydrology_protocol': hydro.run_task, 'fs_protocol': fsprot.run_task}

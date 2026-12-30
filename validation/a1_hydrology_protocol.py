@@ -923,90 +923,6 @@ def write_parity_view(output, history_rows, protocol=None):
     return path
 
 
-def _load_openpyxl():
-    """openpyxl is optional (case_report.py's own _load_openpyxl pattern,
-    mirrored here): only write_pressure_chart_workbook needs it, so every
-    other export in this module must keep working with it uninstalled.
-    Call this before any output is created, so a missing dependency
-    leaves nothing behind."""
-    try:
-        import openpyxl
-    except ImportError as exc:
-        raise ValueError('write_pressure_chart_workbook requires the optional openpyxl package, '
-                          'which is not installed.') from exc
-    return openpyxl
-
-
-def write_pressure_chart_workbook(output, history_rows):
-    """validate.py's own native-chart Excel workbook (`<case>_validation_
-    data.xlsx`'s Pressure_timeseries sheet plus its per-sensor ScatterChart
-    on a separate Charts sheet) -- reproduced with REAL openpyxl chart
-    objects bound to this sheet's own cells, not a PNG image, and no new
-    computation: the exact same OBSERVATION_VARIANT/FIT_VARIANT/
-    CAL_HELD_OUT_VARIANT series every statistic and figure in this module
-    already uses, over the full (unwindowed) record. The split-calibrated
-    model's own prediction already extends through 26h (see
-    PERIODS['held_out'], which slices the SAME 'split' variant to
-    (20,26]h), so measured/fit/cal genuinely share one 0-26h time axis --
-    asserted explicitly below, never assumed, so a future variant with a
-    gap fails loudly here rather than silently misaligning a row.
-    Mirrors validate.py's own chart construction line for line: a
-    ScatterChart per sensor, no markers, explicit series titles, the
-    shared time column as x, stacked vertically on one Charts sheet."""
-    openpyxl = _load_openpyxl()
-    from openpyxl.chart import Reference, ScatterChart, Series
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = 'Pressure_timeseries'
-    series_labels = ('Measured', 'Model fit 0-26h', 'Model cal 0-20h')
-    header = ['time_h']
-    for sensor in SENSORS:
-        header += [f'{sensor}_{suffix}' for suffix in ('measured', 'model_fit_0_26h', 'model_cal_0_20h')]
-    ws.append(header)
-
-    per_sensor, shared_times = {}, None
-    for sensor in SENSORS:
-        obs = _series(history_rows, OBSERVATION_VARIANT, sensor)
-        fit = _series(history_rows, FIT_VARIANT, sensor)
-        cal = _series(history_rows, CAL_HELD_OUT_VARIANT, sensor)
-        times = tuple(t for t, _ in obs)
-        if tuple(t for t, _ in fit) != times or tuple(t for t, _ in cal) != times:
-            raise ValueError(f'{sensor}: observation/fit/cal time grids differ; cannot share one time column.')
-        if shared_times is None:
-            shared_times = times
-        elif times != shared_times:
-            raise ValueError('Sensors do not share a common time grid; cannot build one shared-axis sheet.')
-        per_sensor[sensor] = (dict(obs), dict(fit), dict(cal))
-
-    for t in shared_times:
-        row = [t]
-        for sensor in SENSORS:
-            obs_d, fit_d, cal_d = per_sensor[sensor]
-            row += [obs_d[t], fit_d[t], cal_d[t]]
-        ws.append(row)
-
-    n = len(shared_times)
-    charts = wb.create_sheet('Charts')
-    for i, sensor in enumerate(SENSORS):
-        chart = ScatterChart()
-        chart.title = f'{sensor}: pore-water pressure'
-        chart.x_axis.title, chart.y_axis.title = 'Time (h)', 'u (kPa)'
-        chart.height, chart.width = 7.5, 14
-        x_ref = Reference(ws, min_col=1, min_row=2, max_row=n + 1)
-        for j, label in enumerate(series_labels):
-            col = 2 + i*3 + j
-            y_ref = Reference(ws, min_col=col, min_row=2, max_row=n + 1)
-            series = Series(y_ref, x_ref, title=label)
-            series.marker.symbol = 'none'
-            chart.series.append(series)
-        chart.x_axis.delete, chart.y_axis.delete = False, False
-        charts.add_chart(chart, f'A{1 + i*16}')
-
-    path = output/'pressure_timeseries_workbook.xlsx'
-    wb.save(path)
-    return path
-
-
 def _assert_disjoint_from_config(output, config_path):
     """Mirrors external_cases.new_output's / case_report._assert_disjoint's
     / a1_calibration_objective._assert_disjoint_from_config's own
@@ -1017,26 +933,12 @@ def _assert_disjoint_from_config(output, config_path):
 
 
 def build_and_save_report(config, output):
-    """config's optional xlsx (default False) gates
-    write_pressure_chart_workbook only: openpyxl is an optional dependency
-    (case_report.py's own --xlsx pattern, mirrored here), so the baseline
-    export (xlsx not requested) must keep working with it uninstalled --
-    never unconditional, which would repeat the exact mandatory-optional-
-    dependency regression this project already fixed once for scipy (see
-    SCIPY_UNAVAILABLE_REASON). When xlsx=True IS requested, a missing
-    openpyxl must fail this export loudly (via _load_openpyxl's own
-    ValueError), before effective_config.json/report.json ever claim a
-    completed export -- never silently finish without the requested
-    file."""
     report = run_task(config)
     run_dir = Path(config['run']).resolve()
     _, history_rows = load_run(run_dir)
-    xlsx = config.get('xlsx', False)
-    if xlsx:
-        _load_openpyxl()  # readiness before any output exists: fail now, create nothing (case_report.py's own pattern)
     output = new_output(output, source=run_dir)
     effective_config = dict(run=str(run_dir), case_id=report['case_id'],
-                             bootstrap_seed=report['protocol']['bootstrap_seed'], xlsx=xlsx)
+                             bootstrap_seed=report['protocol']['bootstrap_seed'])
     write_json(output/'effective_config.json', effective_config)
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])
@@ -1046,8 +948,6 @@ def build_and_save_report(config, output):
     write_sensor_residuals_view(output, history_rows)
     write_metrics_view(output, history_rows, protocol=report['protocol'])
     write_parity_view(output, history_rows, protocol=report['protocol'])
-    if xlsx:
-        write_pressure_chart_workbook(output, history_rows)
     return report, output
 
 
