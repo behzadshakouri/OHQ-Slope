@@ -659,6 +659,9 @@ const ARCHIVE_ARTIFACTS_META = [
   // reproducing validate.py's own native-chart xlsx output. Not an image --
   // a plain download link, like summary/report/the two CSVs above.
   ['workbook', 'Source-comparison workbook (XLSX)', false],
+  // The narrative Word report (validation/a1_report_writer.py), same opt-in/
+  // plain-download treatment as the workbook above.
+  ['docx_report', 'Narrative report (DOCX)', false],
 ];
 // These four IDs did not exist until archive_artifact_availability already
 // did (Codex 378) -- a job whose result predates that field entirely (no
@@ -668,6 +671,7 @@ const ARCHIVE_ARTIFACTS_META = [
 // PNG that run's own export never wrote and silently show a broken image.
 const ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA = new Set([
   'residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot', 'workbook',
+  'docx_report',
 ]);
 function showArchiveResult(data) {
   const summary = data.scientific_summary;

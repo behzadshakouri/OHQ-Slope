@@ -35,7 +35,7 @@ const legacy = {
 };
 renderArchive(legacy);
 assert.equal($('archive-analytical').hidden, true);
-assert.equal($('archive-downloads').children.length, 11);
+assert.equal($('archive-downloads').children.length, 12);
 assert.match($('archive-downloads').children[0].children[0].href, /aaaa.*\/archive\/summary$/);
 const current = structuredClone(legacy);
 current.scientific_summary.paper_analytical_0_26 = {
@@ -55,12 +55,12 @@ renderArchive(current);
 assert.match($('archive-analytical').textContent, /UNDEFINED/);
 assert.doesNotMatch($('archive-analytical').textContent, /PASSES|FAILS/);
 assert.match($('archive-analytical').textContent, /undefined/);
-assert.equal($('archive-downloads').children.length, 11);
+assert.equal($('archive-downloads').children.length, 12);
 renderArchive(legacy);
 assert.equal($('archive-analytical').hidden, true);
 assert.equal($('archive-analytical').textContent, '');
 assert.equal($('archive-analytical').style.color, '');
-assert.equal($('archive-downloads').children.length, 11);
+assert.equal($('archive-downloads').children.length, 12);
 '''
         result = subprocess.run(['node', '-e', script, str(frontend)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -103,20 +103,21 @@ const base = {
 };
 // No availability field at all (a job this field predates): the original
 // six entries render as plain links, same as before this field existed --
-// but the four newer ones (which that job necessarily predates too) render
-// as "not available", never a link to a PNG that job's own export never
-// wrote.
+// but the six newer ones (which that job necessarily predates too) render
+// as "not available", never a link to a PNG/docx that job's own export
+// never wrote.
 renderArchive(base);
-assert.equal($('archive-downloads').children.length, 11);
+assert.equal($('archive-downloads').children.length, 12);
 // META order (fixed in app.js): 0 summary, 1 report, 2 pressure_plot,
 // 3 fs_plot, 4 pressure_csv, 5 fs_csv -- the original six, legacy-safe --
 // then 6 residual_normality_plot, 7 sensor_residuals_plot, 8 metrics_plot,
-// 9 parity_plot, 10 workbook -- the five added once this field already existed.
+// 9 parity_plot, 10 workbook, 11 docx_report -- the six added once this
+// field already existed (docx_report newest of all).
 const children = $('archive-downloads').children;
 for (let i = 0; i <= 5; i++) {
   assert.equal(children[i].children[0].href !== undefined, true, `expected a link at legacy index ${i}`);
 }
-for (let i = 6; i <= 10; i++) {
+for (let i = 6; i <= 11; i++) {
   assert.equal(children[i].children[0].href, undefined, `expected no link at new index ${i}`);
   assert.match(children[i].children[0].textContent, /not available/);
   assert.equal(children[i].children[0].className, 'archive-artifact-unavailable');
@@ -129,6 +130,7 @@ withAvailability.archive_artifact_availability = {
   residual_normality_plot: {available: false, reason: 'scipy is not installed, or is ABI-incompatible with numpy, on this host'},
   sensor_residuals_plot: {available: true, reason: null},
   workbook: {available: true, reason: null},
+  docx_report: {available: true, reason: null},
 };
 renderArchive(withAvailability);
 const items = $('archive-downloads').children;
@@ -142,6 +144,9 @@ assert.match(availableLi.children[0].href, /sensor_residuals_plot$/);
 const workbookLi = items[10];  // workbook, explicitly available: true.
 assert.match(workbookLi.children[0].href, /\/archive\/workbook$/);
 assert.equal(workbookLi.children[0].textContent, 'Source-comparison workbook (XLSX)');
+const docxLi = items[11];  // docx_report, explicitly available: true.
+assert.match(docxLi.children[0].href, /\/archive\/docx_report$/);
+assert.equal(docxLi.children[0].textContent, 'Narrative report (DOCX)');
 // An entry marked unavailable with NO reason still gets clear text, just
 // without a parenthetical -- never a fabricated reason.
 const noReason = structuredClone(base);

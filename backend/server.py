@@ -64,6 +64,13 @@ ARCHIVE_ARTIFACTS = {
     # reason, never a fabricated specific one).
     'workbook': ('validation_data.xlsx',
                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    # The narrative Word report (validation/a1_report_writer.write_public_report, via
+    # a1_archived_workflow.build_and_save_report's own docx opt-in). Same discipline as
+    # 'workbook' exactly: resolved_config's own workflow_config.docx (strict bool, default
+    # False) decides whether this exists, never a client-supplied/per-request choice; a job
+    # that did not request it, or one predating this feature, simply has no docx_report.
+    'docx_report': ('docx/a1_narrative_report.docx',
+                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
 }
 
 
@@ -227,7 +234,9 @@ class Jobs:
                                      'validation/a1_fs_protocol.py', 'validation/a1_hydrology_protocol.py',
                                      'validation/analytical_reference.py', 'validation/case_report.py',
                                      'validation/external_cases.py', 'validation/reference_history.py',
-                                     'validation/a1_workbook.py')},
+                                     'validation/a1_workbook.py', 'validation/a1_report_writer.py',
+                                     'validation/a1_report_context.py', 'validation/a1_narrative_report.py',
+                                     'validation/a1_report_lib.py', 'validation/a1_pressure_report_figure.py')},
                     'ohq_hydrology_requested': False,
                 })
             else:
@@ -347,17 +356,19 @@ class Jobs:
         # Per Codex's 390 review: resolved_config is passed through exactly as
         # resolve_entry returned it and current_identity above already checked
         # it -- never a patched copy. xlsx (the one nine-sheet source-
-        # comparison workbook) is therefore the registered catalog entry's own
-        # workflow_config.xlsx, strict bool default False (validate_config
-        # already enforced this during resolve_entry's own preflight above),
-        # not a value this dispatch method invents. An operator who wants the
-        # workbook built by default for a given portal entry registers
-        # workflow_config.xlsx=true on that catalog entry explicitly; the
-        # browser itself still only ever sends case_id/run_id. A job whose
-        # entry did not request it, or one predating this feature entirely,
-        # both simply have no workbook, exactly like a job predating any
-        # other one of these fixed artifacts (see archive_artifact_
-        # availability's existing legacy-job handling).
+        # comparison workbook) and docx (the narrative Word report) are
+        # therefore the registered catalog entry's own workflow_config.xlsx/
+        # workflow_config.docx, each a strict bool default False (validate_
+        # config already enforced this during resolve_entry's own preflight
+        # above), never a value this dispatch method invents. An operator who
+        # wants either built by default for a given portal entry registers
+        # workflow_config.xlsx=true/workflow_config.docx=true on that catalog
+        # entry explicitly; the browser itself still only ever sends case_id/
+        # run_id. A job whose
+        # entry did not request either, or one predating these features
+        # entirely, simply has no workbook/docx_report, exactly like a job
+        # predating any other one of these fixed artifacts (see archive_
+        # artifact_availability's existing legacy-job handling).
         report, archive_dir = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
         failed = {name: status for name, status in report['software_stage_status'].items()
                   if status['status'] != 'ok'}
@@ -448,15 +459,21 @@ def handler_for(jobs):
                         if parts[3] == 'result' and item['state'] != 'completed':
                             return self.send(409, {'error': 'Results are not available.'})
                         data = json.loads((jobs.folder / parts[2] / f'{parts[3]}.json').read_text())
-                        if parts[3] == 'result' and 'archive_artifact_availability' not in data:
-                            # A completed archived job whose saved result.json predates
-                            # this field entirely (Codex's 378 review): hydrate it here,
-                            # at serve time, from that job's own current archive files --
-                            # never inventing availability for a file its export never
-                            # wrote, and never rewriting the job's own stored result.json
-                            # (the file on disk stays exactly what that job actually
-                            # produced). A non-archived job never has an archive/
-                            # subfolder, so this is a no-op for it.
+                        if parts[3] == 'result' and (set(ARCHIVE_ARTIFACTS) -
+                                                      set(data.get('archive_artifact_availability', {}))):
+                            # A completed archived job whose saved result.json either predates
+                            # this field entirely (Codex's 378 review), or has it but predates
+                            # a since-added ARCHIVE_ARTIFACTS entry (the field exists but is
+                            # missing that entry's own key -- e.g. docx_report, added after
+                            # this job ran): hydrate/refresh it here, at serve time, from that
+                            # job's own current archive files -- never inventing availability
+                            # for a file its export never wrote, and never rewriting the job's
+                            # own stored result.json (the file on disk stays exactly what that
+                            # job actually produced). Recomputing wholesale rather than only
+                            # merging in the missing keys is safe: every already-present key's
+                            # own is_file() fact is unchanged, so it recomputes identically. A
+                            # non-archived job never has an archive/ subfolder, so this is a
+                            # no-op for it.
                             archive_dir = jobs.folder / parts[2] / 'archive'
                             if archive_dir.is_dir():
                                 data = dict(data, archive_artifact_availability=

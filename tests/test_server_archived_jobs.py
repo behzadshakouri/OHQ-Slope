@@ -412,16 +412,25 @@ class SubmitDispatchTests(unittest.TestCase):
                 # is now part of the declared code-source hashes too, now that it can
                 # actually participate in a (per-entry opt-in) archived job's export.
                 self.assertIn('validation/a1_workbook.py', provenance['source_sha256'])
+                # Same treatment for the narrative-report writer's own module chain, now
+                # that it too can participate in a (per-entry opt-in) archived job's export.
+                for name in ('validation/a1_report_writer.py', 'validation/a1_report_context.py',
+                             'validation/a1_narrative_report.py', 'validation/a1_report_lib.py',
+                             'validation/a1_pressure_report_figure.py'):
+                    self.assertIn(name, provenance['source_sha256'])
                 # Codex 328 item 2: the accepted export writers actually ran, into this
                 # job's own contained archive/ subfolder -- every fixed artifact ID maps
                 # to a real file, not merely a key build_and_save_report happened to name.
-                # 'workbook' is excluded: per Codex's 390 review, REAL_CATALOG's own entry
-                # does not register workflow_config.xlsx, so this job never builds one --
-                # see test_post_archived_job_with_xlsx_true_opt_in_includes_workbook in
-                # tests/test_server_archived_jobs.py for the explicit opt-in, positive case.
+                # 'workbook'/'docx_report' are excluded: per Codex's 390 review (and the
+                # same opt-in discipline for docx), REAL_CATALOG's own entry registers
+                # neither workflow_config.xlsx nor workflow_config.docx, so this job never
+                # builds either -- see test_post_archived_job_with_xlsx_true_opt_in_
+                # includes_workbook/test_post_archived_job_with_docx_true_opt_in_includes_
+                # docx_report in tests/test_server_archived_jobs.py for the explicit
+                # opt-in, positive cases.
                 archive_dir = jobs.folder / job['id'] / 'archive'
                 for artifact_id, (relative, _mime) in ARCHIVE_ARTIFACTS.items():
-                    if artifact_id == 'workbook':
+                    if artifact_id in ('workbook', 'docx_report'):
                         self.assertFalse((archive_dir / relative).is_file(), f'{artifact_id} ({relative})')
                         continue
                     self.assertTrue((archive_dir / relative).is_file(), f'{artifact_id} ({relative}) missing')
@@ -429,10 +438,11 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertEqual(result['export_status']['fs_protocol'], 'exported')
                 # Codex 372 item 2: every artifact is genuinely present for a real,
                 # fully-completed job on a host where scipy is installed -- no
-                # entry reports available=False with no file missing. 'workbook' is
-                # again excluded for the same not-requested-by-this-entry reason above.
+                # entry reports available=False with no file missing. 'workbook'/
+                # 'docx_report' are again excluded for the same not-requested-by-this-
+                # entry reason above.
                 for artifact_id, entry in result['archive_artifact_availability'].items():
-                    if artifact_id == 'workbook':
+                    if artifact_id in ('workbook', 'docx_report'):
                         self.assertFalse(entry['available'], artifact_id)
                         continue
                     self.assertTrue(entry['available'], artifact_id)
@@ -624,6 +634,12 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # for the explicit opt-in case.
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/workbook")
         self.assertEqual(code, 404)
+        # Same strict per-entry opt-in default for the narrative Word report
+        # (docx_report): REAL_CATALOG's entry does not register workflow_
+        # config.docx either, so this completed job has no docx_report. See
+        # test_post_archived_job_with_docx_true_opt_in_includes_docx_report below.
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/docx_report")
+        self.assertEqual(code, 404)
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_csv")
         self.assertEqual(code, 200)
         self.assertIn(b',', body)
@@ -645,14 +661,15 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # fine -- confirming do_GET's own is_file() gate (never a client-
         # supplied availability flag) is what actually protects a real legacy
         # job, not merely something this test fabricates in isolation.
-        # 'workbook' is deliberately not unlinked here -- this job's entry never
-        # requested xlsx (see the 404 assertion above), so it was never written
-        # in the first place; it is still exercised below as a "not present"
-        # case, just one that was never-built rather than removed-after-the-fact.
+        # 'workbook'/'docx_report' are deliberately not unlinked here -- this job's
+        # entry never requested xlsx or docx (see the 404 assertions above), so
+        # neither was ever written in the first place; both are still exercised
+        # below as a "not present" case, just never-built rather than
+        # removed-after-the-fact.
         new_artifact_ids = ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot',
-                            'workbook')
+                            'workbook', 'docx_report')
         for artifact_id in new_artifact_ids:
-            if artifact_id == 'workbook':
+            if artifact_id in ('workbook', 'docx_report'):
                 continue
             relative, _mime = ARCHIVE_ARTIFACTS[artifact_id]
             (self.jobs.folder / job['id'] / 'archive' / relative).unlink()
@@ -759,6 +776,83 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         self.assertEqual(body[:4], b'PK\x03\x04')  # zip/xlsx magic, not a stub.
         code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
         self.assertTrue(result['archive_artifact_availability']['workbook']['available'])
+
+    def test_post_archived_job_with_docx_true_opt_in_includes_docx_report(self):
+        """Same opt-in regression category as the xlsx test above, for the
+        narrative Word report: a catalog entry that explicitly registers
+        workflow_config.docx=true gets the docx_report artifact built, over
+        the same real, read-only reference run REAL_CATALOG itself points
+        at, under a new run_id this test registers in its own temp catalog
+        -- the production Dropbox catalog file is never written to."""
+        real_catalog = archived_catalog.load_catalog(REAL_CATALOG)
+        real_entry = real_catalog['entries'][('a1_reference', 'seed7')]
+        opt_in_entry = dict(real_entry, run_id='seed7_docx_opt_in',
+                             workflow_config=dict(real_entry['workflow_config'], docx=True))
+        catalog_path = Path(self.temp.name) / 'docx_opt_in_catalog.json'
+        write_json(catalog_path, dict(schema=archived_catalog.CATALOG_SCHEMA, cases=[opt_in_entry]))
+        self._start(catalog=archived_catalog.load_catalog(catalog_path))
+        code, job = self.request('POST', '/api/jobs',
+                                  dict(analysis='archived_a1_audit', case_id='a1_reference',
+                                       run_id='seed7_docx_opt_in'))
+        self.assertEqual(code, 202)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            item = self.jobs.get(job['id'])
+            if item['state'] not in ('queued', 'running'):
+                break
+            time.sleep(.01)
+        else:
+            self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/docx_report")
+        self.assertEqual(code, 200)
+        self.assertEqual(body[:4], b'PK\x03\x04')  # zip/docx magic (docx is a zip container too), not a stub.
+        code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertTrue(result['archive_artifact_availability']['docx_report']['available'])
+        provenance_code, provenance = self.request('GET', f"/api/jobs/{job['id']}/provenance")
+        for name in ('validation/a1_report_writer.py', 'validation/a1_report_context.py',
+                     'validation/a1_narrative_report.py', 'validation/a1_report_lib.py',
+                     'validation/a1_pressure_report_figure.py'):
+            self.assertIn(name, provenance['source_sha256'])
+
+    def test_stale_archive_artifact_availability_missing_a_newer_key_is_refreshed(self):
+        """A job executed after the 378 hydration fix existed, but before
+        docx_report was added to ARCHIVE_ARTIFACTS, has a result.json whose
+        archive_artifact_availability field is fully PRESENT -- just missing
+        the docx_report key specifically, never having computed it. The
+        narrower 'field not in data' hydration check this guards against
+        would treat that as already up to date and never refresh it, so the
+        frontend would see no entry for docx_report at all (not even an
+        explicit unavailable) rather than the dead-link/default-unavailable
+        case ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA exists to prevent."""
+        self._start(catalog=archived_catalog.load_catalog(REAL_CATALOG))
+        code, job = self.request('POST', '/api/jobs',
+                                  dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+        self.assertEqual(code, 202)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            item = self.jobs.get(job['id'])
+            if item['state'] not in ('queued', 'running'):
+                break
+            time.sleep(.01)
+        else:
+            self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        result_path = self.jobs.folder / job['id'] / 'result.json'
+        stored = json.loads(result_path.read_text())
+        self.assertIn('docx_report', stored['archive_artifact_availability'])  # genuinely present before the edit
+        del stored['archive_artifact_availability']['docx_report']
+        self.assertNotIn('docx_report', stored['archive_artifact_availability'])
+        result_path.write_text(json.dumps(stored))
+        code, hydrated = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertEqual(code, 200)
+        self.assertIn('docx_report', hydrated['archive_artifact_availability'])
+        self.assertFalse(hydrated['archive_artifact_availability']['docx_report']['available'])
+        # Every already-present key must still read exactly as it did before the refresh.
+        for artifact_id, info in stored['archive_artifact_availability'].items():
+            self.assertEqual(hydrated['archive_artifact_availability'][artifact_id], info, artifact_id)
+        # The hydration must never rewrite the job's own stored result.json.
+        self.assertNotIn('docx_report', json.loads(result_path.read_text())['archive_artifact_availability'])
 
     def test_archive_artifact_unavailable_before_completion_and_after_cancel(self):
         """Required test category from A21/328 item 2: cancel/not-completed
