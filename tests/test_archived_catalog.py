@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from backend.archived_catalog import CATALOG_SCHEMA, CatalogError, list_entries, load_catalog, resolve_entry
 from validation.a1_archived_workflow import run_workflow
+from validation.a1_calibration_objective import decode_parameters
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
 
@@ -19,6 +20,25 @@ def _make_run(folder, case_id=A1_CASE, rows=(), backend='test'):
     write_history(folder / 'history.csv', list(rows))
     write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend=backend,
                state='completed', history_sha256=sha256(folder / 'history.csv')))
+    return folder
+
+
+def _make_run_with_snapshot(folder, case_id=A1_CASE, rows=()):
+    """Like _make_run, but also writes a source_snapshot/params_A1.json and
+    the manifest's own source_sha256 for it -- what ArchivedHistoryBackend
+    (and so check_declared_provenance's preflight use in resolve_entry)
+    requires. Only the two tests that exercise that preflight need this;
+    every other test in this file uses the lighter _make_run."""
+    folder = Path(folder)
+    folder.mkdir(parents=True)
+    write_history(folder / 'history.csv', list(rows))
+    snapshot_dir = folder / 'source_snapshot'
+    snapshot_dir.mkdir()
+    snapshot_path = snapshot_dir / 'params_A1.json'
+    write_json(snapshot_path, dict(full=decode_parameters([1.0] * 8), split=decode_parameters([1.0] * 8)))
+    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend='test', state='completed',
+               history_sha256=sha256(folder / 'history.csv'),
+               source_sha256={'params_A1.json': sha256(snapshot_path)}))
     return folder
 
 
@@ -366,6 +386,68 @@ class ResolveEntryTests(unittest.TestCase):
             catalog = {'schema': CATALOG_SCHEMA, 'entries': {('case_a', 'run_a'): entry}}
             with self.assertRaisesRegex(CatalogError, 'candidate_u'):
                 resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_declared_provenance_is_unchecked_when_not_declared(self):
+        """The common case (no parameter_provenance/candidate_parameters
+        declared, true of every entry registered so far) must not require a
+        source_snapshot/params_A1.json to exist -- confirms the plain
+        _make_run fixture (used by nearly every other test here, with no
+        snapshot) keeps resolving exactly as before this tick's preflight
+        addition."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            resolve_entry(catalog, 'case_a', 'run_a')  # must not raise
+
+    def test_codex_328_probe_wrong_declared_provenance_rejected_before_queueing(self):
+        """Exact Codex 328 probe (see Progress/328's
+        wrong_bound_candidate_catalog.json/binding_preflight_probe.json): a
+        declared parameter_provenance with an all-zero hash and a wrong
+        variant was listed available=True -- actually running it correctly
+        fails the stage (calib.run_task's own check_declared_provenance
+        catches it), but only once a job was already queued. Now caught at
+        resolve_entry/list_entries, before that."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            config['calibration_stages']['full_26h']['parameter_provenance'] = dict(
+                sha256='0' * 64, variant='WRONG')
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'declared provenance'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+            listed = list_entries(catalog)[0]
+            self.assertFalse(listed['available'])
+            self.assertIn('declared provenance', listed['detail'])
+
+    def test_codex_328_probe_wrong_declared_candidate_parameters_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            config['calibration_stages']['split_20h']['candidate_parameters'] = dict(
+                decode_parameters([0.5] * 8), Ks=99.0)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'declared provenance'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_correctly_declared_provenance_still_resolves(self):
+        """A declaration that is actually correct must not be rejected --
+        this preflight verifies a declaration against reality, it does not
+        simply forbid declaring one."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run_with_snapshot(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            actual_hash = sha256(run_dir / 'source_snapshot' / 'params_A1.json')
+            config = _workflow_config()
+            config['calibration_stages']['full_26h']['parameter_provenance'] = dict(
+                sha256=actual_hash, variant='full')
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            resolve_entry(catalog, 'case_a', 'run_a')  # must not raise
 
     def test_resolved_config_is_directly_usable_by_run_workflow(self):
         with TemporaryDirectory() as temp:
