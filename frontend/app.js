@@ -656,6 +656,19 @@ function showArchiveResult(data) {
     summary.all_known_source_criteria_pass === false ? 'One or more known source criteria FAIL.' :
     'Source-criteria coverage is incomplete; pass/fail is not fully known.';
   $('archive-scientific').textContent = `${passText} ${summary.criteria_evaluated_count} of ${summary.expected_criteria_count} expected criteria evaluated.`;
+  // paper_analytical_0_26 is deliberately kept OUT of the 12-criterion
+  // summary above (Codex 342/346) -- shown here as its own always-visible
+  // line so a configured failure is never hidden behind a global pass.
+  const pa = summary.paper_analytical_0_26;
+  const analyticalEl = $('archive-analytical');
+  analyticalEl.hidden = !pa.enabled;
+  if (pa.enabled) {
+    analyticalEl.textContent = `Paper analytical reference (Fig. 15 analytical vs. measured, n=${pa.n}): ` +
+      (pa.passed ? 'PASSES' : 'FAILS') + ` the max-relative-error threshold (max rel ${pa.max_rel_pct.toFixed(1)}%, ` +
+      `RMSE ${pa.rmse.toFixed(3)}). Source sha256 ${pa.source_sha256.slice(0,12)}\u2026 -- see Full report (JSON) ` +
+      'and FS-period statistics (CSV) below.';
+    analyticalEl.style.color = pa.passed ? '' : '#a4482c';
+  }
   const gaps = $('archive-gaps');
   gaps.replaceChildren();
   const gapEntries = [
@@ -762,6 +775,7 @@ async function openJob(id) {
   // queued/running or that fails/is cancelled rather than completing (Codex's
   // 340/A27 review, reproduced directly with a synthetic DOM before this fix).
   $('archive-execution').textContent='';$('archive-scientific').textContent='';
+  $('archive-analytical').textContent='';$('archive-analytical').hidden=true;$('archive-analytical').style.color='';
   $('archive-gaps').replaceChildren();$('archive-stages').replaceChildren();$('archive-downloads').replaceChildren();
   $('empty').firstElementChild.textContent='Waiting for results from this run.';
   await poll(id, version);
