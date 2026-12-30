@@ -391,8 +391,8 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def _start(self, catalog=None):
-        self.jobs = Jobs(Path(self.temp.name) / 'jobs', catalog=catalog)
+    def _start(self, catalog=None, folder=None):
+        self.jobs = Jobs(folder or Path(self.temp.name) / 'jobs', catalog=catalog)
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler_for(self.jobs))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -504,39 +504,67 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         finally:
             gate.set()
 
-    def test_archive_route_rejects_a_symlinked_archive_directory(self):
-        """Codex's 336 review: a synthetic completed-job folder whose own
-        `archive` entry is a symlink pointing outside the jobs folder (its
-        own marker file at the target) was served with 200 and the
-        marker's content -- resolving archive_dir before comparing it to
-        the resolved artifact_path follows the symlink AT THAT COMPONENT,
-        silently moving the containment baseline to wherever it points, so
-        the (already-resolved) artifact_path trivially satisfies "inside
-        archive_dir". Reproduced exactly (confirmed 200/marker-content
-        before this fix) and fixed by rejecting outright, before any
-        resolve(), when archive_dir itself (unresolved) is a symlink. Not
-        reachable by a normal client (build_and_save_report's own
-        new_output always does mkdir(parents=True, exist_ok=False), which
-        can never produce nor tolerate a pre-existing symlink there) --
-        this is a defense-in-depth regression test against the serving
-        code trusting that invariant, built the same way Codex's probe
-        did: a synthetic job entry, entirely outside the real submit/
-        execute pipeline."""
-        self._start(catalog=None)
-        job_id = 'f' * 32
-        job_dir = self.jobs.folder / job_id
-        job_dir.mkdir(parents=True)
-        outside = Path(self.temp.name) / 'outside_evil'
-        (outside / 'fs_protocol').mkdir(parents=True)
-        (outside / 'fs_protocol' / 'fs_period_view.png').write_bytes(b'CONTROLLED-OUTSIDE-JOB')
-        (job_dir / 'archive').symlink_to(outside, target_is_directory=True)
-        with self.jobs.lock:
-            self.jobs.items[job_id] = {'id': job_id, 'state': 'completed', 'progress': 1,
-                'mode': 'archived_a1_audit', 'samples': 1,
-                'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Results ready.'}
-        code, body = self.request('GET', f'/api/jobs/{job_id}/archive/fs_plot')
-        self.assertEqual(code, 404)
-        self.assertEqual(body, {'error': 'Not found.'})
+    def test_archive_route_rejects_a_symlink_at_any_level_of_the_chain(self):
+        """Codex's 336 review, then A25's fuller guidance: a synthetic
+        completed-job folder with its `archive` entry a symlink pointing
+        outside the jobs folder (its own marker file at the target) was
+        served 200 with the marker's content -- resolving archive_dir
+        before comparing it to the resolved artifact_path follows the
+        symlink AT THAT COMPONENT, silently moving the containment
+        baseline to wherever it points. A25 pointed out the first fix
+        (checking only archive_dir.is_symlink()) still missed the SAME
+        flaw one level up: the JOB directory itself being a symlink
+        ("guard jobs root -> job root -> archive -> artifact... test
+        root/stage/leaf escapes"). Each of the three positions below is
+        reproduced and confirmed independently: before the walking fix,
+        the job-dir and stage-dir cases also returned 200 with their own
+        marker (archive-dir alone had already been fixed); a genuine,
+        no-symlink job is confirmed unaffected by a separate existing
+        test (test_post_archived_job_end_to_end_over_http). Not reachable
+        by a normal client at any of these three levels (job directories
+        are created once by a plain folder.mkdir() in submit(), and
+        build_and_save_report's own new_output always does
+        mkdir(parents=True, exist_ok=False), which can never produce nor
+        tolerate a pre-existing symlink) -- this is a defense-in-depth
+        regression test against the serving code trusting either
+        invariant, built the same way Codex's probe did: a synthetic job
+        entry, entirely outside the real submit/execute pipeline."""
+        def build_job_level_symlink(jobs_folder, job_id, outside):
+            (outside / 'archive' / 'fs_protocol').mkdir(parents=True)
+            (outside / 'archive' / 'fs_protocol' / 'fs_period_view.png').write_bytes(b'JOB-LEVEL-ESCAPE')
+            (jobs_folder / job_id).symlink_to(outside, target_is_directory=True)
+
+        def build_archive_level_symlink(jobs_folder, job_id, outside):
+            (jobs_folder / job_id).mkdir(parents=True)
+            (outside / 'fs_protocol').mkdir(parents=True)
+            (outside / 'fs_protocol' / 'fs_period_view.png').write_bytes(b'ARCHIVE-LEVEL-ESCAPE')
+            (jobs_folder / job_id / 'archive').symlink_to(outside, target_is_directory=True)
+
+        def build_stage_level_symlink(jobs_folder, job_id, outside):
+            (jobs_folder / job_id / 'archive').mkdir(parents=True)
+            outside.mkdir(parents=True, exist_ok=True)
+            (outside / 'fs_period_view.png').write_bytes(b'STAGE-LEVEL-ESCAPE')
+            (jobs_folder / job_id / 'archive' / 'fs_protocol').symlink_to(outside, target_is_directory=True)
+
+        for label, build in [('job', build_job_level_symlink), ('archive', build_archive_level_symlink),
+                              ('stage', build_stage_level_symlink)]:
+            with self.subTest(level=label):
+                # A fresh jobs folder per level, so one level's leftover directories
+                # never confuse the next; each server is independent and addCleanup
+                # stops all of them (one per _start() call) at teardown.
+                self._start(catalog=None, folder=Path(self.temp.name) / f'jobs_{label}')
+                # Must be valid hex (ID = r'^[0-9a-f]{32}$') or the route never matches
+                # at all and any 404 would be vacuous -- not a label-derived letter.
+                job_id = {'job': 'a', 'archive': 'b', 'stage': 'c'}[label] * 32
+                outside = Path(self.temp.name) / f'outside_{label}'
+                build(self.jobs.folder, job_id, outside)
+                with self.jobs.lock:
+                    self.jobs.items[job_id] = {'id': job_id, 'state': 'completed', 'progress': 1,
+                        'mode': 'archived_a1_audit', 'samples': 1,
+                        'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Results ready.'}
+                code, body = self.request('GET', f'/api/jobs/{job_id}/archive/fs_plot')
+                self.assertEqual(code, 404, f'{label}-level symlink escape was not rejected: {body}')
+                self.assertEqual(body, {'error': 'Not found.'})
 
     def test_post_unknown_selector_returns_400(self):
         run_dir = _minimal_run(Path(self.temp.name) / 'run')

@@ -41,6 +41,23 @@ ARCHIVE_ARTIFACTS = {
 }
 
 
+def no_symlink_path(root, *segments):
+    """Walks from `root` through each of `segments` in turn, rejecting (False)
+    if any intermediate or final component along the way is itself a symlink
+    -- so a symlink anywhere in the chain (not just at the final component)
+    can never be silently followed and trusted by a later os.path.resolve().
+    Does not require the path to exist -- a missing component is simply not
+    a symlink, and the caller's own existence check (is_file()) still
+    applies afterward; this function only answers "was every step along
+    this specific chain a real, non-symlinked entry", not "does it exist"."""
+    current = Path(root)
+    for segment in segments:
+        current = current / segment
+        if current.is_symlink():
+            return False
+    return True
+
+
 def write_json(path, data):
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(data, indent=2, allow_nan=False) + '\n')
@@ -355,24 +372,30 @@ def handler_for(jobs):
                         if parts[4] not in ARCHIVE_ARTIFACTS:
                             return self.send(404, {'error': 'Not found.'})
                         relative, mime = ARCHIVE_ARTIFACTS[parts[4]]
-                        archive_dir = jobs.folder / parts[2] / 'archive'
-                        if archive_dir.is_symlink():
-                            # Resolving archive_dir before comparing (the naive version of
-                            # this check) follows a symlink AT THIS COMPONENT itself, which
-                            # silently shifts the containment baseline to wherever it points
-                            # -- an artifact_path built from that same resolved base then
-                            # trivially satisfies "is inside archive_dir", even though the
-                            # job's own archive/ was never really a directory at all. Caught
-                            # by Codex's 336 review (a synthetic job folder, own marker file,
-                            # archive/ itself a symlink to outside the job folder -- served
-                            # 200 with the marker's content before this check existed, now
-                            # 404). build_and_save_report's own new_output always calls
-                            # mkdir(parents=True, exist_ok=False), which can never produce a
-                            # symlink and fails if one already occupies that path, so a
-                            # genuinely completed job's archive/ is never a symlink; this
+                        if not no_symlink_path(jobs.folder, parts[2], 'archive', *Path(relative).parts):
+                            # Resolving archive_dir (or the final artifact path) before
+                            # comparing -- the naive version of this check -- follows a
+                            # symlink at ANY component along the way (the job's own
+                            # directory, its archive/ subfolder, or a stage subfolder) and
+                            # silently shifts the containment baseline to wherever it
+                            # points, so an artifact_path built from that same shifted
+                            # base then trivially satisfies "is inside archive_dir", even
+                            # though the job's own archive/ was never really there at all.
+                            # Caught by Codex's 336/A25 review (a synthetic job folder, own
+                            # marker file, first with just archive/ itself a symlink, then
+                            # -- A25's fuller "jobs root -> job root -> archive ->
+                            # artifact" guidance -- with the JOB directory itself a
+                            # symlink, which a check only at the archive/ level still
+                            # missed): both served 200 with the marker's content before
+                            # this walk existed, now 404. Neither is reachable through
+                            # this server's own normal job lifecycle (job directories are
+                            # created once by a plain folder.mkdir() in submit(), and
+                            # build_and_save_report's own new_output always does
+                            # mkdir(parents=True, exist_ok=False), which can never produce
+                            # nor tolerate a pre-existing symlink at either level) -- this
                             # still never trusts that invariant from the serving side.
                             return self.send(404, {'error': 'Not found.'})
-                        archive_dir = archive_dir.resolve()
+                        archive_dir = (jobs.folder / parts[2] / 'archive').resolve()
                         artifact_path = (archive_dir / relative).resolve()
                         if archive_dir not in artifact_path.parents or not artifact_path.is_file():
                             return self.send(404, {'error': 'Not found.'})
