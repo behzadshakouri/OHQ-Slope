@@ -698,9 +698,16 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         REAL_CATALOG's entry does not request xlsx, so _load_openpyxl must
         never even be called for this job -- made unavailable here to prove
         that, not merely to assume it from the absent-workbook assertion in
-        test_post_archived_job_end_to_end_over_http above."""
+        test_post_archived_job_end_to_end_over_http above. Per Codex's own
+        test-quality correction (supervisor log, 30 December): the actual
+        readiness-probe call site inside a1_archived_workflow.build_and_
+        save_report resolves `_load_openpyxl` from THAT module's own
+        namespace (`from validation.case_report import _load_openpyxl`,
+        a separate name binding -- patching validation.a1_workbook's own
+        same-named import, a different call site used only by
+        write_validation_workbook, would not have intercepted it)."""
         self._start(catalog=archived_catalog.load_catalog(REAL_CATALOG))
-        with mock.patch('validation.a1_workbook._load_openpyxl',
+        with mock.patch('validation.a1_archived_workflow._load_openpyxl',
                          side_effect=ValueError('openpyxl must not be probed for a job that never requested xlsx')):
             code, job = self.request('POST', '/api/jobs',
                                       dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
