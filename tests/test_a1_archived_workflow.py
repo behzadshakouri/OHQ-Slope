@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import openpyxl
+from docx import Document
 
 from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, EXPECTED_CRITERIA_COUNT,
     EXPECTED_FS_PERIODS, EXPECTED_HYDROLOGY_SENSORS, _run_stage, _scientific_summary,
@@ -530,6 +531,25 @@ class ConfigValidationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'xlsx must be a plain boolean', msg=repr(bad)):
                     run_workflow(config)
 
+    def test_docx_is_an_accepted_optional_root_key(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            validate_config(dict(_workflow_config(run_dir), docx=True))  # must not raise
+            validate_config(dict(_workflow_config(run_dir), docx=False))  # must not raise
+            validate_config(_workflow_config(run_dir))  # absent entirely: must not raise
+
+    def test_docx_must_be_an_exact_bool_not_merely_truthy_or_falsy(self):
+        # Same bool-strictness bug class as xlsx (Codex's 386 review), closed here
+        # for docx before it was ever given its own opt-in.
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            for bad in ('false', 0, 1, [], {}, 'true', None):
+                config = dict(_workflow_config(run_dir), docx=bad)
+                with self.assertRaisesRegex(ValueError, 'docx must be a plain boolean', msg=repr(bad)):
+                    validate_config(config)
+                with self.assertRaisesRegex(ValueError, 'docx must be a plain boolean', msg=repr(bad)):
+                    run_workflow(config)
+
 
 class SeedAndExportConsistencyTests(unittest.TestCase):
     """Codex 310: with a non-default bootstrap_seed, the consolidated
@@ -964,6 +984,40 @@ class RealArchivedWorkflowTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'openpyxl'):
                     build_and_save_report(self._real_workflow_config(xlsx=True), xlsx_out)
                 self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
+
+    def test_docx_is_opt_in_and_adds_the_narrative_word_report(self):
+        with TemporaryDirectory() as tmp:
+            _, without = build_and_save_report(self._real_workflow_config(), Path(tmp)/'without')
+            self.assertFalse((without/'docx').exists())
+            self.assertNotIn('docx', json.loads((without/'workflow_report.json').read_text())['export_status'])
+
+            report, with_docx = build_and_save_report(self._real_workflow_config(docx=True), Path(tmp)/'with')
+            docx_path = with_docx/'docx'/'a1_narrative_report.docx'
+            self.assertTrue(docx_path.is_file())
+            self.assertEqual(report['artifact_locations']['docx'], 'docx/a1_narrative_report.docx')
+            self.assertEqual(report['export_status']['docx'], 'exported')
+            document = Document(str(docx_path))
+            self.assertEqual([p.text for p in document.paragraphs if p.style.name.startswith('Heading 1')][:2],
+                              ['1. Introduction and objective', '2. Reference experiment and data'])
+            self.assertEqual(len(document.tables), 7)
+            self.assertEqual(len(document.inline_shapes), 6)
+
+    def test_missing_python_docx_blocks_only_the_requested_report_before_output_created(self):
+        # _DOCX_IMPORT_ERROR is cached once at a1_report_lib's own import (see that
+        # module's docstring) -- already-successful by the time this test runs, so
+        # (unlike openpyxl's per-call _load_openpyxl probe above) simulating "docx
+        # was missing" means patching that cached sentinel directly, not sys.modules.
+        with TemporaryDirectory() as tmp:
+            with mock.patch('validation.a1_report_lib._DOCX_IMPORT_ERROR', ImportError('no module named docx')):
+                default_out = Path(tmp)/'out_default'
+                _, output = build_and_save_report(self._real_workflow_config(), default_out)  # docx not requested
+                self.assertTrue((output/'workflow_report.json').is_file())
+                self.assertFalse((output/'docx').exists())
+
+                docx_out = Path(tmp)/'out_docx'
+                with self.assertRaisesRegex(ValueError, 'python-docx'):
+                    build_and_save_report(self._real_workflow_config(docx=True), docx_out)
+                self.assertFalse(docx_out.exists())  # nothing created on the readiness failure
 
 
 if __name__ == '__main__':

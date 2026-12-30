@@ -42,6 +42,8 @@ from pathlib import Path
 from validation import a1_calibration_objective as calib
 from validation import a1_fs_protocol as fsprot
 from validation import a1_hydrology_protocol as hydro
+from validation.a1_report_lib import require_docx
+from validation.a1_report_writer import write_public_report
 from validation.a1_workbook import FILENAME as WORKBOOK_FILENAME, write_validation_workbook
 from validation.case_report import _load_openpyxl, load_run
 from validation.external_cases import A1_CASE, new_output
@@ -51,7 +53,14 @@ SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
 _TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv',
-                          'analytical_csv_expected_sha256', 'supplemental_reference', 'xlsx'}
+                          'analytical_csv_expected_sha256', 'supplemental_reference', 'xlsx', 'docx'}
+# The four stages a full narrative Word report needs populated and 'ok' -- identical to
+# a1_workbook.write_validation_workbook's own `required` set, and to every stage
+# a1_report_context.load_report_context re-verifies; kept as its own named constant here
+# (rather than importing a private name from either module) since the two coincide by the
+# word report's own actual data dependency, not because one module defers to the other's list.
+_DOCX_REQUIRED_STAGES = ('calibration_objective_full_26h', 'calibration_objective_split_20h',
+                          'hydrology_protocol', 'fs_protocol')
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -94,6 +103,10 @@ def validate_config(config):
         # any stage runs, closes that off for both the CLI (JSON config) and
         # any other caller.
         raise ValueError(f"xlsx must be a plain boolean (true/false), not {config['xlsx']!r}.")
+    if type(config.get('docx', False)) is not bool:
+        # Same bool-strictness bug class 386 found for xlsx, closed here before docx
+        # ever reaches build_and_save_report.
+        raise ValueError(f"docx must be a plain boolean (true/false), not {config['docx']!r}.")
     fsprot.check_analytical_identity_shape(config.get('analytical_csv'), config.get('analytical_csv_expected_sha256'),
                                             config.get('supplemental_reference'), 'Workflow config')
     declared = config.get('calibration_stages', {})
@@ -459,11 +472,24 @@ def build_and_save_report(config, output):
     written before workflow_report.json (the terminal completed
     manifest), so a later failure there can never leave behind a
     manifest claiming a requested export that was not actually
-    produced."""
+    produced.
+
+    config's docx (same strict-bool validation) mirrors this exactly for
+    the narrative Word report: python-docx readiness is probed (require_
+    docx) before new_output creates anything, the report is written into
+    its own docx/ subfolder (a1_report_writer.write_public_report, which
+    re-verifies this same already-computed report's provenance via
+    a1_report_context.load_report_context -- never a second scoring
+    pass) only once _DOCX_REQUIRED_STAGES are all 'ok' (silently
+    not_exported_stage_failed otherwise, same as the workbook), and
+    before workflow_report.json."""
     report = run_workflow(config)
     xlsx = config.get('xlsx', False)  # already strictly bool-checked by validate_config, inside run_workflow above
+    docx_requested = config.get('docx', False)  # already strictly bool-checked by validate_config, inside run_workflow above
     if xlsx:
         _load_openpyxl()  # readiness before any output exists: fail now, create nothing (case_report.py's own pattern)
+    if docx_requested:
+        require_docx()  # same readiness-before-output discipline, for the optional python-docx package
     run_dir = Path(config['run']).resolve()
     output = new_output(output, source=run_dir)
     stage_configs = report['stage_configs']
@@ -505,6 +531,19 @@ def build_and_save_report(config, output):
             artifact_locations['workbook'], export_status['workbook'] = WORKBOOK_FILENAME, 'exported'
         else:
             artifact_locations['workbook'], export_status['workbook'] = None, 'not_exported_stage_failed'
+
+    if docx_requested:
+        # Identical skip discipline to the workbook block above, over the identical
+        # four required stages (_DOCX_REQUIRED_STAGES) -- a1_report_context.
+        # load_report_context would itself raise on an incomplete stage, but that
+        # check is made here FIRST so a genuine stage/software failure surfaces once,
+        # as a not_exported_stage_failed export, never twice over as a second,
+        # report-shaped exception from build_and_save_report itself.
+        if all(report['software_stage_status'][stage]['status'] == 'ok' for stage in _DOCX_REQUIRED_STAGES):
+            docx_path = write_public_report(report, output/'docx')
+            artifact_locations['docx'], export_status['docx'] = f'docx/{docx_path.name}', 'exported'
+        else:
+            artifact_locations['docx'], export_status['docx'] = None, 'not_exported_stage_failed'
 
     final_report = dict(report, artifact_locations=artifact_locations, export_status=export_status)
     write_json(output/'effective_config.json', dict(input_config=config, resolved_stage_configs=stage_configs))
