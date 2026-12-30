@@ -355,7 +355,24 @@ def handler_for(jobs):
                         if parts[4] not in ARCHIVE_ARTIFACTS:
                             return self.send(404, {'error': 'Not found.'})
                         relative, mime = ARCHIVE_ARTIFACTS[parts[4]]
-                        archive_dir = (jobs.folder / parts[2] / 'archive').resolve()
+                        archive_dir = jobs.folder / parts[2] / 'archive'
+                        if archive_dir.is_symlink():
+                            # Resolving archive_dir before comparing (the naive version of
+                            # this check) follows a symlink AT THIS COMPONENT itself, which
+                            # silently shifts the containment baseline to wherever it points
+                            # -- an artifact_path built from that same resolved base then
+                            # trivially satisfies "is inside archive_dir", even though the
+                            # job's own archive/ was never really a directory at all. Caught
+                            # by Codex's 336 review (a synthetic job folder, own marker file,
+                            # archive/ itself a symlink to outside the job folder -- served
+                            # 200 with the marker's content before this check existed, now
+                            # 404). build_and_save_report's own new_output always calls
+                            # mkdir(parents=True, exist_ok=False), which can never produce a
+                            # symlink and fails if one already occupies that path, so a
+                            # genuinely completed job's archive/ is never a symlink; this
+                            # still never trusts that invariant from the serving side.
+                            return self.send(404, {'error': 'Not found.'})
+                        archive_dir = archive_dir.resolve()
                         artifact_path = (archive_dir / relative).resolve()
                         if archive_dir not in artifact_path.parents or not artifact_path.is_file():
                             return self.send(404, {'error': 'Not found.'})

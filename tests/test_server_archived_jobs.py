@@ -15,6 +15,7 @@ directly (that module's HTTPTests class holds several
 solve on this host) -- this file is entirely free of native OHQ, and can
 always be run as a whole without that risk.
 """
+from datetime import datetime, timezone
 import http.client
 import json
 from pathlib import Path
@@ -502,6 +503,40 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
             self.assertFalse((self.jobs.folder / job['id'] / 'archive').exists())
         finally:
             gate.set()
+
+    def test_archive_route_rejects_a_symlinked_archive_directory(self):
+        """Codex's 336 review: a synthetic completed-job folder whose own
+        `archive` entry is a symlink pointing outside the jobs folder (its
+        own marker file at the target) was served with 200 and the
+        marker's content -- resolving archive_dir before comparing it to
+        the resolved artifact_path follows the symlink AT THAT COMPONENT,
+        silently moving the containment baseline to wherever it points, so
+        the (already-resolved) artifact_path trivially satisfies "inside
+        archive_dir". Reproduced exactly (confirmed 200/marker-content
+        before this fix) and fixed by rejecting outright, before any
+        resolve(), when archive_dir itself (unresolved) is a symlink. Not
+        reachable by a normal client (build_and_save_report's own
+        new_output always does mkdir(parents=True, exist_ok=False), which
+        can never produce nor tolerate a pre-existing symlink there) --
+        this is a defense-in-depth regression test against the serving
+        code trusting that invariant, built the same way Codex's probe
+        did: a synthetic job entry, entirely outside the real submit/
+        execute pipeline."""
+        self._start(catalog=None)
+        job_id = 'f' * 32
+        job_dir = self.jobs.folder / job_id
+        job_dir.mkdir(parents=True)
+        outside = Path(self.temp.name) / 'outside_evil'
+        (outside / 'fs_protocol').mkdir(parents=True)
+        (outside / 'fs_protocol' / 'fs_period_view.png').write_bytes(b'CONTROLLED-OUTSIDE-JOB')
+        (job_dir / 'archive').symlink_to(outside, target_is_directory=True)
+        with self.jobs.lock:
+            self.jobs.items[job_id] = {'id': job_id, 'state': 'completed', 'progress': 1,
+                'mode': 'archived_a1_audit', 'samples': 1,
+                'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Results ready.'}
+        code, body = self.request('GET', f'/api/jobs/{job_id}/archive/fs_plot')
+        self.assertEqual(code, 404)
+        self.assertEqual(body, {'error': 'Not found.'})
 
     def test_post_unknown_selector_returns_400(self):
         run_dir = _minimal_run(Path(self.temp.name) / 'run')
