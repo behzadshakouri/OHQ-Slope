@@ -330,10 +330,44 @@ class PaperAnalyticalStatisticsTests(unittest.TestCase):
         self.assertEqual(out['through_h_inclusive'], 26.0)
         self.assertEqual(out['source_points'], 2)
         self.assertEqual(out['source_sha256'], expected_sha256)
+        self.assertEqual(out['source_time_range_h'], [1.0, 24.0])
+        self.assertEqual(out['max_source_gap_h'], 23.0)
+        self.assertEqual(out['scored_time_range_h'], [3.5, 26.0])
+        self.assertEqual(out['held_endpoint_scored_times_h'], list(np.arange(24.25, 26.01, 0.25)))
+        self.assertEqual([p['time_h'] for p in out['scored_curve']], list(t_arr[windowed_mask]))
+        np.testing.assert_array_equal([p['fs'] for p in out['scored_curve']], val)
+        self.assertIn('constant endpoint hold', out['interpolation_operator'])
         # Endpoint hold, checked directly: t=26.0 is far past the source's
         # last point (24.0) yet must equal the held value (1.3), not an
         # extrapolated slope continuation.
         self.assertAlmostEqual(val[-1], 1.3, places=12)
+
+    def test_plot_uses_the_exact_scored_analytical_values_and_marks_endpoint_holds(self):
+        from unittest.mock import patch
+        import matplotlib.pyplot as plt
+        from validation.a1_fs_protocol import write_fs_period_view
+
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = folder/'analytical.csv'
+            _write_analytical_csv(source, [(4.0, 2.0), (24.0, 1.3)])
+            protocol = source_fs_protocol(rows, analytical_csv=source)
+            comparison = protocol['paper_analytical_0_26']
+            self.assertEqual(comparison['held_endpoint_scored_times_h'][:2], [3.5, 3.75])
+            with patch.object(plt, 'close'):
+                image = write_fs_period_view(folder, rows, protocol=protocol)
+                figure = plt.gcf()
+            try:
+                axis = figure.axes[0]
+                curve = next(line for line in axis.lines if line.get_label().startswith('published analytical'))
+                np.testing.assert_array_equal(curve.get_xdata(), [p['time_h'] for p in comparison['scored_curve']])
+                np.testing.assert_array_equal(curve.get_ydata(), [p['fs'] for p in comparison['scored_curve']])
+                held = next(c for c in axis.collections if c.get_label() == 'analytical endpoint-held samples')
+                np.testing.assert_array_equal(held.get_offsets()[:, 0], comparison['held_endpoint_scored_times_h'])
+                self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+            finally:
+                plt.close(figure)
 
 
 class SourceFsProtocolTests(unittest.TestCase):

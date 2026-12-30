@@ -356,7 +356,13 @@ def paper_analytical_statistics(history_rows, analytical_csv):
     stats = fstat(val, ref)
     return dict(stats, label=PAPER_ANALYTICAL_LABEL, after_h_inclusive=PAPER_ANALYTICAL_AFTER_H,
                 through_h_inclusive=PAPER_ANALYTICAL_THROUGH_H, source_path=str(Path(analytical_csv).resolve()),
-                source_sha256=source_sha256, source_points=len(src_times))
+                source_sha256=source_sha256, source_points=len(src_times),
+                source_time_range_h=[float(src_times[0]), float(src_times[-1])],
+                max_source_gap_h=float(np.diff(src_times).max()),
+                scored_time_range_h=[windowed[0], windowed[-1]],
+                interpolation_operator='numpy.interp linear interpolation with constant endpoint hold',
+                held_endpoint_scored_times_h=[t for t in windowed if t < src_times[0] or t > src_times[-1]],
+                scored_curve=[dict(time_h=t, fs=float(value)) for t, value in zip(windowed, val)])
 
 
 def fs_at_failure(history_rows, fs0):
@@ -529,14 +535,18 @@ def write_markdown_summary(output, report):
                   f"rmse={_fmt(pa['rmse'])}, bias={_fmt(pa['bias'])}, max_abs={_fmt(pa['max_abs'])}, "
                   f"max_rel={_fmt(pa['max_rel_pct'])}%, r2={_fmt(pa['r2'])}, passed={pa['passed']}.",
                   f"Source: `{pa['source_path']}` ({pa['source_points']} points, "
-                  f"sha256 `{pa['source_sha256'][:12]}...`)."]
+                  f"sha256 `{pa['source_sha256'][:12]}...`).",
+                  f"Source time range: {pa['source_time_range_h']} h; maximum source gap: "
+                  f"{pa['max_source_gap_h']:.6g} h. Operator: {pa['interpolation_operator']}.",
+                  f"Scored time range: {pa['scored_time_range_h']} h; endpoint-held scored times: "
+                  f"{pa['held_endpoint_scored_times_h']} h."]
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
     (output/'report.md').write_text('\n'.join(lines))
 
 
-def write_fs_period_view(output, history_rows):
+def write_fs_period_view(output, history_rows, protocol=None):
     """One inspectable FS/period view: measured FS vs. the fit-window
     ('full') and cal/held-out-window ('split') model series, actual time
     axis in hours, the cal/held-out boundary and failure time marked, the
@@ -556,11 +566,30 @@ def write_fs_period_view(output, history_rows):
     ax.plot(t_obs, v_obs, color='black', lw=1.6, label='measured (Fig. 15)')
     ax.plot(t_full, v_full, color='#d55e00', ls='--', lw=1.2, label='full (fit, 0-26h)')
     ax.plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.1, label='split (cal 0-20h / held-out (20,26]h)')
+    comparison = (protocol or {}).get(PAPER_ANALYTICAL_LABEL)
+    if comparison is not None:
+        # Plot the very same windowed values that fstat scored; never reread or
+        # interpolate the source a second time during export.
+        curve = comparison['scored_curve']
+        ax.plot([p['time_h'] for p in curve], [p['fs'] for p in curve],
+                color='#777777', ls=':', lw=1.3,
+                label='published analytical reference (linear; endpoint held)')
+        held_times = set(comparison['held_endpoint_scored_times_h'])
+        held_points = [p for p in curve if p['time_h'] in held_times]
+        if held_points:
+            ax.scatter([p['time_h'] for p in held_points], [p['fs'] for p in held_points],
+                       marker='x', s=18, color='#777777',
+                       label='analytical endpoint-held samples')
     ax.set_xlabel('Time (h)')
     ax.set_ylabel('Factor of safety')
     ax.legend(fontsize=8, frameon=False, loc='lower left')
-    fig.suptitle('Source-protocol archive replay (not physical validation); shaded = held-out (20,26]h; '
-                 'dotted red = t_fail', fontsize=8.5)
+    title = ('Source-protocol archive replay (not physical validation); shaded = held-out (20,26]h; '
+             'dotted red = t_fail')
+    if comparison is not None:
+        first, last = comparison['source_time_range_h']
+        title += (f"\nAnalytical source {first:g}–{last:g} h; max gap "
+                  f"{comparison['max_source_gap_h']:.4g} h; crosses mark endpoint holding")
+    fig.suptitle(title, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.96))
     path = output/'fs_period_view.png'
     fig.savefig(path, dpi=150)
@@ -586,7 +615,7 @@ def build_and_save_report(config, output):
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])
     write_markdown_summary(output, report)
-    write_fs_period_view(output, history_rows)
+    write_fs_period_view(output, history_rows, protocol=report['protocol'])
     return report, output
 
 
