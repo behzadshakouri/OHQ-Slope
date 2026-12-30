@@ -1,5 +1,5 @@
 """Source-compatible A1 narrative report (the abstract plus sections
-1-4 and all of 5 (5.1-5.5) so far).
+1-6 so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -224,11 +224,11 @@ lazily-probed dependency at that layer exactly as openpyxl already is
 for the xlsx export) is now wired in too, closing the API/catalog/
 portal half of this gap alongside the report content itself.
 
-Discussion, conclusions (Sections 6-7) and the references are NOT
-implemented yet; each needs materially more data-wiring and is left for
-a later tick, added into `build_report` once written, consistent with
-this project's one-piece-at-a-time practice for every other
-capability-coverage gap closed so far.
+Discussion (Section 6) is now implemented too; conclusions (Section 7)
+and the references are NOT implemented yet and are left for a later
+tick, added into `build_report` once written, consistent with this
+project's one-piece-at-a-time practice for every other capability-
+coverage gap closed so far.
 """
 import hashlib
 import json
@@ -982,10 +982,78 @@ def write_paper_comparison_section(rep, history_rows, by_sensor=None, fs_protoco
               note=PAPER_COMPARISON_TABLE_NOTE)
 
 
+# make_report.py's own third Discussion paragraph (non-A2 branch), word
+# for word: pure interpretive prose with no computed value in it at all
+# (unlike the first two paragraphs below) -- kept as stable, already-
+# reference-run-grounded static text, the same treatment Section 5.3's
+# own interpretive sentences already get (see that section's docstring).
+DISCUSSION_LIMITATIONS_TEXT = (
+    '**Limitations and assumptions not stated in the source paper.** (i) The horizontal conductivity '
+    'layers, the crest ponding head are modelling assumptions introduced to match the records. (ii) '
+    'The sensor coordinates were read from a schematic. (iii) The slip depths used in Eq. 7 are not '
+    'published. (iv) The calibrated saturated conductivity is much larger than the value in the text '
+    'of the paper, which is itself inconsistent with its Fig. 2a. (v) In test {CASE} the final '
+    'pressure at P5 (about 10 kPa) exceeds the water column that the overlying soil can supply '
+    'without ponding, and P3 in test B1 (9 mm/h) responds earlier than in {CASE} (30 mm/h); such '
+    'features limit what any deterministic model can reproduce. An independent validation requires '
+    'data that were not used in the calibration, for example the pore pressures of the replicate '
+    'test A3 or of series B of the source study.').format(CASE=CASE)
+
+
+def write_discussion_section(rep, history_rows, pooled=None, fs_protocol=None):
+    """Section 6 (Discussion): three paragraphs -- what the results
+    support, what they do not support, and limitations/assumptions not
+    stated in the source paper -- reproducing make_report.py's own text
+    (non-A2 branch) paragraph for paragraph.
+
+    Only the first two paragraphs have a computed value in them at all;
+    `pooled`/`fs_protocol` each default to one fresh call (pooled_rmse_
+    statistics/source_fs_protocol), exactly as every other section's own
+    defaults do. make_report.py's own text hardcodes the FS-at-failure
+    comparison in the first paragraph as a literal "(1.23 against
+    1.22)" (unlike Section 5.4/5.5's own f-string use of the same
+    fs_at_failure fields) and the parameter count in the second as a
+    literal "8" with no connection to CALIBRATED_PARAMETERS at all; both
+    are instead read live here, for the same reason every other section
+    already prefers live derivation to a second hardcoded copy -- not
+    silently wrong if either one day differed from this one archived
+    reference run's own known values (confirmed to match them exactly
+    here: 1.23/1.22, and 8 = 5 scalar fields + 3 K-multiplier layers of
+    CALIBRATED_PARAMETERS[FIT_VARIANT]). The number of curves (4) is
+    simply len(SENSORS), also read live rather than hardcoded.
+
+    The third paragraph is pure interpretive prose with nothing to
+    derive (DISCUSSION_LIMITATIONS_TEXT above), the same treatment
+    Section 5.3's own interpretive sentences already get.
+    """
+    if pooled is None:
+        pooled = pooled_rmse_statistics(history_rows)
+    if fs_protocol is None:
+        fs_protocol = source_fs_protocol(history_rows)
+    at_failure = fs_protocol['fs_at_failure']
+    n_free_parameters = (len(CALIBRATED_PARAMETERS[FIT_VARIANT]) - 1
+                          + len(CALIBRATED_PARAMETERS[FIT_VARIANT]['layers']))
+
+    rep.h1('6. Discussion')
+    rep.p('**What the results support.** After calibration, the model reproduces the order of '
+          'magnitude and the general trend of the pore-water pressures at the sensors with a clear '
+          f'response, with pooled errors of {f(pooled["fit"]["rmse"])} kPa, and it captures the sign '
+          'and approximate size of the rise of the pressure towards the failure time. It also '
+          f'reproduces the factor of safety at failure initiation in {CASE} ({f(at_failure["fit"], 2)} '
+          f'against {f(at_failure["paper"], 2)}).')
+    rep.p('**What the results do not support.** The hold-out error is several times the fitting '
+          'error, the criterion is not met in the hold-out window, and the NSE values in that window '
+          'are negative at most sensors; the model has therefore not been validated in the '
+          f'predictive sense. The model has {n_free_parameters} free parameters fitted to '
+          f'{len(SENSORS)} curves of a single test, and the parameter sets from different '
+          'calibration windows differ by large factors, so equifinality is likely.')
+    rep.p(DISCUSSION_LIMITATIONS_TEXT)
+
+
 def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
                   fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None):
     """The report assembler: every section written in this module so far
-    (Sections 1-5.5), composed into ONE saved .docx, in true document
+    (Sections 1-6), composed into ONE saved .docx, in true document
     order -- the single entry point Codex's review asked for in place of
     one-off, test-only compositions per section.
 
@@ -1055,11 +1123,11 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     YYYY); pass the source run's own date for a reproducible,
     job-bound report instead.
 
-    Discussion, conclusions, references and any closing appendix are
-    NOT written yet (see the module docstring) and so are not in this
-    function yet either; each will be added here, in order, as it is
-    implemented -- this function is meant to keep growing in place, not
-    to be replaced by a new one.
+    Conclusions, references and any closing appendix are NOT written
+    yet (see the module docstring) and so are not in this function yet
+    either; each will be added here, in order, as it is implemented --
+    this function is meant to keep growing in place, not to be
+    replaced by a new one.
 
     Propagates whatever the preflight checks raise (require_docx's
     ValueError if the optional python-docx package is not installed,
@@ -1102,6 +1170,7 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
     write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=fs_protocol)
     write_paper_comparison_section(rep, history_rows, by_sensor=by_sensor, fs_protocol=fs_protocol)
+    write_discussion_section(rep, history_rows, pooled=pooled, fs_protocol=fs_protocol)
 
     path = output_dir / 'a1_narrative_report.docx'
     rep.save(path)

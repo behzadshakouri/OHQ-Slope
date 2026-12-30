@@ -21,14 +21,14 @@ from validation.a1_fs_protocol import (FS_FAILURE_TIME_H, PAPER_ANALYTICAL_AFTER
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics,
                                                 source_hydrology_protocol)
-from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
-                                             SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
-                                             _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
-                                             _require_reference_run_identity, build_report, write_abstract,
-                                             write_characteristic_times_section,
-                                             write_factor_of_safety_section, write_introduction,
-                                             write_numerical_model_section, write_paper_comparison_section,
-                                             write_reference_data_section,
+from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS,
+                                             MASS_BALANCE_ERROR, SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES,
+                                             SUBTITLE, TITLE, _history_identity,
+                                             _REFERENCE_RUN_HISTORY_IDENTITY, _require_reference_run_identity,
+                                             build_report, write_abstract, write_characteristic_times_section,
+                                             write_discussion_section, write_factor_of_safety_section,
+                                             write_introduction, write_numerical_model_section,
+                                             write_paper_comparison_section, write_reference_data_section,
                                              write_results_pressure_fit_section,
                                              write_statistical_diagnostics_section,
                                              write_statistical_framework_section)
@@ -118,6 +118,16 @@ def _build_paper_comparison_document(rows, by_sensor=None, fs_protocol=None):
     write_paper_comparison_section(rep, rows, by_sensor=by_sensor, fs_protocol=fs_protocol)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'section5_5_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_discussion_document(rows, pooled=None, fs_protocol=None):
+    """write_discussion_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_discussion_section(rep, rows, pooled=pooled, fs_protocol=fs_protocol)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section6_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -1143,6 +1153,89 @@ class PaperComparisonSectionTests(unittest.TestCase):
 
 
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class DiscussionSectionTests(unittest.TestCase):
+    """write_discussion_section (Section 6) -- the three paragraphs
+    (what the results support / do not support / limitations), checked
+    against the delivered report's own text. Adds no table or figure."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _paragraphs(self, document):
+        support = next(p for p in document.paragraphs if p.text.startswith('What the results support'))
+        against = next(p for p in document.paragraphs if p.text.startswith('What the results do not'))
+        limits = next(p for p in document.paragraphs if p.text.startswith('Limitations and assumptions'))
+        return support, against, limits
+
+    def test_heading_present(self):
+        document = _build_discussion_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('6. Discussion', text)
+
+    def test_adds_no_table_or_figure(self):
+        document = _build_discussion_document(self.rows)
+        self.assertEqual(len(document.tables), 0)
+        self.assertEqual(len(document.inline_shapes), 0)
+
+    def test_bold_lead_ins_are_applied(self):
+        document = _build_discussion_document(self.rows)
+        for paragraph in self._paragraphs(document):
+            self.assertTrue(paragraph.runs[0].bold)
+
+    def test_matches_the_delivered_reports_own_three_paragraphs_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected_support = next(l.strip() for l in lines if l.startswith('What the results support'))
+        expected_against = next(l.strip() for l in lines if l.startswith('What the results do not'))
+        expected_limits = next(l.strip() for l in lines if l.startswith('Limitations and assumptions'))
+        document = _build_discussion_document(self.rows)
+        support, against, limits = self._paragraphs(document)
+        self.assertEqual(support.text, expected_support)
+        self.assertEqual(against.text, expected_against)
+        self.assertEqual(limits.text, expected_limits)
+
+    def test_a_mutated_pooled_or_fs_value_changes_the_prose(self):
+        """Non-tautological: perturbing one already-computed value (not
+        re-deriving it) in either pooled or fs_protocol must change the
+        first/second paragraph, confirming both are read live rather
+        than copied from a second hardcoded copy (unlike make_report.
+        py's own literal '(1.23 against 1.22)', deliberately not
+        reproduced that way here -- see the function's own docstring)."""
+        mutated_pooled = copy.deepcopy(pooled_rmse_statistics(self.rows))
+        mutated_pooled['fit']['rmse'] = 9.87
+        support, _, _ = self._paragraphs(_build_discussion_document(self.rows, pooled=mutated_pooled))
+        self.assertIn('9.87', support.text)
+
+        mutated_fs_protocol = copy.deepcopy(source_fs_protocol(self.rows))
+        mutated_fs_protocol['fs_at_failure']['fit'] = 3.21
+        support, _, _ = self._paragraphs(_build_discussion_document(self.rows,
+                                                                       fs_protocol=mutated_fs_protocol))
+        self.assertIn('3.21', support.text)
+
+    def test_cross_checks_against_independently_called_statistics(self):
+        """Cross-check against SEPARATE calls to pooled_rmse_statistics/
+        source_fs_protocol (not the ones write_discussion_section makes
+        internally), confirming the two can never silently diverge."""
+        pooled = pooled_rmse_statistics(self.rows)
+        fs_protocol = source_fs_protocol(self.rows)
+        support, _, _ = self._paragraphs(_build_discussion_document(self.rows))
+        self.assertIn(f(pooled['fit']['rmse']), support.text)
+        self.assertIn(f(fs_protocol['fs_at_failure']['fit'], 2), support.text)
+        self.assertIn(f(fs_protocol['fs_at_failure']['paper'], 2), support.text)
+
+    def test_free_parameter_and_sensor_counts_are_derived_not_hardcoded(self):
+        """Non-tautological: changing CALIBRATED_PARAMETERS[FIT_VARIANT]'s
+        own shape must change the stated free-parameter count, confirming
+        it is computed from that dict (len(dict) - 1 scalars + len(layers))
+        rather than a bare literal '8' copied from make_report.py."""
+        with mock.patch.dict(CALIBRATED_PARAMETERS[FIT_VARIANT], {'layers': (0.1, 0.2)}):
+            _, against, _ = self._paragraphs(_build_discussion_document(self.rows))
+        self.assertIn('7 free parameters', against.text)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
 class BuildReportTests(unittest.TestCase):
     """build_report -- the one assembler composing every section written
     so far (1-5.4) into a single saved .docx, per Codex's review asking
@@ -1159,7 +1252,7 @@ class BuildReportTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             document = Document(str(path))
         headings = [p.text for p in document.paragraphs
-                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.'))]
+                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.', '6.'))]
         self.assertEqual(headings, [
             '1. Introduction and objective', '2. Reference experiment and data', '2.1 Test configuration',
             '2.2 Digitised data', '3. Numerical model and calibration',
@@ -1167,7 +1260,7 @@ class BuildReportTests(unittest.TestCase):
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
             '5.3 Statistical diagnostics', '5.4 Factor of safety',
-            '5.5 Comparison with quantities reported by Xu et al. (2022)'])
+            '5.5 Comparison with quantities reported by Xu et al. (2022)', '6. Discussion'])
         self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
 
