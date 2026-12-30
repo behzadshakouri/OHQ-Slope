@@ -476,6 +476,15 @@ def write_csv_table(output, protocol):
             writer.writerow(dict(period=period, n=s['n'], bias=s['bias'], mae=s['mae'], rmse=s['rmse'],
                                   max_abs=s['max_abs'], max_rel_pct=s['max_rel_pct'], r2=_fmt(s['r2']),
                                   passed=s['passed']))
+        # Appended only when configured (Codex 342 point 3: reuse the
+        # existing fs_csv route rather than adding a new one); never a
+        # fifth PERIOD_ORDER entry -- by_period's own key-set stays exactly
+        # the 4 periods (see a1_archived_workflow's strict check).
+        pa = protocol.get('paper_analytical_0_26')
+        if pa is not None:
+            writer.writerow(dict(period=PAPER_ANALYTICAL_LABEL, n=pa['n'], bias=pa['bias'], mae=pa['mae'],
+                                  rmse=pa['rmse'], max_abs=pa['max_abs'], max_rel_pct=pa['max_rel_pct'],
+                                  r2=_fmt(pa['r2']), passed=pa['passed']))
     return path
 
 

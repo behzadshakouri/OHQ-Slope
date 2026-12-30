@@ -1,3 +1,4 @@
+import csv
 import json
 import math
 import unittest
@@ -441,6 +442,19 @@ class RunTaskAndCliTests(unittest.TestCase):
             md = (output/'report.md').read_text()
             self.assertIn('Paper analytical reference', md)
             self.assertNotIn('Not computed:', md)
+            csv_rows = list(csv.DictReader((output/'fs_period_statistics.csv').open()))
+            self.assertEqual([row['period'] for row in csv_rows],
+                              [*PERIOD_ORDER, 'paper_analytical_0_26'])
+
+    def test_cli_without_analytical_csv_has_no_extra_csv_row(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            csv_rows = list(csv.DictReader((output/'fs_period_statistics.csv').open()))
+            self.assertEqual([row['period'] for row in csv_rows], list(PERIOD_ORDER))
 
     def test_cli_rejects_output_already_existing(self):
         with TemporaryDirectory() as tmp:
