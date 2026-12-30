@@ -31,6 +31,7 @@ from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORD
                                              write_introduction, write_numerical_model_section,
                                              write_paper_comparison_section, write_reference_data_section,
                                              write_references_section, write_results_pressure_fit_section,
+                                             write_scientific_summary_frontmatter,
                                              write_statistical_diagnostics_section,
                                              write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
@@ -159,6 +160,29 @@ def _build_references_document():
     write_references_section(rep)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'references_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _synthetic_scientific_summary(overall_pass, evaluated=12, expected=12, failing=(), gaps=(),
+                                    pa_enabled=False, pa_passed=None):
+    """A minimal synthetic scientific_summary -- only the fields
+    write_scientific_summary_frontmatter actually reads -- so these
+    tests exercise every PASS/FAIL/INCOMPLETE/gap/supplement
+    combination directly, without needing a real archived workflow run
+    for each one."""
+    return dict(overall_pass_including_enabled_supplement=overall_pass,
+                criteria_evaluated_count=evaluated, expected_criteria_count=expected,
+                known_failing_source_criteria=list(failing), coverage_gaps=list(gaps),
+                paper_analytical_0_26=dict(enabled=pa_enabled, passed=pa_passed))
+
+
+def _build_frontmatter_document(scientific_summary):
+    """write_scientific_summary_frontmatter alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_scientific_summary_frontmatter(rep, scientific_summary)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'frontmatter_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -1413,6 +1437,80 @@ class ReferencesSectionTests(unittest.TestCase):
         self.assertEqual(list(REFERENCES), expected)
 
 
+class ScientificSummaryFrontmatterTests(unittest.TestCase):
+    """write_scientific_summary_frontmatter -- Codex's own "root FAIL
+    frontmatter" item. Has no delivered-report text to match (this
+    notice has no precedent in the source paper), so these tests check
+    every PASS/FAIL/INCOMPLETE/gap/supplement combination is worded
+    correctly from a synthetic scientific_summary instead."""
+
+    def _text(self, scientific_summary):
+        document = _build_frontmatter_document(scientific_summary)
+        return next(p for p in document.paragraphs if p.text.startswith('Acceptance status'))
+
+    def test_renders_no_heading_and_no_table_or_figure(self):
+        document = _build_frontmatter_document(_synthetic_scientific_summary(True))
+        self.assertFalse(any(p.style.name.startswith('Heading') for p in document.paragraphs))
+        self.assertEqual(len(document.tables), 0)
+        self.assertEqual(len(document.inline_shapes), 0)
+
+    def test_bold_lead_in_only(self):
+        paragraph = self._text(_synthetic_scientific_summary(True))
+        self.assertTrue(paragraph.runs[0].bold)
+        self.assertTrue(paragraph.runs[0].text.startswith('Acceptance status: PASS.'))
+        self.assertFalse(any(r.bold for r in paragraph.runs[1:]))
+
+    def test_pass_label(self):
+        text = self._text(_synthetic_scientific_summary(True)).text
+        self.assertIn('Acceptance status: PASS.', text)
+
+    def test_fail_label(self):
+        text = self._text(_synthetic_scientific_summary(False)).text
+        self.assertIn('Acceptance status: FAIL.', text)
+
+    def test_incomplete_label_when_overall_pass_is_none(self):
+        text = self._text(_synthetic_scientific_summary(None)).text
+        self.assertIn('Acceptance status: INCOMPLETE.', text)
+
+    def test_evaluated_and_expected_counts_are_stated(self):
+        text = self._text(_synthetic_scientific_summary(True, evaluated=9, expected=12)).text
+        self.assertIn('9 of 12 source criteria evaluated', text)
+
+    def test_no_failing_criteria_says_so(self):
+        text = self._text(_synthetic_scientific_summary(True, failing=())).text
+        self.assertIn('none failing', text)
+
+    def test_failing_criteria_are_named_verbatim(self):
+        text = self._text(_synthetic_scientific_summary(False, failing=['hydrology_protocol.P2.fit',
+                                                                          'fs_protocol.blind_20_26.passed'])).text
+        self.assertIn('2 failing (hydrology_protocol.P2.fit, fs_protocol.blind_20_26.passed)', text)
+
+    def test_coverage_gaps_are_named_when_present(self):
+        text = self._text(_synthetic_scientific_summary(None, gaps=['hydrology_protocol: stage did not '
+                                                                      'complete'])).text
+        self.assertIn('1 coverage gap(s) (hydrology_protocol: stage did not complete)', text)
+
+    def test_no_coverage_gaps_mentioned_when_absent(self):
+        text = self._text(_synthetic_scientific_summary(True, gaps=())).text
+        self.assertNotIn('coverage gap', text)
+
+    def test_supplement_not_mentioned_when_disabled(self):
+        text = self._text(_synthetic_scientific_summary(True, pa_enabled=False)).text
+        self.assertNotIn('supplemental', text)
+
+    def test_supplement_also_fails_wording(self):
+        text = self._text(_synthetic_scientific_summary(False, pa_enabled=True, pa_passed=False)).text
+        self.assertIn('is enabled and also fails', text)
+
+    def test_supplement_passes_wording(self):
+        text = self._text(_synthetic_scientific_summary(True, pa_enabled=True, pa_passed=True)).text
+        self.assertIn('is enabled and passes', text)
+
+    def test_supplement_incomplete_wording(self):
+        text = self._text(_synthetic_scientific_summary(None, pa_enabled=True, pa_passed=None)).text
+        self.assertIn('is enabled and is incomplete', text)
+
+
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
 class BuildReportTests(unittest.TestCase):
     """build_report -- the one assembler composing every section of the
@@ -1448,6 +1546,27 @@ class BuildReportTests(unittest.TestCase):
         self.assertIn('References', all_headings)
         self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
+
+    def test_scientific_summary_frontmatter_is_omitted_by_default(self):
+        """Every existing caller that does not pass scientific_summary
+        (including this very test class, until now) must keep building
+        the exact same report as before -- no frontmatter paragraph at
+        all, not even an empty one."""
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+            document = Document(str(path))
+        self.assertFalse(any(p.text.startswith('Acceptance status') for p in document.paragraphs))
+
+    def test_scientific_summary_frontmatter_is_included_and_positioned_before_the_abstract(self):
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026',
+                                 scientific_summary=_synthetic_scientific_summary(False, failing=['x']))
+            document = Document(str(path))
+        texts = [p.text for p in document.paragraphs if p.text.strip()]
+        frontmatter_idx = next(i for i, t in enumerate(texts) if t.startswith('Acceptance status'))
+        abstract_idx = next(i for i, t in enumerate(texts) if t.startswith('Abstract.'))
+        self.assertLess(frontmatter_idx, abstract_idx)
+        self.assertIn('Acceptance status: FAIL.', texts[frontmatter_idx])
 
     def test_missing_python_docx_is_refused_clearly_before_any_output_is_created(self):
         """python-docx is optional: importing a1_report_lib (and every

@@ -77,6 +77,29 @@ class WritePublicReportTests(unittest.TestCase):
         fs_table_text = '\n'.join(cell.text for row in document.tables[-2].rows for cell in row.cells)
         self.assertIn("Authors\u2019 analytical solution", fs_table_text)
 
+    def test_renders_the_scientific_summary_frontmatter_from_the_real_report(self):
+        """write_public_report now threads context['scientific_summary']
+        through to build_report (previously captured by load_report_
+        context but never read by any writer) -- Codex's own "root FAIL
+        frontmatter" item. This real archived run genuinely fails (5 of
+        12 source criteria, confirmed directly against scientific_
+        summary itself, independent of bootstrap_seed since NRMSE
+        pass/fail is never bootstrap-dependent), so FAIL is the correct,
+        not merely plausible, expected label here."""
+        with TemporaryDirectory() as tmp:
+            path = write_public_report(self.report, Path(tmp) / 'out', date='30 December 2026')
+            document = Document(str(path))
+        texts = [p.text for p in document.paragraphs if p.text.strip()]
+        frontmatter_idx = next(i for i, t in enumerate(texts) if t.startswith('Acceptance status'))
+        abstract_idx = next(i for i, t in enumerate(texts) if t.startswith('Abstract.'))
+        self.assertLess(frontmatter_idx, abstract_idx)
+        summary = self.report['scientific_summary']
+        expected_label = {True: 'PASS', False: 'FAIL'}.get(
+            summary['overall_pass_including_enabled_supplement'], 'INCOMPLETE')
+        self.assertIn(f'Acceptance status: {expected_label}.', texts[frontmatter_idx])
+        for criterion in summary['known_failing_source_criteria']:
+            self.assertIn(criterion, texts[frontmatter_idx])
+
     def test_never_calls_the_seeded_scorers_again(self):
         """context['hydrology_protocol']/['fs_protocol'] (already verified
         by load_report_context) must be passed straight through to

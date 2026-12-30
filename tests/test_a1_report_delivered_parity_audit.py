@@ -23,6 +23,14 @@ the delivered report's own single combined Figure 3 -- is an earlier
 tick's deliberate choice (see write_statistical_diagnostics_section's
 own docstring) and is asserted here explicitly, not treated as a bare
 count mismatch.
+
+One further, deliberate addition has no counterpart in the delivered
+report at all: the scientific_summary acceptance-status frontmatter
+(see write_scientific_summary_frontmatter's own docstring), rendered
+before the Abstract now that write_public_report threads it through.
+_body_paragraphs excludes it (by its own distinctive leading text) so
+the positional body-paragraph comparison stays aligned; a dedicated
+test below checks its content directly instead.
 """
 import json
 import unittest
@@ -89,12 +97,16 @@ def _real_report():
 
 
 def _body_paragraphs(document):
-    """Every non-empty paragraph except headings and table/figure
-    captions (those are audited separately, cell by cell)."""
+    """Every non-empty paragraph except headings, table/figure captions
+    (audited separately, cell by cell) and the acceptance-status
+    frontmatter (audited separately below, by its own distinctive
+    leading text -- it has no counterpart in the delivered report at
+    all, so including it here would misalign every later position)."""
     out = []
     for p in document.paragraphs:
         t = p.text.strip()
-        if not t or p.style.name.startswith('Heading') or t.startswith(('Table ', 'Figure ')):
+        if not t or p.style.name.startswith('Heading') or t.startswith(('Table ', 'Figure ',
+                                                                           'Acceptance status:')):
             continue
         out.append(t)
     return out
@@ -106,8 +118,9 @@ def _body_paragraphs(document):
 class DeliveredReportParityAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.report = _real_report()
         with TemporaryDirectory() as tmp:
-            path = write_public_report(_real_report(), Path(tmp) / 'out', date=DELIVERED_REPORT_DATE)
+            path = write_public_report(cls.report, Path(tmp) / 'out', date=DELIVERED_REPORT_DATE)
             cls.rebuilt = Document(str(path))
         cls.delivered = Document(str(DELIVERED_REPORT_DOCX))
 
@@ -154,6 +167,23 @@ class DeliveredReportParityAuditTests(unittest.TestCase):
             rebuilt_body = rebuilt_cap.split('. ', 2)[-1]
             delivered_body = delivered_cap.split('. ', 2)[-1]
             self.assertEqual(rebuilt_body, delivered_body)
+
+    def test_acceptance_status_frontmatter_is_the_one_deliberate_addition(self):
+        """Has no counterpart in the delivered report (confirmed: it
+        never contains the text 'Acceptance status'), so this checks
+        the rebuild's own frontmatter directly against a fresh,
+        independent run_workflow call's own scientific_summary, rather
+        than against the delivered document at all."""
+        delivered_text = '\n'.join(p.text for p in self.delivered.paragraphs)
+        self.assertNotIn('Acceptance status', delivered_text)
+
+        frontmatter = next(p.text for p in self.rebuilt.paragraphs if p.text.startswith('Acceptance status'))
+        summary = self.report['scientific_summary']
+        expected_label = {True: 'PASS', False: 'FAIL'}.get(
+            summary['overall_pass_including_enabled_supplement'], 'INCOMPLETE')
+        self.assertIn(f'Acceptance status: {expected_label}.', frontmatter)
+        for criterion in summary['known_failing_source_criteria']:
+            self.assertIn(criterion, frontmatter)
 
     def test_every_body_paragraph_matches_except_the_documented_divergences(self):
         rebuilt_body = _body_paragraphs(self.rebuilt)

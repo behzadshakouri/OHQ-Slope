@@ -41,7 +41,16 @@ def write_public_report(report, output_dir, date=None):
     new report subdirectory is refused if it would overlap it, the
     same containment build_and_save_report already gives every other
     per-stage export.
+
+    context['scientific_summary'] (captured by load_report_context
+    since it was added, but never read by any writer until now) is
+    passed straight through to build_report's own scientific_summary=
+    parameter, which renders its already-computed bottom-line
+    acceptance verdict as a frontmatter notice before the Abstract --
+    Codex's own "root FAIL frontmatter" item. See that parameter's own
+    docstring in a1_narrative_report.py.
     """
     context = load_report_context(report)
     return build_report(context['history_rows'], output_dir, source=context['run'], date=date,
-                         protocol=context['hydrology_protocol'], fs_protocol=context['fs_protocol'])
+                         protocol=context['hydrology_protocol'], fs_protocol=context['fs_protocol'],
+                         scientific_summary=context['scientific_summary'])

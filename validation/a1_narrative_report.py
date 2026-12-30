@@ -1158,8 +1158,65 @@ def write_references_section(rep):
     rep.refs(REFERENCES)
 
 
+def _acceptance_status_label(overall_pass):
+    return {True: 'PASS', False: 'FAIL'}.get(overall_pass, 'INCOMPLETE')
+
+
+def write_scientific_summary_frontmatter(rep, scientific_summary):
+    """A short notice, before the Abstract, naming the already-computed
+    bottom-line acceptance verdict -- a1_archived_workflow.run_workflow's
+    own scientific_summary (its overall_pass_including_enabled_
+    supplement), which a1_report_context.load_report_context has
+    carried through unused since it was added: no narrative-report
+    writer has ever rendered it until now. This is Codex's own "root
+    FAIL frontmatter" item from the 414 task list, the last piece of
+    "Final Word delivery" still open after Section 7/data-availability/
+    references closed the report's own content in full.
+
+    Has no precedent in the delivered report to reproduce -- the
+    source paper's own authors never needed a reproducibility gate like
+    this -- so, unlike every other section, there is no original text
+    to match here; the wording is this project's own, grounded entirely
+    in scientific_summary's own already-computed fields (never a new
+    threshold or recomputation). Deliberately generic ("below", not
+    "Tables 3-7"): hardcoding specific table numbers here would go
+    stale the moment a future section reorders them.
+
+    `scientific_summary` is optional and has no "fresh default call"
+    the way protocol/pooled/fs_protocol each do -- it only exists once
+    a full a1_archived_workflow.run_workflow report has actually run,
+    which a bare history_rows-only caller (most of this module's own
+    tests) never has. build_report only calls this function when one
+    is actually supplied; every existing caller that omits it builds
+    the exact same report as before, with no frontmatter at all.
+
+    Renders no heading (plain paragraph only) so it stays visually and
+    structurally outside the numbered 1-7 section hierarchy, and so
+    every existing heading-collection-based test is unaffected by its
+    presence.
+    """
+    status = _acceptance_status_label(scientific_summary['overall_pass_including_enabled_supplement'])
+    evaluated, expected = scientific_summary['criteria_evaluated_count'], scientific_summary['expected_criteria_count']
+    failing, gaps = scientific_summary['known_failing_source_criteria'], scientific_summary['coverage_gaps']
+    pa = scientific_summary['paper_analytical_0_26']
+
+    text = f'**Acceptance status: {status}.** {evaluated} of {expected} source criteria evaluated'
+    text += f', {len(failing)} failing ({", ".join(failing)})' if failing else ', none failing'
+    if gaps:
+        text += f'; {len(gaps)} coverage gap(s) ({"; ".join(gaps)})'
+    text += '.'
+    if pa['enabled']:
+        supplement_status = 'is incomplete' if pa['passed'] is None else ('also fails' if not pa['passed']
+                                                                            else 'passes')
+        text += (' The supplemental comparison against the published analytical factor-of-safety curve is '
+                  f'enabled and {supplement_status}.')
+    text += ' This is the same already-reported pass/fail state detailed below, not a new threshold.'
+    rep.p(text)
+
+
 def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
-                  fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None):
+                  fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None,
+                  scientific_summary=None):
     """The report assembler: every section of the delivered report
     (1-7, Data and code availability, References), composed into ONE
     saved .docx, in true document order -- the single entry point
@@ -1232,6 +1289,16 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     YYYY); pass the source run's own date for a reproducible,
     job-bound report instead.
 
+    `scientific_summary` (a1_archived_workflow.run_workflow's own
+    report['scientific_summary'], threaded through by write_public_
+    report) is optional, with no fresh-default-call fallback: unlike
+    protocol/pooled/fs_protocol, it only exists once a full workflow
+    run has actually completed, which a bare history_rows-only caller
+    never has. When given, write_scientific_summary_frontmatter renders
+    its already-computed bottom-line verdict before the Abstract; when
+    omitted (every existing caller, unaffected), no frontmatter is
+    written at all -- see that function's own docstring.
+
     Every section of the delivered report is now implemented, in true
     document order, ending at References (a1_report_lib.Rep.refs's own
     terminal heading) -- there is no further closing appendix in the
@@ -1268,6 +1335,8 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     output_dir = new_output(output_dir, source=source)
 
     rep = Rep(TITLE, SUBTITLE, date)
+    if scientific_summary is not None:
+        write_scientific_summary_frontmatter(rep, scientific_summary)
     write_abstract(rep, history_rows, by_sensor=by_sensor, pooled=pooled, fs_periods=fs_periods)
     write_introduction(rep)
     write_reference_data_section(rep)
