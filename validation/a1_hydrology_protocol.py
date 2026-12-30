@@ -133,8 +133,12 @@ workflow/frontend) keeps working exactly as before on a host that has
 never run this worker's own `pip install --user --upgrade scipy`.
 
 Not built (future work, not authorized here): the Eq. 7 factor-of-safety
-reconstruction/depth-fit (built separately in a1_fs_protocol.py) or
-validate.py's own figures/Excel workbook. Running any new forward solve,
+reconstruction/depth-fit (built separately in a1_fs_protocol.py); or
+validate.py's own native-chart Excel workbook and narrative report text
+(pressure/period, pooled and per-sensor residuals, metrics-by-sensor and
+parity figures are now built -- see write_pressure_period_view/
+write_residual_normality_view/write_sensor_residuals_view/
+write_metrics_view/write_parity_view). Running any new forward solve,
 fitting new material parameters, or promoting any result into the
 native/global pipeline or the app/engine pin.
 """
@@ -714,7 +718,8 @@ def write_residual_normality_view(output, history_rows):
     diverge from that already-tested statistic); read-only diagnostic,
     not a pass/fail criterion. Unlike validate.py's own fig_residuals,
     this does not also plot per-sensor fit/held-out residual series --
-    that is a separate, not-yet-built figure (see the module docstring).
+    that is a separate figure, write_sensor_residuals_view (which, unlike
+    this one, needs no scipy and so is never skipped).
     Returns None, writing nothing, if scipy is unavailable -- the caller
     must check pooled_fit_residual_normality(...)['available'] first and
     report the gap explicitly, rather than this function crashing or
@@ -749,6 +754,51 @@ def write_residual_normality_view(output, history_rows):
                   'not a pass/fail criterion', fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     path = output/'residual_normality_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def write_sensor_residuals_view(output, history_rows):
+    """validate.py's own fig_residuals -- the per-sensor fit/held-out
+    residual (model - observed) boxplot half; write_residual_normality_
+    view covers only the pooled histogram/Q-Q half. Uses the SAME
+    _matched_arrays fit/held_out (obs, model) pairs this module already
+    uses for sensor_period_statistics -- no new computation. Unlike
+    write_residual_normality_view this never needs scipy (a plain
+    matplotlib boxplot), so it is never skipped for scipy unavailability.
+    Reproduces validate.py's own exact layout: fit-period boxes (orange)
+    at positions 1..4, a gap, then held-out boxes (blue) at positions
+    5.6..8.6, x-tick labels repeating the sensor names twice, no fliers
+    drawn (matching validate.py's own showfliers=False)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fit, held_out = PERIODS['fit'], PERIODS['held_out']
+    fit_residuals, held_out_residuals = [], []
+    for sensor in SENSORS:
+        o_fit, m_fit = _matched_arrays(history_rows, fit['variant'], sensor, fit['after_h'], fit['through_h'])
+        fit_residuals.append(m_fit - o_fit)
+        o_ho, m_ho = _matched_arrays(history_rows, held_out['variant'], sensor,
+                                      held_out['after_h'], held_out['through_h'])
+        held_out_residuals.append(m_ho - o_ho)
+    n = len(SENSORS)
+    positions = list(range(1, n+1)) + [n + 1.6 + i for i in range(n)]
+
+    fig, ax = plt.subplots(figsize=(7.4, 3.2))
+    bp = ax.boxplot(fit_residuals + held_out_residuals, positions=positions, widths=0.6,
+                     patch_artist=True, showfliers=False)
+    for i, box in enumerate(bp['boxes']):
+        box.set_facecolor('#d55e00' if i < n else '#0072b2')
+        box.set_alpha(0.6)
+    ax.axhline(0.0, color='black', lw=0.7)
+    ax.set_xticks(positions)
+    ax.set_xticklabels(list(SENSORS)*2, fontsize=8)
+    ax.set_ylabel('Residual, model - observed (kPa)')
+    ax.set_title('Per-sensor residuals: fit 0-26h (orange) | held-out 20-26h (blue)', fontsize=9, loc='left')
+    fig.suptitle('Source-protocol archive replay (not physical validation)', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    path = output/'sensor_residuals_view.png'
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
@@ -895,6 +945,7 @@ def build_and_save_report(config, output):
     write_markdown_summary(output, report)
     write_pressure_period_view(output, history_rows)
     write_residual_normality_view(output, history_rows)
+    write_sensor_residuals_view(output, history_rows)
     write_metrics_view(output, history_rows, protocol=report['protocol'])
     write_parity_view(output, history_rows, protocol=report['protocol'])
     return report, output

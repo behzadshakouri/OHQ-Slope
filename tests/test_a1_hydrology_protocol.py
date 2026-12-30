@@ -13,7 +13,7 @@ from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_
     _matched_arrays, _onset_time, _pooled_fit_residuals, _raw_signed_diagnostic, _stat,
     _verify_positive_part_relationship, pooled_fit_residual_normality, main, run_task,
     sensor_period_statistics, source_hydrology_protocol, write_metrics_view, write_parity_view,
-    write_residual_normality_view)
+    write_residual_normality_view, write_sensor_residuals_view, PERIODS)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -710,9 +710,9 @@ class PooledFitResidualNormalityTests(unittest.TestCase):
 
 class ResidualNormalityViewTests(unittest.TestCase):
     """write_residual_normality_view (fig_residuals' pooled-histogram/Q-Q
-    half) against the real archive -- never the per-sensor fit/held-out
-    half of validate.py's own fig_residuals, which is a separate,
-    not-yet-built figure."""
+    half) against the real archive -- the per-sensor fit/held-out half of
+    validate.py's own fig_residuals is the separate write_sensor_
+    residuals_view, covered by SensorResidualsViewTests below."""
 
     @classmethod
     def setUpClass(cls):
@@ -738,6 +738,84 @@ class ResidualNormalityViewTests(unittest.TestCase):
         before = len(self.rows)
         with TemporaryDirectory() as tmp:
             write_residual_normality_view(Path(tmp), self.rows)
+        self.assertEqual(len(self.rows), before)
+
+
+class SensorResidualsViewTests(unittest.TestCase):
+    """write_sensor_residuals_view (fig_residuals' per-sensor fit/held-out
+    boxplot half) against the real archive. Unlike
+    ResidualNormalityViewTests' figure, this one needs no scipy."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+        cls.protocol = source_hydrology_protocol(cls.rows)
+
+    def test_writes_a_real_nontrivial_png(self):
+        with TemporaryDirectory() as tmp:
+            path = write_sensor_residuals_view(Path(tmp), self.rows)
+            self.assertEqual(path, Path(tmp) / 'sensor_residuals_view.png')
+            self.assertTrue(path.is_file())
+            self.assertGreater(path.stat().st_size, 5000)
+
+    def test_per_sensor_residuals_match_the_already_tested_bias_and_rmse(self):
+        # Independently recomputes the exact (model - observed) residual
+        # arrays the figure plots, using the same _matched_arrays/PERIODS
+        # inputs the production code uses, then cross-checks their mean/
+        # RMS against sensor_period_statistics' own already-tested bias/
+        # rmse for every sensor x {fit, held_out} -- a real check on the
+        # residual computation itself, not just that a file was written.
+        for period_name in ('fit', 'held_out'):
+            spec = PERIODS[period_name]
+            for sensor in SENSORS:
+                o, m = _matched_arrays(self.rows, spec['variant'], sensor, spec['after_h'], spec['through_h'])
+                residual = m - o
+                expected = self.protocol['by_sensor'][sensor]['periods'][period_name]
+                self.assertAlmostEqual(float(residual.mean()), expected['bias'], places=10)
+                self.assertAlmostEqual(float(np.sqrt(np.mean(residual**2))), expected['rmse'], places=10)
+
+    def test_the_actual_function_plots_exactly_these_residual_arrays(self):
+        # Unlike the previous test (which only confirms what the residuals
+        # SHOULD be), this captures what write_sensor_residuals_view itself
+        # actually hands to Axes.boxplot, so a real bug in its own
+        # computation (wrong sensor order, wrong period, wrong sign) would
+        # be caught here even if it still produced a valid-looking PNG.
+        expected = []
+        for period_name in ('fit', 'held_out'):
+            spec = PERIODS[period_name]
+            for sensor in SENSORS:
+                o, m = _matched_arrays(self.rows, spec['variant'], sensor, spec['after_h'], spec['through_h'])
+                expected.append(m - o)
+
+        captured = {}
+        import matplotlib.axes
+        real_boxplot = matplotlib.axes.Axes.boxplot
+
+        def _spy(self_ax, data, **kwargs):
+            captured['data'] = data
+            return real_boxplot(self_ax, data, **kwargs)
+
+        with mock.patch.object(matplotlib.axes.Axes, 'boxplot', _spy):
+            with TemporaryDirectory() as tmp:
+                write_sensor_residuals_view(Path(tmp), self.rows)
+
+        self.assertEqual(len(captured['data']), len(expected))
+        for actual_arr, expected_arr in zip(captured['data'], expected):
+            np.testing.assert_allclose(actual_arr, expected_arr)
+
+    def test_never_requires_scipy(self):
+        with mock.patch.dict(sys.modules, {'scipy': None, 'scipy.stats': None}):
+            with TemporaryDirectory() as tmp:
+                path = write_sensor_residuals_view(Path(tmp), self.rows)
+                self.assertTrue(path.is_file())
+                self.assertGreater(path.stat().st_size, 5000)
+
+    def test_does_not_mutate_the_history_rows_it_is_given(self):
+        before = len(self.rows)
+        with TemporaryDirectory() as tmp:
+            write_sensor_residuals_view(Path(tmp), self.rows)
         self.assertEqual(len(self.rows), before)
 
 
