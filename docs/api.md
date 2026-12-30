@@ -156,24 +156,41 @@ the family's shared `J` formula), one CSV per source file, and one overview
 PNG into its own `trace/` subfolder (deliberately distinct from
 `archived_a1_audit`'s `archive/`, so the two never share a code path or
 on-disk namespace). `GET /api/jobs/<id>/trace/<artifact_id>` serves one of
-seven FIXED artifact IDs -- `report` (JSON), `cal12_log`/`calfs_log`/
-`calfs2_log`/`calfs3_log`/`calfs4_log` (CSV), `overview_plot` (PNG) -- with
-the same never-a-client-path, symlink-rejecting containment discipline as
-`archived_a1_audit`'s `archive` route, and the same 409-until-`completed`/
-404-for-unknown-`artifact_id` behavior. Unlike `archived_a1_audit`'s
-artifact set, this capability has no optional or legacy-dependent entry:
-`build_and_save_trace_report` always writes all seven files together, or
-raises before writing any.
+ten FIXED artifact IDs -- `report` (JSON), `cal12_log`/`calfs_log`/
+`calfs2_log`/`calfs3_log`/`calfs4_log` (CSV), `overview_plot` (PNG),
+`trial_tables` (DOCX), `score_companion_json`/`score_companion_csv` (the
+last three described below) -- with the same never-a-client-path,
+symlink-rejecting containment discipline as `archived_a1_audit`'s
+`archive` route, and the same 409-until-`completed`/404-for-unknown-
+`artifact_id` behavior. The first six are unconditional, exactly like
+before: `build_and_save_trace_report` always writes them together, or
+raises before writing any. The last three are optional, same discipline as
+`archived_a1_audit`'s own `workbook`/`docx_report` entries: present only
+when the resolved config's `docx` is true. `GET /api/jobs/<id>/result`
+carries a `trace_artifact_availability` manifest (same shape and the same
+serve-time backfill-for-a-legacy-result discipline as `archived_a1_audit`'s
+own `archive_artifact_availability`) so a caller knows ahead of fetching
+which of the three optional entries this specific job actually has, rather
+than discovering it only via a 404.
 
 The original package's own four report scripts' per-trial recorded tables
 (`report12.py`/`reportfs.py`/`reportfs2.py`/`reportfinal.py`, each verified
-cell-by-cell against the originally delivered `.docx` reports) exist as a
-library/CLI-only `docx`/`include_reportfinal` opt-in on
-`build_and_save_trace_report` and are **not** reachable through this API:
-the catalog entry's own schema has no such field, and `resolve_entry` never
-sets one, so a catalog-driven job's resolved config always has `docx`
-absent (false). Whether and how this should reach the API/portal is open,
-not yet decided.
+cell-by-cell against the originally delivered `.docx` reports) are built by
+the same `docx`/`include_reportfinal` opt-in `build_and_save_trace_report`
+has always taken as a library/CLI call, now also reachable through this
+API: a catalog entry sets its own `docx`/`include_reportfinal` (strict
+bools, default false) plus the matching `report_script_sha256`/
+`report_reference_docx_sha256` pin maps (see
+`backend/calibration_trace_catalog.py`'s own schema), and `resolve_entry`
+carries both settings straight into the resolved config `build_and_save_
+trace_report` executes -- never a per-request client choice, exactly like
+`archived_a1_audit`'s own `workflow_config.xlsx`/`workflow_config.docx`. A
+`docx`-enabled entry's build additionally writes `score_companion.json`/
+`.csv` -- one row per trial, keyed by (view, source_file, trial_index), with
+that view's own score/formula/selected-row flag/normalization denominators
+-- built from the exact same scoring code the `trial_tables.docx` tables
+themselves call, so the table cells and this export can never drift apart
+(`validation/calibration_trace_report.py`'s `build_score_companion_rows`).
 
 ## Repeated rainfall
 

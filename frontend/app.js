@@ -833,7 +833,21 @@ const TRACE_ARTIFACTS_META = [
   ['calfs3_log', 'calfs3_log.json trials (CSV)', false],
   ['calfs4_log', 'calfs4_log.json trials (CSV)', false],
   ['overview_plot', 'J/Jfs trajectories overview (PNG)', true],
+  // Written only when this job's registered catalog entry requested docx
+  // (same opt-in as ARCHIVE_ARTIFACTS' own workbook/docx_report) -- see
+  // TRACE_ARTIFACTS_NEEDING_AVAILABILITY_DATA below, never shown as a plain
+  // always-available link the way the six entries above are.
+  ['trial_tables', 'Recorded-trial tables (DOCX)', false],
+  ['score_companion_json', 'Derived score companion (JSON)', false],
+  ['score_companion_csv', 'Derived score companion (CSV)', false],
 ];
+// These three IDs did not exist until trace_artifact_availability already
+// did -- a job whose result predates that field entirely necessarily
+// predates these three files too, same reasoning (and same pattern) as
+// ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_DATA above.
+const TRACE_ARTIFACTS_NEEDING_AVAILABILITY_DATA = new Set([
+  'trial_tables', 'score_companion_json', 'score_companion_csv',
+]);
 let traceCandidateData = null;
 function showCalibrationTraceCandidates(name) {
   const body = $('calibration-trace-candidates');
@@ -882,8 +896,27 @@ function showCalibrationTraceResult(data) {
   showCalibrationTraceCandidates(data.files_in_order[0]);
   const downloads = $('calibration-trace-downloads');
   downloads.replaceChildren();
+  // Jobs completed before this field existed have no trace_artifact_
+  // availability at all. For the original six artifacts (always exported,
+  // long before this field existed) that is treated as "unknown" and
+  // renders exactly as it always did. The three optional entries get no
+  // such benefit of the doubt (same reasoning as showArchiveResult's own
+  // availability handling above): without the manifest's explicit say-so
+  // they are treated as unavailable, never fetched as a guessed link.
+  const availability = data.trace_artifact_availability ?? {};
   for (const [id, label, isImage] of TRACE_ARTIFACTS_META) {
     const li = document.createElement('li');
+    const info = availability[id];
+    const unavailable = info ? !info.available : TRACE_ARTIFACTS_NEEDING_AVAILABILITY_DATA.has(id);
+    if (unavailable) {
+      const span = document.createElement('span');
+      const reason = info ? info.reason : null;
+      span.textContent = `${label}: not available for this run` + (reason ? ` (${reason})` : '.');
+      span.className = 'archive-artifact-unavailable';
+      li.append(span);
+      downloads.append(li);
+      continue;
+    }
     const url = `/api/jobs/${currentJob}/trace/${id}`;
     const link = document.createElement('a');
     link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener';

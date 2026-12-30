@@ -21,8 +21,9 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from backend import calibration_trace_catalog
-from backend.calibration_trace_catalog import SOURCE_SCRIPT_FILES
-from backend.server import Jobs, TRACE_ARTIFACTS, handler_for
+from backend.calibration_trace_catalog import (REPORT_REFERENCE_DOCX_FILES, REPORT_SCRIPT_FILES,
+    SOURCE_SCRIPT_FILES)
+from backend.server import Jobs, TRACE_ARTIFACTS, TRACE_DOCX_ARTIFACTS, handler_for
 from validation.calibration_trace import REQUIRED_FILES
 from validation.reference_history import sha256, write_json
 
@@ -41,7 +42,16 @@ def _write_fixture_package(directory, marker=1.0):
         from validation.calibration_trace import REQUIRED_METRICS_BY_FILE
         row = dict(base)
         for field in REQUIRED_METRICS_BY_FILE[name]:
-            row.setdefault(field, 0.0)
+            # marker, not 0.0: a single-row package makes min() over any
+            # required-but-otherwise-unused field (e.g. calfs2's own
+            # fs_rmse_0-216) that row's own value, and reportfs2.py's score
+            # formula uses several such fields as normalization denominators
+            # -- an exact 0.0 default would make this fixture spuriously
+            # hit _check_denominators' zero-denominator refusal once a
+            # caller requests docx (Codex's 448 review; see score_fn in
+            # validation/calibration_trace_report.py), for a reason that
+            # has nothing to do with whatever that test itself is checking.
+            row.setdefault(field, marker)
         row['rmse_pt'] = [marker] * 12
         if name in ('calfs_log.json', 'calfs2_log.json'):
             row['Jfs'] = .5
@@ -57,12 +67,33 @@ def _write_fixture_scripts(directory, marker='fixture'):
     return {name: sha256(directory / name) for name in SOURCE_SCRIPT_FILES}
 
 
-def _catalog_with_fixture(path, directory, trace_id='fixture', label='Fixture package'):
+def _write_fixture_report_files(directory, marker='fixture'):
+    """Synthetic stand-ins for the report scripts/reference reports a
+    docx-requesting entry pins (mirrors tests/test_calibration_trace_
+    catalog.py's own helper of the same name) -- never parsed/imported/
+    opened, only hashed as bytes. include_reportfinal is never requested by
+    this file's own docx fixtures (see _catalog_with_fixture below), so this
+    helper is scoped to the non-reportfinal pin set only."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in REPORT_SCRIPT_FILES:
+        (directory / name).write_text(f'# {marker} stand-in for {name}, never imported.\n')
+    for name in REPORT_REFERENCE_DOCX_FILES:
+        (directory / name).write_bytes(f'{marker} stand-in bytes for {name}, never opened.'.encode())
+    return ({name: sha256(directory / name) for name in REPORT_SCRIPT_FILES},
+            {name: sha256(directory / name) for name in REPORT_REFERENCE_DOCX_FILES})
+
+
+def _catalog_with_fixture(path, directory, trace_id='fixture', label='Fixture package', docx=False):
     hashes = _write_fixture_package(directory)
     scripts = _write_fixture_scripts(directory)
-    write_json(path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA,
-                           traces=[dict(trace_id=trace_id, label=label, directory=str(directory),
-                                        expected_sha256=hashes, source_script_sha256=scripts)]))
+    entry = dict(trace_id=trace_id, label=label, directory=str(directory),
+                 expected_sha256=hashes, source_script_sha256=scripts)
+    if docx:
+        report_scripts, report_docx_refs = _write_fixture_report_files(directory)
+        entry.update(docx=True, report_script_sha256=report_scripts,
+                     report_reference_docx_sha256=report_docx_refs)
+    write_json(path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA, traces=[entry]))
     return calibration_trace_catalog.load_catalog(path)
 
 
@@ -125,7 +156,11 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
-    def test_completed_job_writes_all_seven_artifacts(self):
+    def test_completed_non_docx_job_writes_the_six_always_artifacts_only(self):
+        """A job whose registered entry never requested docx (the default,
+        and every job before this tick's item 4) legitimately lacks the
+        three TRACE_DOCX_ARTIFACTS entries -- trace_artifact_availability
+        must say so truthfully, never claim them available."""
         with tempfile.TemporaryDirectory() as temp:
             catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
             jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
@@ -134,10 +169,40 @@ class SubmitDispatchTests(unittest.TestCase):
                 item = _wait(jobs, job['id'])
                 self.assertEqual(item['state'], 'completed', item.get('message'))
                 trace_dir = jobs.folder / job['id'] / 'trace'
-                for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
-                    self.assertTrue((trace_dir / relative).is_file(), f'{artifact_id} -> {relative}')
                 result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
                 self.assertEqual(result['total_trials'], 5)
+                availability = result['trace_artifact_availability']
+                for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+                    on_disk = (trace_dir / relative).is_file()
+                    if artifact_id in TRACE_DOCX_ARTIFACTS:
+                        self.assertFalse(on_disk, f'{artifact_id} -> {relative}')
+                        self.assertFalse(availability[artifact_id]['available'], artifact_id)
+                        self.assertIsNotNone(availability[artifact_id]['reason'])
+                    else:
+                        self.assertTrue(on_disk, f'{artifact_id} -> {relative}')
+                        self.assertTrue(availability[artifact_id]['available'], artifact_id)
+            finally:
+                jobs.close()
+
+    def test_completed_docx_job_also_writes_the_three_optional_artifacts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg', docx=True)
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                item = _wait(jobs, job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                trace_dir = jobs.folder / job['id'] / 'trace'
+                result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                availability = result['trace_artifact_availability']
+                for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+                    self.assertTrue((trace_dir / relative).is_file(), f'{artifact_id} -> {relative}')
+                    self.assertTrue(availability[artifact_id]['available'], artifact_id)
+                    self.assertIsNone(availability[artifact_id]['reason'])
+                companion = json.loads((trace_dir / 'score_companion.json').read_text())
+                self.assertTrue(companion)
+                self.assertEqual({row['view'] for row in companion},
+                                  {'cal12_log.json', 'calfs_log.json', 'calfs2_log.json'})
             finally:
                 jobs.close()
 
@@ -273,11 +338,9 @@ class CalibrationTraceHTTPTests(unittest.TestCase):
         self.assertNotIn('directory', entry)
         self.assertNotIn('expected_sha256', entry)
 
-    def test_post_job_end_to_end_over_http_and_fetch_all_artifacts(self):
-        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
-        self._start(trace_catalog=catalog)
+    def _run_to_completion(self, trace_id='fixture'):
         code, job = self.request('POST', '/api/jobs',
-                                  dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                                  dict(analysis='archived_calibration_trace', trace_id=trace_id))
         self.assertEqual(code, 202)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -288,16 +351,49 @@ class CalibrationTraceHTTPTests(unittest.TestCase):
         else:
             self.fail('Job did not terminate')
         self.assertEqual(item['state'], 'completed', item.get('message'))
-        code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
+        return job['id']
+
+    def test_post_job_end_to_end_over_http_and_fetch_the_six_always_artifacts(self):
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        job_id = self._run_to_completion()
+        code, result = self.request('GET', f'/api/jobs/{job_id}/result')
         self.assertEqual(code, 200)
         self.assertEqual(result['total_trials'], 5)
         for artifact_id, (_relative, mime) in TRACE_ARTIFACTS.items():
-            code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/{artifact_id}")
+            code, body = self.request('GET', f'/api/jobs/{job_id}/trace/{artifact_id}')
+            if artifact_id in TRACE_DOCX_ARTIFACTS:
+                # This fixture's registered entry never requested docx --
+                # truthfully 404, same as a client-supplied path this job's
+                # export never wrote, never a false 200.
+                self.assertEqual(code, 404, f'{artifact_id}: {body}')
+                self.assertFalse(result['trace_artifact_availability'][artifact_id]['available'])
+                continue
             self.assertEqual(code, 200, f'{artifact_id}: {body}')
-            if mime == 'application/json':
+            self.assertTrue(result['trace_artifact_availability'][artifact_id]['available'])
+            if artifact_id == 'report':
                 self.assertEqual(body['total_trials'], 5)
-        code, body = self.request('GET', f"/api/jobs/{job['id']}/trace/not_a_real_artifact")
+        code, body = self.request('GET', f'/api/jobs/{job_id}/trace/not_a_real_artifact')
         self.assertEqual(code, 404)
+
+    def test_post_docx_job_end_to_end_over_http_and_fetch_all_ten_artifacts(self):
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg', docx=True)
+        self._start(trace_catalog=catalog)
+        job_id = self._run_to_completion()
+        code, result = self.request('GET', f'/api/jobs/{job_id}/result')
+        self.assertEqual(code, 200)
+        for artifact_id, (_relative, mime) in TRACE_ARTIFACTS.items():
+            code, body = self.request('GET', f'/api/jobs/{job_id}/trace/{artifact_id}')
+            self.assertEqual(code, 200, f'{artifact_id}: {body}')
+            self.assertTrue(result['trace_artifact_availability'][artifact_id]['available'], artifact_id)
+            if artifact_id == 'report':
+                self.assertEqual(body['total_trials'], 5)
+            elif artifact_id == 'score_companion_json':
+                self.assertTrue(body)
+                self.assertEqual({row['view'] for row in body},
+                                  {'cal12_log.json', 'calfs_log.json', 'calfs2_log.json'})
+            elif artifact_id == 'score_companion_csv':
+                self.assertIn(b'view,source_file,trial_index,score,score_formula,selected', body.splitlines()[0])
 
     def test_trace_artifact_unavailable_before_completion_and_after_cancel(self):
         """Occupies the single worker with a blocking gate (test_server.py's

@@ -76,11 +76,14 @@ ARCHIVE_ARTIFACTS = {
 
 # Fixed, curated artifact IDs for a completed archived_calibration_trace job's
 # exported files -- same discipline as ARCHIVE_ARTIFACTS above (never a
-# client-supplied path), just a smaller, always-complete set: this capability
-# has no optional/legacy-dependent artifact (no scipy-style figure that can be
-# legitimately absent on an otherwise-completed job), since
-# build_and_save_trace_report always writes all seven of these together or
-# raises before writing any job result at all.
+# client-supplied path). The first six are always-complete:
+# build_and_save_trace_report always writes all six together or raises
+# before writing any job result at all. The last three are optional, same
+# discipline as ARCHIVE_ARTIFACTS' own workbook/docx_report: whether they
+# exist depends on this job's own resolved config's docx/include_reportfinal
+# (strict bools, decided by the registered catalog entry, never a per-
+# request client choice) -- see trace_artifact_availability below for the
+# per-job availability manifest the frontend consults ahead of fetching.
 TRACE_ARTIFACTS = {
     'report': ('trace_report.json', 'application/json'),
     'cal12_log': ('cal12_log.csv', 'text/csv; charset=utf-8'),
@@ -88,8 +91,44 @@ TRACE_ARTIFACTS = {
     'calfs2_log': ('calfs2_log.csv', 'text/csv; charset=utf-8'),
     'calfs3_log': ('calfs3_log.csv', 'text/csv; charset=utf-8'),
     'calfs4_log': ('calfs4_log.csv', 'text/csv; charset=utf-8'),
-    'overview_plot': ('trace_overview.png', 'image/png'),
+    # Written only when the resolved config's docx is true (validation.
+    # calibration_trace.build_and_save_trace_report's own conditional).
+    'trial_tables': ('trial_tables.docx',
+                      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    'score_companion_json': ('score_companion.json', 'application/json'),
+    'score_companion_csv': ('score_companion.csv', 'text/csv; charset=utf-8'),
 }
+# The three optional entries above did not exist until trace_artifact_
+# availability already did -- a job whose result predates that field
+# entirely (no trace_artifact_availability at all) necessarily predates
+# these three files too, exactly like ARCHIVE_ARTIFACTS_NEEDING_AVAILABILITY_
+# DATA's own four entries (Codex 378's reasoning, applied here).
+TRACE_DOCX_ARTIFACTS = {'trial_tables', 'score_companion_json', 'score_companion_csv'}
+
+
+def trace_artifact_availability(trace_dir):
+    """Per-job artifact availability for TRACE_ARTIFACTS (Codex's 448/450
+    reviews' own item 4): the three TRACE_DOCX_ARTIFACTS entries are written
+    only when that job's resolved config requested docx -- a job that never
+    requested it, or predates these three artifacts entirely, legitimately
+    lacks them, the same way a legacy archived-audit job legitimately lacks
+    workbook/docx_report (archive_artifact_availability above). Computed
+    from the SAME no_symlink_path/is_file() pair do_GET's own trace-serving
+    route already checks per request -- never a second, independently-
+    maintained notion of "available"; this is what callers may show ahead of
+    fetching, not what gates fetching itself."""
+    availability = {}
+    for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+        parts = Path(relative).parts
+        available = no_symlink_path(trace_dir, *parts) and (trace_dir / relative).is_file()
+        if available:
+            reason = None
+        elif artifact_id in TRACE_DOCX_ARTIFACTS:
+            reason = 'This job did not request docx (or predates this optional export).'
+        else:
+            reason = 'Not present in this job\'s export.'
+        availability[artifact_id] = dict(available=available, reason=reason)
+    return availability
 
 
 def archive_artifact_availability(archive_dir, report):
@@ -497,8 +536,9 @@ class Jobs:
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Loading the archived calibration trials and exporting the trace report.',
                     progress=.3)
-        package, _output = build_and_save_trace_report(trace_config, self.folder / job_id / 'trace')
-        return package
+        trace_dir = self.folder / job_id / 'trace'
+        package, _output = build_and_save_trace_report(trace_config, trace_dir)
+        return dict(package, trace_artifact_availability=trace_artifact_availability(trace_dir))
 
     def cancel(self, job_id):
         with self.lock:
@@ -601,6 +641,19 @@ def handler_for(jobs):
                             if archive_dir.is_dir():
                                 data = dict(data, archive_artifact_availability=
                                             archive_artifact_availability(archive_dir, data))
+                        if parts[3] == 'result' and (set(TRACE_ARTIFACTS) -
+                                                      set(data.get('trace_artifact_availability', {}))):
+                            # Same reasoning as the ARCHIVE_ARTIFACTS backfill immediately
+                            # above, for this capability's own three optional entries
+                            # (TRACE_DOCX_ARTIFACTS) added this tick -- a completed trace
+                            # job's saved result.json necessarily predates trace_artifact_
+                            # availability entirely, since this field did not exist before
+                            # now. A non-trace job never has a trace/ subfolder, so this is
+                            # a no-op for it.
+                            trace_dir = jobs.folder / parts[2] / 'trace'
+                            if trace_dir.is_dir():
+                                data = dict(data, trace_artifact_availability=
+                                            trace_artifact_availability(trace_dir))
                         return self.send(200, data)
                     if len(parts) == 5 and parts[3] == 'archive':
                         # Fixed, curated artifact IDs only (ARCHIVE_ARTIFACTS) -- never a
