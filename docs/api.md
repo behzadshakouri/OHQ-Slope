@@ -79,10 +79,15 @@ other files that workflow composes) -- a separate list from, and not to be
 confused with, the live path's own `source_sha256` block below, which does
 not apply here. The catalog entry is re-resolved independently at execute
 time (never reusing the resolution submit-time already recorded) and must
-resolve to the IDENTICAL configuration recorded in this job's own
-provenance; if the registered entry was changed (re-pointed at a different
-run, or edited) after submit but before execute, the job fails rather than
-silently completing against a configuration its own provenance does not
+resolve to the IDENTICAL configuration AND the identical run content/
+identity (history_sha256, manifest case_id, manifest backend -- a deep-
+copied snapshot, independent of any later in-place edit to the live
+catalog's own nested objects) recorded in this job's own provenance; if the
+registered entry was changed (re-pointed at a different run or config) or
+the run's own content was changed in place (even with the catalog's
+expected hash updated to match, so the ordinary currency check alone would
+not object) after submit but before execute, the job fails rather than
+silently completing against an identity its own provenance does not
 describe.
 
 A completed job also exports the accepted report/plot/table artifact set into
