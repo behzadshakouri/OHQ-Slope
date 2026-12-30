@@ -1,0 +1,5 @@
+# A1 source-report pressure figure
+
+`validation.a1_pressure_report_figure.write_pressure_report_figure(output, rows, protocol)` reproduces the supplied `validate.py` pressure-figure semantics: P2-P5 panels, all 105 quarter-hour measured/full/split points, 20–26 h hold-out shading, and fit/held-out RMSE titles from the accepted protocol. It preserves the existing `pressure_period_view` diagnostic and runs no scorer or solver. Null RMSE is labelled undefined; values retain their registered observation operator and kPa units.
+
+The caller must supply normalized rows and protocol from one verified report context. The lower-level plotter validates units/finite values/grid, refuses an existing PNG, and closes its figure. It does not independently establish the provenance of loose protocol dictionaries. The pending shared Word-report wrapper owns case/history/parameter/config binding and source/output containment. Integrate this new plot into that report; this helper alone is not final Word or physical-validation acceptance.
