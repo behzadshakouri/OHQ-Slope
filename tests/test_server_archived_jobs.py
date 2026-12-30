@@ -170,6 +170,14 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertEqual(provenance['archive_selector'], dict(case_id='a1_reference', run_id='seed7'))
                 self.assertEqual(provenance['archive_manifest_case_id'], A1_CASE)
                 self.assertFalse(provenance['ohq_hydrology_requested'])
+                # Codex 328's richer-provenance ask: the actual normalized config used,
+                # which exact catalog file/version, and this workflow's own source identity.
+                self.assertEqual(provenance['archive_resolved_config']['case_id'], A1_CASE)
+                self.assertEqual(provenance['archive_resolved_config']['run'], str(REAL_RUN.resolve()))
+                self.assertEqual(provenance['archive_catalog_source']['path'], str(REAL_CATALOG.resolve()))
+                self.assertEqual(provenance['archive_catalog_source']['sha256'], catalog['source']['sha256'])
+                self.assertIn('validation/a1_archived_workflow.py', provenance['source_sha256'])
+                self.assertIn('backend/archived_catalog.py', provenance['source_sha256'])
             finally:
                 jobs.close()
 

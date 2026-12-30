@@ -75,6 +75,17 @@ class LoadCatalogTests(unittest.TestCase):
             self.assertEqual(catalog['schema'], CATALOG_SCHEMA)
             self.assertEqual(list(catalog['entries']), [('case_a', 'run_a')])
 
+    def test_source_records_catalog_file_path_and_hash(self):
+        """Lets a provenance-recording caller (backend.server.Jobs) name
+        exactly which catalog version was in effect, without re-reading the
+        file."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            self.assertEqual(catalog['source']['path'], str(path.resolve()))
+            self.assertEqual(catalog['source']['sha256'], sha256(path))
+
     def test_missing_file_raises_catalog_error(self):
         with TemporaryDirectory() as temp:
             with self.assertRaises(CatalogError):

@@ -73,8 +73,8 @@ class Jobs:
             # never queued. Re-resolved again at execute() time, independently.
             if self.catalog is None:
                 raise ValueError('No archived-case catalog is configured on this server.')
-            _, label, manifest = archived_catalog.resolve_entry(self.catalog, request['case_id'],
-                                                                  request['run_id'])
+            resolved_config, label, manifest = archived_catalog.resolve_entry(self.catalog, request['case_id'],
+                                                                                request['run_id'])
         with self.lock:
             if sum(x['state'] in ('queued', 'running') for x in self.items.values()) >= 8:
                 raise OverflowError('Eight jobs are already active; wait or cancel one.')
@@ -85,7 +85,12 @@ class Jobs:
             if archived:
                 # A replayed archived audit never touches the live/native inputs below --
                 # record the catalog's own identity instead of fabricating a pressure
-                # history/source hash this request never supplied.
+                # history/source hash this request never supplied. Per Codex's 328
+                # review: record the actual server-owned normalized workflow_config
+                # (not just the selector), the exact catalog file this ran against,
+                # and the source code identity of this workflow's own modules --
+                # mirroring the live path's source_sha256 convention below, scoped to
+                # the files this analysis type actually touches.
                 write_json(folder / 'provenance.json', {
                     'engine': json.loads((ROOT / 'config/engine.json').read_text()),
                     'calculation': 'archived_a1_audit_v1',
@@ -94,6 +99,14 @@ class Jobs:
                     'archive_manifest_case_id': manifest['case_id'],
                     'archive_manifest_backend': manifest['backend'],
                     'archive_history_sha256': manifest['history_sha256'],
+                    'archive_resolved_config': resolved_config,
+                    'archive_catalog_source': self.catalog.get('source'),
+                    'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                        for name in ('backend/server.py', 'backend/workflow.py', 'backend/archived_catalog.py',
+                                     'validation/a1_archived_workflow.py', 'validation/a1_calibration_objective.py',
+                                     'validation/a1_fs_protocol.py', 'validation/a1_hydrology_protocol.py',
+                                     'validation/case_report.py', 'validation/external_cases.py',
+                                     'validation/reference_history.py')},
                     'ohq_hydrology_requested': False,
                 })
             else:

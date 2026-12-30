@@ -68,8 +68,14 @@ per stage. A genuine stage/software failure (`software_stage_status[stage].statu
 != 'ok'`) fails the job; `all_known_source_criteria_pass: false` alone is a
 completed, successful audit reporting a known scientific limitation, not a
 software failure. `provenance.json` records the selector, the registered label,
-and the run's own manifest `case_id`/`backend`/`history_sha256` -- never the
-live-path `source_sha256` block, which does not apply here. See
+the run's own manifest `case_id`/`backend`/`history_sha256`, the actual
+normalized `workflow_config` used (`archive_resolved_config`), exactly which
+catalog file/version was in effect (`archive_catalog_source`: path and
+sha256), and a `source_sha256` block of this analysis type's own modules
+(`backend/archived_catalog.py`, `validation/a1_archived_workflow.py`, and the
+other files that workflow composes) -- a separate list from, and not to be
+confused with, the live path's own `source_sha256` block below, which does
+not apply here. See
 [the catalog module](../backend/archived_catalog.py) and
 [the workflow module](../validation/a1_archived_workflow.py) for the full
 validation chain.

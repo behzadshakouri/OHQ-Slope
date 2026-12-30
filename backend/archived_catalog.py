@@ -82,6 +82,7 @@ from pathlib import Path
 from validation.a1_archived_workflow import validate_config
 from validation.a1_calibration_objective import ArchivedHistoryBackend, check_declared_provenance, decode_parameters
 from validation.case_report import load_run
+from validation.reference_history import sha256
 
 CATALOG_SCHEMA = 'ohq-slope.archived-case-catalog.v1'
 _TOP_LEVEL_KEYS = {'schema', 'cases'}
@@ -119,7 +120,15 @@ def load_catalog(path):
     Does NOT touch the filesystem beyond the catalog file itself -- whether
     each registered run still exists/matches is checked later, per entry, by
     `resolve_entry`, not here. An operator can therefore inspect a catalog's
-    structure even while a registered run is temporarily unavailable."""
+    structure even while a registered run is temporarily unavailable.
+
+    The returned dict's `source` (path/sha256 of the catalog file itself)
+    exists so a caller that records provenance (backend.server.Jobs) can
+    name exactly which catalog version was in effect for a job, without a
+    second read of the file. A hand-built catalog dict (as several tests in
+    tests/test_archived_catalog.py construct directly, bypassing this
+    function) may omit `source`; only provenance recording needs it, never
+    `resolve_entry`/`list_entries` themselves."""
     path = Path(path)
     if not path.is_file():
         raise CatalogError(f'Archive catalog file not found: {path}')
@@ -173,7 +182,8 @@ def load_catalog(path):
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): workflow_config must explicitly '
                                 f'declare a nonempty case_id (never relies on an implicit default).')
         entries[key] = entry
-    return {'schema': CATALOG_SCHEMA, 'entries': entries}
+    return {'schema': CATALOG_SCHEMA, 'entries': entries,
+            'source': {'path': str(path.resolve()), 'sha256': sha256(path)}}
 
 
 def resolve_entry(catalog, case_id, run_id):
