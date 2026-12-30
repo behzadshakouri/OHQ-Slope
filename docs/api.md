@@ -75,7 +75,13 @@ sha256), and a `source_sha256` block of this analysis type's own modules
 (`backend/archived_catalog.py`, `validation/a1_archived_workflow.py`, and the
 other files that workflow composes) -- a separate list from, and not to be
 confused with, the live path's own `source_sha256` block below, which does
-not apply here. See
+not apply here. The catalog entry is re-resolved independently at execute
+time (never reusing the resolution submit-time already recorded) and must
+resolve to the IDENTICAL configuration recorded in this job's own
+provenance; if the registered entry was changed (re-pointed at a different
+run, or edited) after submit but before execute, the job fails rather than
+silently completing against a configuration its own provenance does not
+describe. See
 [the catalog module](../backend/archived_catalog.py) and
 [the workflow module](../validation/a1_archived_workflow.py) for the full
 validation chain.
