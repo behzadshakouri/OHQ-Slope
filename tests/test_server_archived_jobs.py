@@ -1,12 +1,13 @@
 """Component 2 of task 323 (Codex A18/322, practical guidance in A20/326):
 wiring the hardened operator archived-case catalog into the existing job
 queue/HTTP API, as a new analysis='archived_a1_audit' type -- dispatched
-directly to the already-accepted `a1_archived_workflow.run_workflow`, never
-through backend.workflow's own live/native execute(), even though native
-OHQ is available on this host (hydrology.column.ready() is True here; see
-tests/test_archived_catalog.py and validation/a1_archived_workflow.py's own
-suite for the catalog and workflow layers this builds on -- not repeated
-here).
+directly to the already-accepted `a1_archived_workflow.build_and_save_
+report` (which itself calls `run_workflow` once, then exports; per Codex's
+328 review item 2), never through backend.workflow's own live/native
+execute(), even though native OHQ is available on this host (hydrology.
+column.ready() is True here; see tests/test_archived_catalog.py and
+validation/a1_archived_workflow.py's own suite for the catalog and
+workflow layers this builds on -- not repeated here).
 
 Deliberately does NOT import or exercise anything from tests/test_server.py
 directly (that module's HTTPTests class holds several
@@ -25,7 +26,7 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from backend import archived_catalog
-from backend.server import Jobs, handler_for
+from backend.server import ARCHIVE_ARTIFACTS, Jobs, handler_for
 from validation.a1_calibration_objective import decode_parameters
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
@@ -161,6 +162,30 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
+    def test_failed_export_marks_job_failed_not_completed(self):
+        """Codex A21/328 item 2's own required test category: an export-
+        step failure (build_and_save_report itself raising) must fail the
+        job, distinctly from a genuine stage/software failure -- here every
+        calibration/protocol stage succeeds (unlike the sparse-fixture test
+        above), so this isolates the export step itself as the failure."""
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                with mock.patch('backend.server.build_and_save_report',
+                                 side_effect=OSError('simulated export-step disk failure')):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(item['state'], 'failed')
+                self.assertIn('simulated export-step disk failure', item['message'])
+                self.assertFalse((jobs.folder / job['id'] / 'archive').exists())
+            finally:
+                jobs.close()
+
     def test_catalog_mutation_between_submit_and_execute_fails_the_job(self):
         """Codex's 332 review: a controlled probe (in-memory catalog
         mutation between submit's preflight and execute's independent
@@ -242,6 +267,14 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertEqual(provenance['archive_catalog_source']['sha256'], catalog['source']['sha256'])
                 self.assertIn('validation/a1_archived_workflow.py', provenance['source_sha256'])
                 self.assertIn('backend/archived_catalog.py', provenance['source_sha256'])
+                # Codex 328 item 2: the accepted export writers actually ran, into this
+                # job's own contained archive/ subfolder -- every fixed artifact ID maps
+                # to a real file, not merely a key build_and_save_report happened to name.
+                archive_dir = jobs.folder / job['id'] / 'archive'
+                for artifact_id, (relative, _mime) in ARCHIVE_ARTIFACTS.items():
+                    self.assertTrue((archive_dir / relative).is_file(), f'{artifact_id} ({relative}) missing')
+                self.assertEqual(result['artifact_locations']['hydrology_protocol'], 'hydrology_protocol/')
+                self.assertEqual(result['export_status']['fs_protocol'], 'exported')
             finally:
                 jobs.close()
 
@@ -323,6 +356,49 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         self.assertEqual(result['scientific_summary']['criteria_evaluated_count'], 12)
         code, provenance = self.request('GET', f"/api/jobs/{job['id']}/provenance")
         self.assertEqual(provenance['calculation'], 'archived_a1_audit_v1')
+        # Codex 328 item 2: fixed-ID artifact routes, now that the job has completed.
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/fs_plot")
+        self.assertEqual(code, 200)
+        self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')  # PNG magic bytes -- a real image, not a stub.
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_csv")
+        self.assertEqual(code, 200)
+        self.assertIn(b',', body)
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/report")
+        self.assertEqual(code, 200)
+        self.assertEqual(body['case_id'], A1_CASE)
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/no_such_artifact")
+        self.assertEqual(code, 404)
+        # Containment: a path-shaped artifact id must never escape archive/, and must
+        # never be interpreted as a real filesystem path even if it happened to exist.
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/../../../etc/passwd")
+        self.assertEqual(code, 404)
+
+    def test_archive_artifact_unavailable_before_completion_and_after_cancel(self):
+        """Required test category from A21/328 item 2: cancel/not-completed
+        artifact behavior. Uses test_server.py's own established pattern
+        (occupy the single worker with a blocking gate) so the submitted
+        job provably never starts executing, rather than racing a sleep
+        against the real worker thread."""
+        run_dir = _minimal_run(Path(self.temp.name) / 'run')
+        catalog = _catalog_with_minimal_run(Path(self.temp.name) / 'catalog.json', run_dir)
+        self._start(catalog=catalog)
+        gate = threading.Event()
+        self.jobs.pool.submit(gate.wait)
+        try:
+            code, job = self.request('POST', '/api/jobs',
+                                      dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+            self.assertEqual(code, 202)
+            self.assertEqual(self.jobs.get(job['id'])['state'], 'queued')
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/summary")
+            self.assertEqual(code, 409)
+            code, cancelled = self.request('DELETE', f"/api/jobs/{job['id']}")
+            self.assertEqual(code, 200)
+            self.assertEqual(cancelled['state'], 'cancelled')
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/summary")
+            self.assertEqual(code, 409)
+            self.assertFalse((self.jobs.folder / job['id'] / 'archive').exists())
+        finally:
+            gate.set()
 
     def test_post_unknown_selector_returns_400(self):
         run_dir = _minimal_run(Path(self.temp.name) / 'run')

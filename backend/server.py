@@ -15,11 +15,29 @@ from backend import archived_catalog
 from backend.workflow import execute, validate_request
 from hydrology.column import ready
 from uncertainty.section_mcmc import mcmc_binary
-from validation.a1_archived_workflow import run_workflow
+from validation.a1_archived_workflow import build_and_save_report
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend'
 ID = re.compile(r'^[0-9a-f]{32}$')
+
+# Fixed, curated artifact IDs for a completed archived_a1_audit job's exported
+# files (per Codex's 328 review, item 2) -- never a client-supplied path. Each
+# maps to one file build_and_save_report is already known to write under the
+# job's own archive/ subfolder. Deliberately excludes effective_config.json
+# (duplicates provenance.json's own archive_resolved_config) and every stage's
+# raw report.json (already served whole via the existing /result route) --
+# and, in particular, never any raw source-run file: nothing here resolves
+# outside this job's own archive/ subfolder, by construction, not just by the
+# containment check applied when serving one.
+ARCHIVE_ARTIFACTS = {
+    'summary': ('workflow_summary.md', 'text/markdown; charset=utf-8'),
+    'report': ('workflow_report.json', 'application/json'),
+    'pressure_plot': ('hydrology_protocol/pressure_period_view.png', 'image/png'),
+    'fs_plot': ('fs_protocol/fs_period_view.png', 'image/png'),
+    'pressure_csv': ('hydrology_protocol/sensor_period_statistics.csv', 'text/csv; charset=utf-8'),
+    'fs_csv': ('fs_protocol/fs_period_statistics.csv', 'text/csv; charset=utf-8'),
+}
 
 
 def write_json(path, data):
@@ -171,12 +189,24 @@ class Jobs:
         never actually ran -- refusing to silently execute against a
         selector that now means something else is not a currency check
         (the entry may still be perfectly valid on its own), it is a
-        provenance-integrity check. A software_stage_status entry that is
-        not 'ok' is a genuine stage/export failure and raises here, which
-        execute()'s own except Exception above turns into a failed job; a
-        finished audit reporting all_known_source_criteria_pass=False is
-        not such a failure -- it is the completed scientific diagnostic
-        this audit exists to produce, and is returned normally."""
+        provenance-integrity check. Per Codex's 328 review item 2, also
+        exports the accepted report/plot/CSV artifact set -- via the same
+        accepted build_and_save_report this workflow already has, never a
+        new exporter or a second scoring pass -- into this job's own
+        archive/ subfolder, so the job's `completed` state means both the
+        computation AND its export succeeded; an export-only failure (the
+        subfolder already exists, a disk error, build_and_save_report's
+        own internal consistency check) fails the job exactly like any
+        other exception here, distinct from a genuine stage/software
+        failure (a software_stage_status entry that is not 'ok'), which
+        also fails the job but after build_and_save_report has already
+        written whatever partial/degraded export it could -- this job
+        ending up anything other than 'completed' is what keeps the
+        archive/ artifact routes from ever serving it (see do_GET), not a
+        separate gate here. A finished audit reporting all_known_source_
+        criteria_pass=False is not a failure of either kind -- it is the
+        completed scientific diagnostic this audit exists to produce, and
+        is returned (and exported) normally."""
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Resolving the registered archived case.', progress=.1)
@@ -191,8 +221,9 @@ class Jobs:
                 "expected.")
         if cancelled():
             raise InterruptedError('Run cancelled.')
-        self.update(job_id, message='Running the archived-audit workflow.', progress=.3)
-        report = run_workflow(resolved_config)
+        self.update(job_id, message='Running the archived-audit workflow and exporting its artifacts.',
+                    progress=.3)
+        report, _ = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
         failed = {name: status for name, status in report['software_stage_status'].items()
                   if status['status'] != 'ok'}
         if failed:
@@ -266,16 +297,38 @@ def handler_for(jobs):
             if path == '/api/jobs':
                 return self.send(200, {'jobs': jobs.list()})
             parts = path.strip('/').split('/')
-            if len(parts) in (3, 4) and parts[:2] == ['api', 'jobs'] and ID.fullmatch(parts[2]):
+            if len(parts) in (3, 4, 5) and parts[:2] == ['api', 'jobs'] and ID.fullmatch(parts[2]):
                 try:
                     item = jobs.get(parts[2])
                     if len(parts) == 3:
                         return self.send(200, item)
-                    if parts[3] in ('request', 'result', 'provenance'):
+                    if len(parts) == 4 and parts[3] in ('request', 'result', 'provenance'):
                         if parts[3] == 'result' and item['state'] != 'completed':
                             return self.send(409, {'error': 'Results are not available.'})
                         data = json.loads((jobs.folder / parts[2] / f'{parts[3]}.json').read_text())
                         return self.send(200, data)
+                    if len(parts) == 5 and parts[3] == 'archive':
+                        # Fixed, curated artifact IDs only (ARCHIVE_ARTIFACTS) -- never a
+                        # client-supplied path -- and only once the job itself has
+                        # completed (a failed/cancelled/still-running job never has a
+                        # trustworthy, fully-exported archive/ to serve from, even if
+                        # some files happen to exist on disk).
+                        if item['state'] != 'completed':
+                            return self.send(409, {'error': 'Archived-audit artifacts are not available '
+                                                             'until the job completes.'})
+                        if parts[4] not in ARCHIVE_ARTIFACTS:
+                            return self.send(404, {'error': 'Not found.'})
+                        relative, mime = ARCHIVE_ARTIFACTS[parts[4]]
+                        archive_dir = (jobs.folder / parts[2] / 'archive').resolve()
+                        artifact_path = (archive_dir / relative).resolve()
+                        if archive_dir not in artifact_path.parents or not artifact_path.is_file():
+                            return self.send(404, {'error': 'Not found.'})
+                        if mime == 'application/json':
+                            # send()'s own JSON branch re-encodes its `data` argument via
+                            # json.dumps -- it must be given the parsed object, like every
+                            # other JSON route here, never raw already-encoded bytes.
+                            return self.send(200, json.loads(artifact_path.read_text()))
+                        return self.send(200, artifact_path.read_bytes(), mime)
                 except KeyError:
                     pass
             self.send(404, {'error': 'Not found.'})
