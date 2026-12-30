@@ -203,14 +203,15 @@ class Jobs:
             # queued. Re-resolved again at execute() time, independently.
             if self.trace_catalog is None:
                 raise ValueError('No calibration-trace catalog is configured on this server.')
-            trace_config, trace_label, _package = calibration_trace_catalog.resolve_entry(
+            trace_config, trace_label, _package, trace_script_sha256 = calibration_trace_catalog.resolve_entry(
                 self.trace_catalog, request['trace_id'])
             # Deep-copied for the same reason as archived's submitted_identity
-            # below: trace_config's own expected_sha256 dict lives on inside
-            # self.trace_catalog for as long as the process does, so a shallow
-            # snapshot could silently "follow" a later in-place catalog edit
-            # between submit and execute.
-            submitted_trace_identity = copy.deepcopy(trace_config)
+            # below: trace_config's own expected_sha256 dict (and the source-
+            # script hashes) live on inside self.trace_catalog for as long as
+            # the process does, so a shallow snapshot could silently "follow"
+            # a later in-place catalog edit between submit and execute.
+            submitted_trace_identity = copy.deepcopy(
+                {'config': trace_config, 'source_script_sha256': trace_script_sha256})
         if archived:
             # Fail fast, before allocating a job folder: an unknown selector or a
             # catalog entry whose run/config no longer checks out is refused here,
@@ -284,6 +285,11 @@ class Jobs:
                     'trace_selector': {'trace_id': request['trace_id']},
                     'trace_label': trace_label,
                     'trace_resolved_config': trace_config,
+                    'trace_source_script_sha256': trace_script_sha256,
+                    'trace_units': 'Parameter and metric units (THS/MW/KS/rmse/bias/maxabs/Jfs/etc.) are '
+                        'recorded exactly as the source scripts stored them and are not independently '
+                        'established or converted by this project; "cpu" is a source-recorded field, not a '
+                        'benchmark performed here.',
                     'trace_catalog_source': self.trace_catalog.get('source'),
                     'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
                         for name in ('backend/server.py', 'backend/workflow.py',
@@ -449,15 +455,16 @@ class Jobs:
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Resolving the registered calibration-trace package.', progress=.1)
-        trace_config, _label, _package = calibration_trace_catalog.resolve_entry(
+        trace_config, _label, _package, trace_script_sha256 = calibration_trace_catalog.resolve_entry(
             self.trace_catalog, request['trace_id'])
-        if trace_config != submitted_trace_identity:
+        resolved_identity = {'config': trace_config, 'source_script_sha256': trace_script_sha256}
+        if resolved_identity != submitted_trace_identity:
             raise RuntimeError(
                 f"The registered calibration-trace catalog entry for {request['trace_id']!r} changed "
-                "between submit and execute: the configuration resolved now no longer matches what was "
-                "already recorded in this job's own provenance.json at submit time. Refusing to execute "
-                "against a selector whose content no longer means what was queued; re-submit if this "
-                "change is expected.")
+                "between submit and execute: the configuration or source-script hashes resolved now no "
+                "longer match what was already recorded in this job's own provenance.json at submit time. "
+                "Refusing to execute against a selector whose content no longer means what was queued; "
+                "re-submit if this change is expected.")
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Loading the archived calibration trials and exporting the trace report.',

@@ -21,6 +21,7 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from backend import calibration_trace_catalog
+from backend.calibration_trace_catalog import SOURCE_SCRIPT_FILES
 from backend.server import Jobs, TRACE_ARTIFACTS, handler_for
 from validation.calibration_trace import REQUIRED_FILES
 from validation.reference_history import sha256, write_json
@@ -48,11 +49,20 @@ def _write_fixture_package(directory, marker=1.0):
     return {name: sha256(directory / name) for name in REQUIRED_FILES}
 
 
+def _write_fixture_scripts(directory, marker='fixture'):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in SOURCE_SCRIPT_FILES:
+        (directory / name).write_text(f'# {marker} stand-in for {name}, never imported.\n')
+    return {name: sha256(directory / name) for name in SOURCE_SCRIPT_FILES}
+
+
 def _catalog_with_fixture(path, directory, trace_id='fixture', label='Fixture package'):
     hashes = _write_fixture_package(directory)
+    scripts = _write_fixture_scripts(directory)
     write_json(path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA,
                            traces=[dict(trace_id=trace_id, label=label, directory=str(directory),
-                                        expected_sha256=hashes)]))
+                                        expected_sha256=hashes, source_script_sha256=scripts)]))
     return calibration_trace_catalog.load_catalog(path)
 
 
@@ -143,6 +153,10 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertEqual(provenance['trace_selector'], {'trace_id': 'fixture'})
                 self.assertEqual(provenance['trace_label'], 'My Fixture')
                 self.assertIn('validation/calibration_trace.py', provenance['source_sha256'])
+                self.assertEqual(set(provenance['trace_source_script_sha256']), set(SOURCE_SCRIPT_FILES))
+                for name, digest in provenance['trace_source_script_sha256'].items():
+                    self.assertEqual(digest, sha256(Path(temp) / 'pkg' / name))
+                self.assertIn('not independently established', provenance['trace_units'])
             finally:
                 jobs.close()
 
@@ -156,10 +170,13 @@ class SubmitDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             temp_path = Path(temp)
             hashes_a = _write_fixture_package(temp_path / 'pkg_a', marker=1.0)
+            scripts_a = _write_fixture_scripts(temp_path / 'pkg_a', marker='a')
             hashes_b = _write_fixture_package(temp_path / 'pkg_b', marker=2.0)
+            scripts_b = _write_fixture_scripts(temp_path / 'pkg_b', marker='b')
             catalog_path = temp_path / 'cat.json'
             write_json(catalog_path, dict(schema=calibration_trace_catalog.CATALOG_SCHEMA, traces=[
-                dict(trace_id='t', label='v_a', directory=str(temp_path / 'pkg_a'), expected_sha256=hashes_a)]))
+                dict(trace_id='t', label='v_a', directory=str(temp_path / 'pkg_a'), expected_sha256=hashes_a,
+                     source_script_sha256=scripts_a)]))
             catalog = calibration_trace_catalog.load_catalog(catalog_path)
             jobs = Jobs(temp_path / 'jobs', trace_catalog=catalog)
             real_resolve = calibration_trace_catalog.resolve_entry
@@ -169,7 +186,8 @@ class SubmitDispatchTests(unittest.TestCase):
                 calls.append(1)
                 if len(calls) == 2:
                     cat['entries'][trace_id] = dict(trace_id=trace_id, label='v_b',
-                                                      directory=str(temp_path / 'pkg_b'), expected_sha256=hashes_b)
+                                                      directory=str(temp_path / 'pkg_b'), expected_sha256=hashes_b,
+                                                      source_script_sha256=scripts_b)
                 return real_resolve(cat, trace_id)
             try:
                 with mock.patch.object(calibration_trace_catalog, 'resolve_entry', side_effect=spy_resolve):

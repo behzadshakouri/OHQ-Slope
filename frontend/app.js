@@ -834,24 +834,52 @@ const TRACE_ARTIFACTS_META = [
   ['calfs4_log', 'calfs4_log.json trials (CSV)', false],
   ['overview_plot', 'J/Jfs trajectories overview (PNG)', true],
 ];
+let traceCandidateData = null;
+function showCalibrationTraceCandidates(name) {
+  const body = $('calibration-trace-candidates');
+  body.replaceChildren();
+  if (!traceCandidateData || !name) return;
+  for (const row of traceCandidateData.files[name]) {
+    const tr = document.createElement('tr');
+    const jfs = row.Jfs === null || row.Jfs === undefined ? '\u2014' : row.Jfs.toFixed(4);
+    for (const text of [row.trial_index, row.THS, row.MW, row.KS, row.J.toFixed(4), jfs, row.cpu]) {
+      const td = document.createElement('td'); td.textContent = text; tr.append(td);
+    }
+    body.append(tr);
+  }
+}
 function showCalibrationTraceResult(data) {
   $('calibration-trace-summary').textContent =
     `${data.total_trials} recorded trials across ${data.files_in_order.length} source files ` +
     `(case ${data.case_id}). Max difference between each row's stored J and its own J formula, ` +
     `re-derived independently: ${data.max_J_formula_difference}. Replay of already-recorded trials -- ` +
     `no solver, optimizer, or source script was run.`;
+  $('calibration-trace-units').textContent = data.units_note ?? '';
   const rows = $('calibration-trace-files');
   rows.replaceChildren();
   for (const name of data.files_in_order) {
     const tr = document.createElement('tr');
     const lowestJ = data.lowest_recorded_J_by_file[name];
     const lowestJfs = data.lowest_recorded_Jfs_by_file[name];
+    // J's and Jfs's lowest-recorded values can come from DIFFERENT trials
+    // within the same file (e.g. calfs: J trial 2, Jfs trial 4) -- shown as
+    // separate trial columns, never implied to describe one candidate.
     for (const text of [name, lowestJ.trial_index, lowestJ.value.toFixed(4),
+                         lowestJfs ? lowestJfs.trial_index : '\u2014',
                          lowestJfs ? lowestJfs.value.toFixed(4) : 'not recorded in this file']) {
       const td = document.createElement('td'); td.textContent = text; tr.append(td);
     }
     rows.append(tr);
   }
+  traceCandidateData = data;
+  const fileSelect = $('calibration-trace-candidate-file');
+  fileSelect.replaceChildren();
+  for (const name of data.files_in_order) {
+    const option = document.createElement('option');
+    option.value = name; option.textContent = `${name} (${data.files[name].length} recorded trials)`;
+    fileSelect.append(option);
+  }
+  showCalibrationTraceCandidates(data.files_in_order[0]);
   const downloads = $('calibration-trace-downloads');
   downloads.replaceChildren();
   for (const [id, label, isImage] of TRACE_ARTIFACTS_META) {
@@ -948,7 +976,9 @@ async function openJob(id) {
   $('archive-overall').textContent='';$('archive-overall').hidden=true;$('archive-overall').style.color='';
   $('archive-gaps').replaceChildren();$('archive-stages').replaceChildren();$('archive-downloads').replaceChildren();
   // Same staleness guard as the archive fields above, for this job type's own result fields.
-  $('calibration-trace-summary').textContent='';$('calibration-trace-files').replaceChildren();
+  $('calibration-trace-summary').textContent='';$('calibration-trace-units').textContent='';
+  $('calibration-trace-files').replaceChildren();$('calibration-trace-candidate-file').replaceChildren();
+  $('calibration-trace-candidates').replaceChildren();traceCandidateData=null;
   $('calibration-trace-downloads').replaceChildren();
   $('empty').firstElementChild.textContent='Waiting for results from this run.';
   await poll(id, version);
@@ -988,6 +1018,7 @@ $('mode').onchange=modeChanged;$('reset').onclick=reset;
 $('analysis').onchange=driverChanged;
 $('archive-case').onchange=()=>{$('submit').disabled=!archiveSelectionValid();};
 $('calibration-trace-id').onchange=()=>{$('submit').disabled=!calibrationTraceSelectionValid();};
+$('calibration-trace-candidate-file').onchange=()=>showCalibrationTraceCandidates($('calibration-trace-candidate-file').value);
 $('scenario').addEventListener('input', ({target}) => {
   if (/^(slope_deg-|failure_depth_m-|column-depth_m$|section-json$)/.test(target.id)) updateSlopePreview();
 });

@@ -221,6 +221,13 @@ def load_calibration_trace_package(config):
         lowest_recorded_J_by_file=lowest_J_by_file,
         lowest_recorded_Jfs_by_file=lowest_Jfs_by_file,
         files=files,
+        units_note=(
+            'Parameter and metric units (THS/MW/KS/rmse*/bias*/maxabs*/fs_*/Jfs/etc.) are recorded '
+            'exactly as the source scripts stored them; this project has not independently established '
+            'or converted any of them. "cpu" is a source-recorded field, not a benchmark performed by '
+            'this project. "J"/"Jfs" are each a single source-defined scalar objective, not a physical '
+            'quantity with known units.'
+        ),
     )
 
 

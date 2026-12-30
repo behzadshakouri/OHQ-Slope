@@ -4,10 +4,14 @@ packages, exposed through the existing local API/portal exactly as
 security posture (a browser never supplies a filesystem path; only an
 operator-maintained catalog file does), scoped down to this capability's
 much simpler shape: no calibration stages, no candidate vectors, no model
-variants -- just a fixed, operator-registered (directory, expected_sha256)
-binding per `trace_id`, re-verified by `validation.calibration_trace.
-load_calibration_trace_package` itself (hash-bound loading IS the currency
-check here; this module does not duplicate that logic).
+variants -- just a fixed, operator-registered (directory, expected_sha256,
+source_script_sha256) binding per `trace_id`. The five log files' currency
+is re-verified by `validation.calibration_trace.load_calibration_trace_
+package` itself (hash-bound loading IS the currency check there; this
+module does not duplicate that logic); the five original source scripts
+that produced those logs (cal12.py/calfs.py/calfs2.py/calfs3.py/calfs4.py)
+have no such loader -- this module hashes them as bytes and re-verifies
+them itself, since they are never imported or executed.
 
 Three kinds of trust, mirroring `archived_catalog`'s own split:
   - STRUCTURAL validity of the catalog file itself -- checked once, here,
@@ -33,7 +37,13 @@ from validation.reference_history import sha256
 
 CATALOG_SCHEMA = 'ohq-slope.calibration-trace-catalog.v1'
 _TOP_LEVEL_KEYS = {'schema', 'traces'}
-_ENTRY_KEYS = {'trace_id', 'label', 'directory', 'expected_sha256'}
+_ENTRY_KEYS = {'trace_id', 'label', 'directory', 'expected_sha256', 'source_script_sha256'}
+# The five original GeoStudio source scripts this package's J/Jfs values come
+# from (cal12.py/calfs.py/calfs2.py/calfs3.py/calfs4.py) -- never imported or
+# executed by this project, only hashed as bytes, so an operator's binding of
+# this package's identity covers the scripts that produced the logged trials,
+# not only the logs themselves.
+SOURCE_SCRIPT_FILES = ('cal12.py', 'calfs.py', 'calfs2.py', 'calfs3.py', 'calfs4.py')
 # Same bounded selector grammar as backend.archived_catalog's own _ID_PATTERN
 # (alphanumeric first character, then alphanumeric/underscore/hyphen/dot, 1-64
 # characters -- no slash, whitespace or control character) -- kept as its own
@@ -123,6 +133,22 @@ def load_catalog(path):
                 raise CalibrationTraceCatalogError(
                     f'Calibration-trace catalog traces[{index}] ({trace_id!r}): expected_sha256[{name!r}] must '
                     f'be a real 64-character lowercase-hex sha256 digest.')
+        scripts = entry.get('source_script_sha256')
+        if not isinstance(scripts, dict):
+            raise CalibrationTraceCatalogError(
+                f'Calibration-trace catalog traces[{index}] ({trace_id!r}): source_script_sha256 must be '
+                f'an object.')
+        script_missing = sorted(set(SOURCE_SCRIPT_FILES) - set(scripts))
+        script_extra = sorted(set(scripts) - set(SOURCE_SCRIPT_FILES))
+        if script_missing or script_extra:
+            raise CalibrationTraceCatalogError(
+                f'Calibration-trace catalog traces[{index}] ({trace_id!r}): source_script_sha256 missing '
+                f'{script_missing}, unexpected {script_extra}; must name exactly {sorted(SOURCE_SCRIPT_FILES)}.')
+        for name, digest in scripts.items():
+            if not isinstance(digest, str) or not _HEX64_PATTERN.fullmatch(digest):
+                raise CalibrationTraceCatalogError(
+                    f'Calibration-trace catalog traces[{index}] ({trace_id!r}): source_script_sha256[{name!r}] '
+                    f'must be a real 64-character lowercase-hex sha256 digest.')
         entries[trace_id] = entry
     return {'schema': CATALOG_SCHEMA, 'entries': entries,
             'source': {'path': str(path.resolve()), 'sha256': sha256(path)}}
@@ -136,13 +162,18 @@ def resolve_entry(catalog, trace_id):
     for a registered entry whose files have moved, been deleted, or
     changed since registration.
 
-    On success, returns (config, label, package): `config` is the plain
-    operator-config dict `load_calibration_trace_package`/
-    `build_and_save_trace_report` take unchanged (case_id/directory/
-    expected_sha256); `package` is the already-loaded, already-normalized
-    43-row result (cheap: hashing + JSON parsing, no computation), returned
-    so a caller performing only a preflight check never needs a second
-    load just to confirm one succeeded."""
+    On success, returns (config, label, package, source_script_sha256):
+    `config` is the plain operator-config dict `load_calibration_trace_
+    package`/`build_and_save_trace_report` take unchanged (case_id/
+    directory/expected_sha256); `package` is the already-loaded, already-
+    normalized 43-row result (cheap: hashing + JSON parsing, no
+    computation), returned so a caller performing only a preflight check
+    never needs a second load just to confirm one succeeded;
+    `source_script_sha256` is the freshly-recomputed digest of each of the
+    five original source scripts (bytes only, never imported/executed),
+    confirmed to still match the catalog's own pinned values -- a missing
+    or changed script is refused here exactly like a missing or changed
+    log file."""
     entry = catalog['entries'].get(trace_id)
     if entry is None:
         raise CalibrationTraceCatalogError(f'Unknown registered trace_id {trace_id!r}.')
@@ -152,7 +183,21 @@ def resolve_entry(catalog, trace_id):
     except TraceError as exc:
         raise CalibrationTraceCatalogError(
             f'Registered trace_id {trace_id!r} failed independent verification: {exc}') from exc
-    return config, entry['label'], package
+    directory = Path(entry['directory'])
+    source_script_sha256 = {}
+    for name in SOURCE_SCRIPT_FILES:
+        script_path = directory / name
+        if not script_path.is_file():
+            raise CalibrationTraceCatalogError(
+                f'Registered trace_id {trace_id!r}: missing original source script {name!r} at {script_path}.')
+        digest = sha256(script_path)
+        pinned = entry['source_script_sha256'][name]
+        if digest != pinned:
+            raise CalibrationTraceCatalogError(
+                f'Registered trace_id {trace_id!r}: source script {name!r} sha256 mismatch '
+                f'(expected {pinned}, got {digest}) -- refusing a changed source script.')
+        source_script_sha256[name] = digest
+    return config, entry['label'], package, source_script_sha256
 
 
 def list_entries(catalog):

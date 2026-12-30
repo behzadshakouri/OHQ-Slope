@@ -11,6 +11,13 @@
         "calfs2_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
         "calfs3_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME",
         "calfs4_log.json": "REPLACE_WITH_THE_REAL_FILE_sha256_AT_REGISTRATION_TIME"
+      },
+      "source_script_sha256": {
+        "cal12.py": "REPLACE_WITH_THE_REAL_SCRIPT_sha256_AT_REGISTRATION_TIME",
+        "calfs.py": "REPLACE_WITH_THE_REAL_SCRIPT_sha256_AT_REGISTRATION_TIME",
+        "calfs2.py": "REPLACE_WITH_THE_REAL_SCRIPT_sha256_AT_REGISTRATION_TIME",
+        "calfs3.py": "REPLACE_WITH_THE_REAL_SCRIPT_sha256_AT_REGISTRATION_TIME",
+        "calfs4.py": "REPLACE_WITH_THE_REAL_SCRIPT_sha256_AT_REGISTRATION_TIME"
       }
     }
   ]

@@ -95,6 +95,12 @@ class RealPackageTests(unittest.TestCase):
         package = load_calibration_trace_package(_real_config())
         self.assertEqual(set(package['lowest_recorded_Jfs_by_file']), {'calfs_log.json', 'calfs2_log.json'})
 
+    def test_units_note_states_units_unverified_and_cpu_not_a_benchmark(self):
+        package = load_calibration_trace_package(_real_config())
+        self.assertIn('not independently established', package['units_note'])
+        self.assertIn('cpu', package['units_note'])
+        self.assertIn('not a benchmark', package['units_note'])
+
     def test_wrong_case_id_refused(self):
         config = _real_config()
         config['case_id'] = 'xu2022_a1_rainfall'
