@@ -535,6 +535,35 @@ class FsReportFigureTests(unittest.TestCase):
                 write_fs_report_figure(out, broken, protocol)
             self.assertFalse(out.exists())
 
+    def test_existing_report_figure_is_preserved(self):
+        """Per Codex's own write_pressure_report_figure (its sibling
+        for Figure 1): an existing target PNG must be refused, not
+        silently replaced."""
+        from validation.a1_fs_protocol import write_fs_report_figure
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'fs_report_figure.png'
+            path.write_bytes(b'preserve prior artifact')
+            with self.assertRaises(FileExistsError):
+                write_fs_report_figure(tmp, rows, protocol)
+            self.assertEqual(path.read_bytes(), b'preserve prior artifact')
+
+    def test_figure_is_closed_even_when_the_save_itself_fails(self):
+        """Per Codex's own 15:15UTC review: a failed save must not leak
+        an open matplotlib figure."""
+        import matplotlib.pyplot as plt
+        from unittest.mock import patch
+        from validation.a1_fs_protocol import write_fs_report_figure
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        before = set(plt.get_fignums())
+        with TemporaryDirectory() as tmp:
+            with patch('matplotlib.figure.Figure.savefig', side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):
+                    write_fs_report_figure(tmp, rows, protocol)
+        self.assertEqual(set(plt.get_fignums()), before)
+
 
 def _supplemental_reference(path, case_id, expected_sha256=None):
     return dict(schema='ohq-slope.a1-supplemental-reference.v1', purpose='paper_analytical_0_26',

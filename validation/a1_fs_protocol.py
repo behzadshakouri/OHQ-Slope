@@ -737,59 +737,68 @@ def write_fs_report_figure(output, history_rows, protocol):
     re-checked here even though whatever computed `protocol` already
     checked it, because `protocol` and `history_rows` are two separate
     arguments and nothing stops a caller passing a mismatched pair --
-    a cheap grid check, not a scorer or forward-model rerun."""
+    a cheap grid check, not a scorer or forward-model rerun. Per
+    Codex's own write_pressure_report_figure (and its own 15:15UTC
+    review of this function): output is normalized and an existing
+    target refused BEFORE any plotting, and the figure is always
+    closed, including on a failed save, never left leaked open."""
     for variant in (OBSERVATION_VARIANT, FIT_VARIANT, CAL_HELD_OUT_VARIANT):
         _assert_registered_grid(history_rows, QUANTITY, LOCATION, variant)
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
+    output = Path(output).resolve()
+    path = output / 'fs_report_figure.png'
+    if path.exists():
+        raise FileExistsError(f'Refusing to replace existing report figure: {path}')
     t_obs, v_obs = (np.array(x) for x in zip(*_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)))
     t_full, v_full = (np.array(x) for x in zip(*_series(history_rows, QUANTITY, LOCATION, FIT_VARIANT)))
     t_split, v_split = (np.array(x) for x in
                         zip(*_series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT)))
 
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
     fig, ax = plt.subplots(1, 3, figsize=(10.5, 3.6))
-    ax[0].plot(t_obs, v_obs, color='black', lw=1.8, label='Xu et al. (Fig. 15, experimental)')
-    ax[0].plot(t_full, v_full, color='#d55e00', ls='--', lw=1.5, label='Model, calibrated 0-26 h')
-    ax[0].plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.3, label='Model, calibrated 0-20 h')
-    comparison = protocol.get(PAPER_ANALYTICAL_LABEL)
-    if comparison is not None:
-        curve = comparison['scored_curve']
-        ax[0].plot([p['time_h'] for p in curve], [p['fs'] for p in curve],
-                   color='gray', ls=':', lw=1.3, label='Xu et al. analytical (Iverson)')
-    ax[0].axhline(1.0, color='gray', lw=0.6)
-    ax[0].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
-    ax[0].set_xlabel('Time (h)')
-    ax[0].set_ylabel('Factor of safety')
-    ax[0].legend(fontsize=6, frameon=False, loc='lower left')
+    try:
+        ax[0].plot(t_obs, v_obs, color='black', lw=1.8, label='Xu et al. (Fig. 15, experimental)')
+        ax[0].plot(t_full, v_full, color='#d55e00', ls='--', lw=1.5, label='Model, calibrated 0-26 h')
+        ax[0].plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.3, label='Model, calibrated 0-20 h')
+        comparison = protocol.get(PAPER_ANALYTICAL_LABEL)
+        if comparison is not None:
+            curve = comparison['scored_curve']
+            ax[0].plot([p['time_h'] for p in curve], [p['fs'] for p in curve],
+                       color='gray', ls=':', lw=1.3, label='Xu et al. analytical (Iverson)')
+        ax[0].axhline(1.0, color='gray', lw=0.6)
+        ax[0].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+        ax[0].set_xlabel('Time (h)')
+        ax[0].set_ylabel('Factor of safety')
+        ax[0].legend(fontsize=6, frameon=False, loc='lower left')
 
-    held = t_split > 20.0
-    lo = min(v_obs.min(), v_full.min(), v_split.min()) - 0.05
-    hi = v_obs.max() + 0.05
-    ax[1].plot([lo, hi], [lo, hi], 'k-', lw=0.8)
-    ax[1].scatter(v_obs, v_full, s=8, c='#d55e00', alpha=0.7)
-    ax[1].scatter(v_obs[held], v_split[held], s=14, c='#0072b2', marker='^')
-    r2 = protocol['by_period']['fit_0_26']['r2']
-    ax[1].set_xlabel('Paper FS')
-    ax[1].set_ylabel('Model FS')
-    ax[1].set_title(f'R\u00b2 (fit) = {r2:.2f}' if r2 is not None else 'R\u00b2 (fit) undefined')
-    ax[1].set_xlim(lo, hi)
-    ax[1].set_ylim(lo, hi)
-    ax[1].set_aspect('equal')
+        held = t_split > 20.0
+        lo = min(v_obs.min(), v_full.min(), v_split.min()) - 0.05
+        hi = v_obs.max() + 0.05
+        ax[1].plot([lo, hi], [lo, hi], 'k-', lw=0.8)
+        ax[1].scatter(v_obs, v_full, s=8, c='#d55e00', alpha=0.7)
+        ax[1].scatter(v_obs[held], v_split[held], s=14, c='#0072b2', marker='^')
+        r2 = protocol['by_period']['fit_0_26']['r2']
+        ax[1].set_xlabel('Paper FS')
+        ax[1].set_ylabel('Model FS')
+        ax[1].set_title(f'R\u00b2 (fit) = {r2:.2f}' if r2 is not None else 'R\u00b2 (fit) undefined')
+        ax[1].set_xlim(lo, hi)
+        ax[1].set_ylim(lo, hi)
+        ax[1].set_aspect('equal')
 
-    ax[2].plot(t_obs, v_full - v_obs, color='#d55e00', lw=1.3, label='fit')
-    ax[2].plot(t_obs, v_split - v_obs, color='#0072b2', lw=1.3, ls='-.', label='0-20 h cal. / hold-out')
-    ax[2].axhline(0.0, color='black', lw=0.6)
-    ax[2].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
-    ax[2].set_xlabel('Time (h)')
-    ax[2].set_ylabel('FS residual (model \u2212 paper)')
-    ax[2].legend(fontsize=6.5, frameon=False)
+        ax[2].plot(t_obs, v_full - v_obs, color='#d55e00', lw=1.3, label='fit')
+        ax[2].plot(t_obs, v_split - v_obs, color='#0072b2', lw=1.3, ls='-.', label='0-20 h cal. / hold-out')
+        ax[2].axhline(0.0, color='black', lw=0.6)
+        ax[2].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+        ax[2].set_xlabel('Time (h)')
+        ax[2].set_ylabel('FS residual (model \u2212 paper)')
+        ax[2].legend(fontsize=6.5, frameon=False)
 
-    fig.suptitle('Source-protocol archive replay (not physical validation)', fontsize=8.5)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
-    path = output/'fs_report_figure.png'
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
+        fig.suptitle('Source-protocol archive replay (not physical validation)', fontsize=8.5)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.savefig(path, dpi=150)
+    finally:
+        plt.close(fig)
     return path
 
 
