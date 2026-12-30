@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from backend.archived_catalog import CATALOG_SCHEMA, CatalogError, list_entries, load_catalog, resolve_entry
+from backend.archived_catalog import (CATALOG_SCHEMA, SUPPLEMENTAL_REFERENCE_SCHEMA, CatalogError,
+    list_entries, load_catalog, resolve_entry)
 from validation.a1_archived_workflow import run_workflow
 from validation.a1_calibration_objective import decode_parameters
 from validation.external_cases import A1_CASE
@@ -253,6 +254,179 @@ class LoadCatalogTests(unittest.TestCase):
                     load_catalog(path)
 
 
+def _write_analytical_csv(path, rows=((1.0, 1.0), (24.0, 1.3))):
+    import csv
+    with open(path, 'w', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['time_h', 'FS'])
+        writer.writerows(rows)
+    return path
+
+
+def _supplemental_reference(path, case_id='case_a', **overrides):
+    ref = dict(schema=SUPPLEMENTAL_REFERENCE_SCHEMA, purpose='paper_analytical_0_26', case_id=case_id,
+               source_path=str(path), expected_sha256=sha256(path),
+               units={'time': 'hours', 'value': 'dimensionless_fs'}, label='Xu et al. analytical FS curve')
+    ref.update(overrides)
+    return ref
+
+
+class SupplementalReferenceTests(unittest.TestCase):
+    """Codex 342/346: a versioned, hash-pinned supplemental reference is
+    the ONLY optional catalog entry key; structural shape is checked at
+    load_catalog time, and the pinned bytes are re-verified at every
+    resolve_entry call, mirroring expected_history_sha256 exactly."""
+
+    def test_well_formed_supplemental_reference_loads_and_resolves(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            resolved_config, label, manifest = resolve_entry(catalog, 'case_a', 'run_a')
+            self.assertEqual(resolved_config['analytical_csv'], str(csv_path))
+
+    def test_entry_without_supplemental_reference_is_unaffected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp)/'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            resolved_config, _, _ = resolve_entry(catalog, 'case_a', 'run_a')
+            self.assertNotIn('analytical_csv', resolved_config)
+
+    def test_rejects_missing_or_extra_supplemental_reference_key(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            bad = _supplemental_reference(csv_path)
+            del bad['units']
+            bad['extra_key'] = 'nope'
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=bad)
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, "missing \\['units'\\].*unexpected \\['extra_key'\\]"):
+                load_catalog(path)
+
+    def test_rejects_wrong_schema(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(csv_path, schema='wrong.v0'))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, 'schema must be'):
+                load_catalog(path)
+
+    def test_rejects_unsupported_purpose(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(csv_path, purpose='seismic_load'))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, 'purpose must be one of'):
+                load_catalog(path)
+
+    def test_rejects_case_id_mismatch_with_the_entrys_own_case_id(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(csv_path, case_id='some_other_case'))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, 'must match the entry'):
+                load_catalog(path)
+
+    def test_rejects_malformed_expected_sha256(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(csv_path, expected_sha256='not-a-hash'))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, 'expected_sha256'):
+                load_catalog(path)
+
+    def test_rejects_wrong_units(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(
+                                csv_path, units={'time': 'seconds', 'value': 'dimensionless_fs'}))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, 'units must be exactly'):
+                load_catalog(path)
+
+    def test_workflow_config_cannot_declare_its_own_analytical_csv(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            cfg = dict(_workflow_config(), analytical_csv='/sneaky/path.csv')
+            entry = _entry('case_a', 'run_a', run_dir, workflow_config=cfg)
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, "own 'analytical_csv'"):
+                load_catalog(path)
+
+    def test_resolve_rejects_a_supplemental_file_whose_bytes_changed_since_registration(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            _write_analytical_csv(csv_path, rows=((1.0, 1.0), (24.0, 9.9)))  # bytes changed post-registration
+            with self.assertRaisesRegex(CatalogError, 'has changed since it was catalogued'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_resolve_rejects_a_missing_supplemental_file(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            csv_path.unlink()
+            with self.assertRaisesRegex(CatalogError, 'failed independent verification'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_list_entries_flags_has_supplemental_reference_without_leaking_its_path(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            [listed] = list_entries(catalog)
+            self.assertTrue(listed['has_supplemental_reference'])
+            self.assertNotIn(str(csv_path), json.dumps(listed))
+
+    def test_list_entries_reports_unavailable_for_a_stale_supplemental_file(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            _write_analytical_csv(csv_path, rows=((1.0, 1.0), (24.0, 9.9)))
+            results = list_entries(catalog)
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0]['available'])
+            self.assertIn('changed since it was catalogued', results[0]['detail'])
+
+    def test_resolved_config_with_supplement_still_passes_validate_config(self):
+        # End-to-end confidence: the resolved config (now carrying
+        # analytical_csv) must be exactly what a1_archived_workflow's own
+        # validate_config accepts -- not just structurally plausible here.
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            resolved_config, _, _ = resolve_entry(catalog, 'case_a', 'run_a')  # already calls validate_config
+            self.assertEqual(resolved_config['analytical_csv'], str(csv_path))
+
+
 class ResolveEntryTests(unittest.TestCase):
     def test_resolves_a_valid_registered_entry(self):
         with TemporaryDirectory() as temp:
@@ -495,7 +669,8 @@ class ListEntriesTests(unittest.TestCase):
             catalog = load_catalog(path)
             listing = list_entries(catalog)
             self.assertEqual(listing, [dict(case_id='case_a', run_id='run_a',
-                                             label='case_a/run_a test entry', available=True, detail=None)])
+                                             label='case_a/run_a test entry', available=True, detail=None,
+                                             has_supplemental_reference=False)])
             dumped = json.dumps(listing)
             self.assertNotIn(str(run_dir), dumped)
 

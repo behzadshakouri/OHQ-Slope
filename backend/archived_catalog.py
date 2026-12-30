@@ -96,6 +96,18 @@ from validation.reference_history import sha256
 CATALOG_SCHEMA = 'ohq-slope.archived-case-catalog.v1'
 _TOP_LEVEL_KEYS = {'schema', 'cases'}
 _ENTRY_KEYS = {'case_id', 'run_id', 'label', 'run', 'expected_history_sha256', 'workflow_config'}
+# supplemental_reference is the ONLY optional entry key (Codex 342/346):
+# an operator-registered, hash-pinned comparison against a piece of
+# already-published reference data (today only paper_analytical_0_26),
+# never a second run/history/candidate. Existing entries that omit it
+# resolve exactly as before -- see resolve_entry.
+_OPTIONAL_ENTRY_KEYS = {'supplemental_reference'}
+SUPPLEMENTAL_REFERENCE_SCHEMA = 'ohq-slope.a1-supplemental-reference.v1'
+_SUPPORTED_SUPPLEMENTAL_PURPOSES = {'paper_analytical_0_26'}
+_SUPPLEMENTAL_REFERENCE_KEYS = {'schema', 'purpose', 'case_id', 'source_path', 'expected_sha256', 'units', 'label'}
+# Fixed today (Codex 342: "units hours/dimensionless FS") -- not yet a
+# per-purpose registry, since only one purpose is supported.
+_SUPPLEMENTAL_UNITS = {'time': 'hours', 'value': 'dimensionless_fs'}
 # Codex 324: a documented, bounded selector grammar -- alphanumeric first
 # character, then alphanumeric/underscore/hyphen/dot, 1-64 characters total.
 # No slash (path-shaped), no whitespace/control character, no leading dot/
@@ -161,10 +173,12 @@ def load_catalog(path):
     for index, entry in enumerate(cases):
         if not isinstance(entry, dict):
             raise CatalogError(f'Archive catalog cases[{index}] must be an object.')
-        missing, extra = sorted(_ENTRY_KEYS - set(entry)), sorted(set(entry) - _ENTRY_KEYS)
+        missing = sorted(_ENTRY_KEYS - set(entry))
+        extra = sorted(set(entry) - _ENTRY_KEYS - _OPTIONAL_ENTRY_KEYS)
         if missing or extra:
             raise CatalogError(f'Archive catalog cases[{index}] missing {missing}, unexpected {extra}; '
-                                f'each entry needs exactly {sorted(_ENTRY_KEYS)}.')
+                                f'each entry needs exactly {sorted(_ENTRY_KEYS)}, optionally also '
+                                f'{sorted(_OPTIONAL_ENTRY_KEYS)}.')
         case_id, run_id = entry['case_id'], entry['run_id']
         if (not isinstance(case_id, str) or not _ID_PATTERN.fullmatch(case_id)
                 or not isinstance(run_id, str) or not _ID_PATTERN.fullmatch(run_id)):
@@ -187,12 +201,56 @@ def load_catalog(path):
         if 'run' in workflow_config:
             raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): workflow_config must not declare its "
                                 f"own 'run' -- the entry's own run field is the only source of that path.")
+        if 'analytical_csv' in workflow_config:
+            raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): workflow_config must not declare its "
+                                f"own 'analytical_csv' -- the entry's own supplemental_reference, once resolved, "
+                                f"is the only source of that path.")
         if not isinstance(workflow_config.get('case_id'), str) or not workflow_config['case_id']:
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): workflow_config must explicitly '
                                 f'declare a nonempty case_id (never relies on an implicit default).')
+        supplemental = entry.get('supplemental_reference')
+        if supplemental is not None:
+            _validate_supplemental_reference_shape(supplemental, case_id, key, index)
         entries[key] = entry
     return {'schema': CATALOG_SCHEMA, 'entries': entries,
             'source': {'path': str(path.resolve()), 'sha256': sha256(path)}}
+
+
+def _validate_supplemental_reference_shape(supplemental, case_id, key, index):
+    """Structural-only (mirrors the rest of load_catalog): schema/purpose/
+    case_id/units are fixed literals, source_path/label are nonempty
+    strings, expected_sha256 is a real digest shape -- never touches the
+    filesystem (whether the file still matches is resolve_entry's job,
+    exactly like expected_history_sha256 above)."""
+    if not isinstance(supplemental, dict):
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference must be an object.')
+    missing = sorted(_SUPPLEMENTAL_REFERENCE_KEYS - set(supplemental))
+    extra = sorted(set(supplemental) - _SUPPLEMENTAL_REFERENCE_KEYS)
+    if missing or extra:
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference missing {missing}, '
+                            f'unexpected {extra}; needs exactly {sorted(_SUPPLEMENTAL_REFERENCE_KEYS)}.')
+    if supplemental['schema'] != SUPPLEMENTAL_REFERENCE_SCHEMA:
+        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference schema must be "
+                            f"{SUPPLEMENTAL_REFERENCE_SCHEMA!r}; got {supplemental['schema']!r}.")
+    if supplemental['purpose'] not in _SUPPORTED_SUPPLEMENTAL_PURPOSES:
+        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference purpose must be one "
+                            f"of {sorted(_SUPPORTED_SUPPLEMENTAL_PURPOSES)}; got {supplemental['purpose']!r}.")
+    if supplemental['case_id'] != case_id:
+        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference case_id "
+                            f"{supplemental['case_id']!r} must match the entry's own case_id {case_id!r}.")
+    if not isinstance(supplemental['source_path'], str) or not supplemental['source_path']:
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference source_path must be '
+                            f'a nonempty string path.')
+    if not isinstance(supplemental['expected_sha256'], str) or not _HEX64_PATTERN.fullmatch(
+            supplemental['expected_sha256']):
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference expected_sha256 '
+                            f'must be a real 64-character lowercase-hex sha256 digest.')
+    if supplemental['units'] != _SUPPLEMENTAL_UNITS:
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference units must be '
+                            f'exactly {_SUPPLEMENTAL_UNITS!r}; got {supplemental["units"]!r}.')
+    if not isinstance(supplemental['label'], str) or not supplemental['label']:
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference label must be a '
+                            f'nonempty string.')
 
 
 def resolve_entry(catalog, case_id, run_id):
@@ -209,14 +267,17 @@ def resolve_entry(catalog, case_id, run_id):
     `a1_archived_workflow.validate_config`'s own pure preflight shape check
     (missing a calibration stage, an unsupported key such as seismic_load,
     or a wrong model_variant/window binding) -- so a structurally-broken
-    entry is never reported available, even though no stage has run.
+    entry is never reported available, even though no stage has run; or
+    (Codex 342/346) a registered supplemental_reference whose source_path's
+    current bytes no longer hash to its pinned expected_sha256.
 
     On success, returns (workflow_config, label, manifest): workflow_config
     is ready to pass to `a1_archived_workflow.run_workflow` unchanged (it
-    still carries its own case_id and now also `run`); run_workflow performs
-    its own independent load_run/hash check and its own call to the same
-    validate_config again at execution time -- deliberate redundancy, not a
-    second different check."""
+    still carries its own case_id and now also `run`, and `analytical_csv`
+    when a supplemental_reference was registered and just re-verified);
+    run_workflow performs its own independent load_run/hash check and its
+    own call to the same validate_config again at execution time --
+    deliberate redundancy, not a second different check."""
     key = (case_id, run_id)
     entry = catalog['entries'].get(key)
     if entry is None:
@@ -236,6 +297,23 @@ def resolve_entry(catalog, case_id, run_id):
             f"Registered run for {key!r} has manifest case_id {manifest['case_id']!r}, but the catalog's "
             f"workflow_config declares case_id {declared_case_id!r}; refusing a mismatched case/run pair.")
     resolved_config = dict(entry['workflow_config'], run=entry['run'])
+    supplemental = entry.get('supplemental_reference')
+    if supplemental is not None:
+        # Re-verify the SAME immutable bytes the catalog pinned at registration --
+        # mirrors expected_history_sha256 above: a changed file is refused, never
+        # silently re-read as a different reference (Codex 342/346).
+        try:
+            actual_sha256 = sha256(Path(supplemental['source_path']))
+        except OSError as exc:
+            raise CatalogError(f"Registered entry for {key!r} has a supplemental_reference source_path that "
+                                f"failed independent verification: {exc}") from exc
+        if actual_sha256 != supplemental['expected_sha256']:
+            raise CatalogError(
+                f"Registered entry for {key!r} has a supplemental_reference that has changed since it was "
+                f"catalogued: catalog expects sha256 {supplemental['expected_sha256']!r}, the file now has "
+                f"{actual_sha256!r}. Refusing to silently use a different file; re-register deliberately if "
+                f"this change is expected.")
+        resolved_config['analytical_csv'] = supplemental['source_path']
     try:
         validate_config(resolved_config)
     except ValueError as exc:
@@ -274,16 +352,22 @@ def list_entries(catalog):
     """Public, browser-safe listing: id/label/availability only, never a raw
     path or the workflow_config itself. `available=False` carries a short
     `detail` (the CatalogError's own message) so an operator-facing view can
-    explain a stale/moved run concisely rather than show a broken button."""
+    explain a stale/moved run concisely rather than show a broken button.
+    `has_supplemental_reference` is the one exception to "no raw path" --
+    just a boolean flag (never the source_path/hash themselves) so a listing
+    view can show a badge before any job runs (Codex 342 point 3)."""
     results = []
     for case_id, run_id in sorted(catalog['entries']):
         entry = catalog['entries'][(case_id, run_id)]
+        has_supplemental = entry.get('supplemental_reference') is not None
         try:
             resolve_entry(catalog, case_id, run_id)
         except CatalogError as exc:
             results.append(dict(case_id=case_id, run_id=run_id, label=entry['label'],
-                                 available=False, detail=str(exc)))
+                                 available=False, detail=str(exc),
+                                 has_supplemental_reference=has_supplemental))
         else:
             results.append(dict(case_id=case_id, run_id=run_id, label=entry['label'],
-                                 available=True, detail=None))
+                                 available=True, detail=None,
+                                 has_supplemental_reference=has_supplemental))
     return results
