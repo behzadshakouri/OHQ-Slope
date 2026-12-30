@@ -275,6 +275,9 @@ class PaperAnalyticalSummaryTests(unittest.TestCase):
         self.assertEqual(summary['paper_analytical_0_26'], dict(enabled=False))
         self.assertEqual(summary['criteria_evaluated_count'], EXPECTED_CRITERIA_COUNT)
         self.assertIs(summary['all_known_source_criteria_pass'], True)
+        # Codex 358: with nothing enabled, the overall aggregate must exactly
+        # mirror the baseline -- never its own independent opinion.
+        self.assertIs(summary['overall_pass_including_enabled_supplement'], True)
 
     def test_configured_and_passing_is_surfaced_without_changing_the_baseline_count(self):
         pa = dict(passed=True, n=91, rmse=0.01, max_rel_pct=1.0, source_sha256='a'*64, source_path='/x/fig15.csv')
@@ -286,6 +289,7 @@ class PaperAnalyticalSummaryTests(unittest.TestCase):
         # into the aggregate's own denominator.
         self.assertEqual(summary['criteria_evaluated_count'], EXPECTED_CRITERIA_COUNT)
         self.assertIs(summary['all_known_source_criteria_pass'], True)
+        self.assertIs(summary['overall_pass_including_enabled_supplement'], True)
 
     def test_configured_and_failing_is_surfaced_as_its_own_explicit_failure(self):
         pa = dict(passed=False, n=91, rmse=0.487, max_rel_pct=57.71, source_sha256='b'*64,
@@ -303,10 +307,31 @@ class PaperAnalyticalSummaryTests(unittest.TestCase):
         # learn whether a configured supplement failed.
         self.assertNotIn('paper_analytical_0_26', ' '.join(summary['known_failing_source_criteria']))
         self.assertIs(summary['all_known_source_criteria_pass'], True)
+        # Codex 358's named scenario: baseline 12/12 True, enabled supplement
+        # False -- the baseline figure alone must never be read as the whole
+        # story; this separate aggregate is the one bottom-line answer.
+        self.assertIs(summary['overall_pass_including_enabled_supplement'], False)
 
     def test_fs_stage_failure_leaves_paper_analytical_disabled_not_crashed(self):
         summary = _scientific_summary(self._base_stages(_failed('fs_protocol')))
         self.assertEqual(summary['paper_analytical_0_26'], dict(enabled=False))
+        self.assertIsNone(summary['overall_pass_including_enabled_supplement'])
+
+    def test_requested_supplement_survives_a_failed_fs_stage(self):
+        """Codex 358's other named scenario: analytical_csv was configured,
+        but fs_protocol's stage itself failed before it could be scored --
+        enabled must stay True (requested-but-unevaluated), never silently
+        read the same as "never configured" just because there is no report
+        to pull passed/n/rmse back from."""
+        summary = _scientific_summary(self._base_stages(_failed('fs_protocol')), analytical_requested=True)
+        self.assertEqual(summary['paper_analytical_0_26'],
+                          dict(enabled=True, passed=None, n=None, rmse=None, max_rel_pct=None,
+                               source_sha256=None, source_path=None))
+        # Stage didn't run, so the 12-criterion baseline is also incomplete --
+        # both halves are genuinely unknown, so the aggregate must be None,
+        # never a fabricated pass or fail on either side.
+        self.assertIsNone(summary['all_known_source_criteria_pass'])
+        self.assertIsNone(summary['overall_pass_including_enabled_supplement'])
 
 
 class RunWorkflowTests(unittest.TestCase):

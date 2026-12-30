@@ -652,9 +652,13 @@ function showArchiveResult(data) {
   const summary = data.scientific_summary;
   $('archive-execution').textContent = `Case ${data.case_id} · run backend ${data.run_backend} · history ${data.history_sha256.slice(0,12)}\u2026. ` +
     (summary.all_stages_completed ? 'All software stages completed.' : 'One or more software stages did not complete -- see the table below.');
-  const passText = summary.all_known_source_criteria_pass === true ? 'All known source criteria pass.' :
-    summary.all_known_source_criteria_pass === false ? 'One or more known source criteria FAIL.' :
-    'Source-criteria coverage is incomplete; pass/fail is not fully known.';
+  // Explicitly scoped to the 12-criterion baseline -- paper_analytical_0_26
+  // is a separate, always-visible field below, never folded in here (Codex
+  // 342/346), so this line must never read as an unqualified blanket claim
+  // (Codex 358).
+  const passText = summary.all_known_source_criteria_pass === true ? 'All 12 baseline source criteria pass.' :
+    summary.all_known_source_criteria_pass === false ? 'One or more of the 12 baseline source criteria FAIL.' :
+    'Baseline source-criteria coverage is incomplete; pass/fail is not fully known.';
   $('archive-scientific').textContent = `${passText} ${summary.criteria_evaluated_count} of ${summary.expected_criteria_count} expected criteria evaluated.`;
   // paper_analytical_0_26 is deliberately kept OUT of the 12-criterion
   // summary above (Codex 342/346) -- shown here as its own always-visible
@@ -677,6 +681,17 @@ function showArchiveResult(data) {
       'and FS-period statistics (CSV) below.';
     analyticalEl.style.color = pa.passed === false ? '#a4482c' : '';
   }
+  // Only when a supplement is enabled: the baseline-12 figure above can
+  // never by itself answer "overall" once an extra, enabled check exists
+  // (Codex 358) -- a separate, explicit bottom-line combining both halves.
+  // Mirrors the baseline exactly when nothing is enabled, so this line adds
+  // nothing then and is correctly left unshown (no change to that case).
+  const overallEl = $('archive-overall');
+  const overall = summary.overall_pass_including_enabled_supplement;
+  overallEl.hidden = !pa.enabled;
+  overallEl.textContent = pa.enabled ?
+    `Overall, including the enabled paper-analytical supplement: ${overall === true ? 'PASSES' : overall === false ? 'FAILS' : 'UNDEFINED'}.` : '';
+  overallEl.style.color = overall === false ? '#a4482c' : '';
   const gaps = $('archive-gaps');
   gaps.replaceChildren();
   const gapEntries = [
@@ -784,6 +799,7 @@ async function openJob(id) {
   // 340/A27 review, reproduced directly with a synthetic DOM before this fix).
   $('archive-execution').textContent='';$('archive-scientific').textContent='';
   $('archive-analytical').textContent='';$('archive-analytical').hidden=true;$('archive-analytical').style.color='';
+  $('archive-overall').textContent='';$('archive-overall').hidden=true;$('archive-overall').style.color='';
   $('archive-gaps').replaceChildren();$('archive-stages').replaceChildren();$('archive-downloads').replaceChildren();
   $('empty').firstElementChild.textContent='Waiting for results from this run.';
   await poll(id, version);

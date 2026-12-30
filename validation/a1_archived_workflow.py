@@ -202,10 +202,11 @@ def run_workflow(config):
                 stage_configs=stage_configs,
                 software_stage_status={s['stage']: dict(status=s['status'], error=s['error']) for s in stages},
                 stage_reports={s['stage']: s['report'] for s in stages},
-                scientific_summary=_scientific_summary(stages))
+                scientific_summary=_scientific_summary(
+                    stages, analytical_requested=stage_configs['fs_protocol'].get('analytical_csv') is not None))
 
 
-def _scientific_summary(stages):
+def _scientific_summary(stages, analytical_requested=False):
     """Pulls each stage's OWN pass/fail/loss fields through unchanged --
     never a new threshold or recomputed statistic. calibration_objective
     reports a fixed-parameter RMSE/loss audit with no pass/fail criterion
@@ -216,8 +217,7 @@ def _scientific_summary(stages):
     collected as-is, including every failure and every undefined (None)
     criterion.
 
-    paper_analytical_0_26 (present only when fs_protocol's own config
-    carried analytical_csv) is reported as its own always-visible field,
+    paper_analytical_0_26 is reported as its own always-visible field,
     `enabled` true/false, deliberately NEVER folded into
     criteria_evaluated_count/EXPECTED_CRITERIA_COUNT/
     all_known_source_criteria_pass: per Codex's 342/346 review, the
@@ -225,7 +225,27 @@ def _scientific_summary(stages):
     whether or not a supplement is configured, and an enabled
     supplement's own failure must never be hidden behind, or silently
     merged into, that aggregate pass/fail -- it is always its own
-    separate, explicit state.
+    separate, explicit state. `analytical_requested` (the caller's own
+    record of whether analytical_csv was configured, since a failed
+    fs_protocol stage has no report to read paper_analytical_0_26 back
+    from) keeps `enabled` True even when the stage could not run, with
+    every other field None -- a requested-but-unevaluated supplement
+    must never silently read the same as "never configured" (Codex's
+    358 review). Defaults to False so every pre-existing direct caller
+    of this function, across ~20 tests that predate this parameter,
+    keeps its exact prior behavior unchanged.
+
+    overall_pass_including_enabled_supplement is a SEPARATE tri-state
+    aggregate, also per Codex's 358 review: all_known_source_criteria_
+    pass answers only the 12-criterion baseline, by design (see above),
+    so a caller reading JUST that field cannot tell an enabled-and-
+    failing supplement apart from one that passed or was never
+    configured. This field folds both together -- False if either the
+    baseline or an enabled supplement is False, True only if the
+    baseline is True AND (no supplement is enabled OR it passed), None
+    otherwise (incomplete, never a fabricated pass) -- so a caller that
+    wants one bottom-line answer has one, without changing what the
+    baseline field itself means.
 
     Per Codex's 312 review: all_known_source_criteria_pass is True ONLY
     when every stage completed AND every expected sensor/period slot
@@ -296,6 +316,12 @@ def _scientific_summary(stages):
     fs = by_stage['fs_protocol']
     if fs['status'] != 'ok':
         gaps.append('fs_protocol: stage did not complete')
+        if analytical_requested:
+            # Requested (configured) but the stage that would have scored it
+            # never ran -- enabled must survive this, with every other field
+            # None (undefined, not a fabricated pass or a silent disable).
+            summary['paper_analytical_0_26'] = dict(enabled=True, passed=None, n=None, rmse=None,
+                max_rel_pct=None, source_sha256=None, source_path=None)
     else:
         by_period = fs['report']['protocol']['by_period']
         missing = set(EXPECTED_FS_PERIODS) - set(by_period)
@@ -333,10 +359,20 @@ def _scientific_summary(stages):
     else:
         all_pass = None  # incomplete/unknown -- never a fabricated pass
 
+    pa_enabled = summary['paper_analytical_0_26']['enabled']
+    pa_passed = summary['paper_analytical_0_26'].get('passed') if pa_enabled else None
+    if all_pass is False or (pa_enabled and pa_passed is False):
+        overall_pass = False  # either half failing fails the whole, regardless of the other
+    elif all_pass is True and (not pa_enabled or pa_passed is True):
+        overall_pass = True
+    else:
+        overall_pass = None  # incomplete/unknown on at least one half -- never a fabricated pass
+
     return dict(all_stages_completed=all_stages_completed, criteria_evaluated_count=criteria_evaluated,
                 expected_criteria_count=EXPECTED_CRITERIA_COUNT, coverage_gaps=gaps,
                 known_failing_source_criteria=sorted(failing), undefined_source_criteria=sorted(undefined),
-                all_known_source_criteria_pass=all_pass, **summary)
+                all_known_source_criteria_pass=all_pass,
+                overall_pass_including_enabled_supplement=overall_pass, **summary)
 
 
 def _assert_disjoint_from_config(output, config_path, run_dir):
@@ -415,7 +451,10 @@ def write_markdown_summary(output, report):
                       f"{report['export_status'][stage]} | {report['artifact_locations'][stage] or ''} |")
     lines += ['', '## Scientific source criteria (retained as-is; a software pass never implies these; '
               'None means incomplete/not evaluated, never assumed passing)', '',
-              f"All known source criteria pass: **{summary['all_known_source_criteria_pass']}**", '']
+              f"All 12 baseline source criteria pass: **{summary['all_known_source_criteria_pass']}** "
+              "(this baseline figure excludes paper_analytical_0_26 by design -- see below)", '',
+              "Overall, including the enabled paper-analytical supplement (if any): "
+              f"**{summary['overall_pass_including_enabled_supplement']}**", '']
     if summary['coverage_gaps']:
         lines.append(f"Coverage gaps: {'; '.join(summary['coverage_gaps'])}")
     if summary['known_failing_source_criteria']:
@@ -450,7 +489,9 @@ def main(argv=None):
     summary = report['scientific_summary']
     print(json.dumps(dict(output=str(output), case_id=report['case_id'],
                            all_stages_completed=summary['all_stages_completed'],
-                           all_known_source_criteria_pass=summary['all_known_source_criteria_pass']), indent=2))
+                           all_known_source_criteria_pass=summary['all_known_source_criteria_pass'],
+                           overall_pass_including_enabled_supplement=
+                               summary['overall_pass_including_enabled_supplement']), indent=2))
     if not summary['all_stages_completed']:
         # A completed diagnostic that found a genuine source-criterion failure exits 0 (it did its
         # job); only an execution failure -- a stage that did not actually run -- exits nonzero.
