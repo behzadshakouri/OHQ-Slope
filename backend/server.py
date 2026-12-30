@@ -78,7 +78,13 @@ def archive_artifact_availability(archive_dir, report):
     scipy_reason = normality.get('reason') if normality.get('available') is False else None
     availability = {}
     for artifact_id, (relative, _mime) in ARCHIVE_ARTIFACTS.items():
-        available = (archive_dir / relative).is_file()
+        # Same no_symlink_path + is_file() pair do_GET's own serving route
+        # checks (Codex's 376 review: "derive presence only from... existing
+        # no_symlink_path/containment/is_file checks") -- not a looser,
+        # independent notion of "available" that could claim true for an
+        # entry the serving route would itself still refuse.
+        parts = Path(relative).parts
+        available = no_symlink_path(archive_dir, *parts) and (archive_dir / relative).is_file()
         if available:
             reason = None
         elif artifact_id == 'residual_normality_plot' and scipy_reason:

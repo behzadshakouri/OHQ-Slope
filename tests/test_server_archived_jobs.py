@@ -411,6 +411,24 @@ class ArchiveArtifactAvailabilityTests(unittest.TestCase):
             self.assertFalse(availability['summary']['available'])
             self.assertEqual(availability['summary']['reason'], "Not present in this job's export.")
 
+    def test_a_symlinked_artifact_is_unavailable_not_falsely_available(self):
+        # Codex 376: must derive presence using the SAME no_symlink_path +
+        # is_file() pair do_GET's own serving route checks, never a looser
+        # bare is_file() that could claim available for an entry the
+        # serving route would itself still refuse (a real file existing at
+        # the final path is not enough if a symlink sits earlier in the
+        # chain, e.g. the stage subfolder itself).
+        with tempfile.TemporaryDirectory() as tmp:
+            real_target = Path(tmp) / 'elsewhere'
+            real_target.mkdir()
+            (real_target / 'pressure_period_view.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+            archive_dir = Path(tmp) / 'archive'
+            archive_dir.mkdir()
+            (archive_dir / 'hydrology_protocol').symlink_to(real_target)
+            availability = archive_artifact_availability(archive_dir, {})
+            self.assertFalse(availability['pressure_plot']['available'])
+            self.assertEqual(availability['pressure_plot']['reason'], "Not present in this job's export.")
+
     def test_missing_residual_normality_plot_reports_the_specific_scipy_reason_when_known(self):
         report = dict(stage_reports=dict(hydrology_protocol=dict(
             protocol=dict(pooled_fit_residual_normality=dict(available=False, reason='scipy is not installed')))))
