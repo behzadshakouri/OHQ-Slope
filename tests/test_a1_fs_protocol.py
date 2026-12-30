@@ -1,9 +1,11 @@
 import csv
 import json
 import math
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import numpy as np
 
@@ -449,6 +451,44 @@ class FsChartWorkbookTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             write_fs_chart_workbook(Path(tmp), self.rows)
         self.assertEqual(len(self.rows), before)
+
+
+class FsChartWorkbookOptInFlagTests(unittest.TestCase):
+    """build_and_save_report's xlsx flag (Codex's 384 review): the
+    workbook export is opt-in, exactly case_report.py's own --xlsx
+    pattern and a1_hydrology_protocol's identical copy, never
+    unconditional -- repeating the mandatory-optional-dependency
+    regression this project already fixed once for scipy would be the
+    same mistake with openpyxl."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+
+    def test_xlsx_is_opt_in_and_does_not_change_default_outputs(self):
+        from validation.a1_fs_protocol import build_and_save_report
+        with TemporaryDirectory() as tmp:
+            _, without = build_and_save_report(dict(run=str(REAL_RUN)), Path(tmp)/'without')
+            self.assertFalse((without/'fs_timeseries_workbook.xlsx').exists())
+            _, with_xlsx = build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), Path(tmp)/'with')
+            self.assertTrue((with_xlsx/'fs_timeseries_workbook.xlsx').is_file())
+            for name in ('report.json', 'fs_period_view.png'):
+                self.assertTrue((with_xlsx/name).exists())
+
+    def test_missing_openpyxl_blocks_only_requested_xlsx_before_output_created(self):
+        from validation.a1_fs_protocol import build_and_save_report
+        with TemporaryDirectory() as tmp:
+            with mock.patch.dict(sys.modules, {'openpyxl': None}):
+                default_out = Path(tmp)/'out_default'
+                _, output = build_and_save_report(dict(run=str(REAL_RUN)), default_out)  # xlsx not requested: unaffected
+                self.assertTrue((output/'report.json').is_file())
+                self.assertFalse((output/'fs_timeseries_workbook.xlsx').exists())
+
+                xlsx_out = Path(tmp)/'out_xlsx'
+                with self.assertRaisesRegex(ValueError, 'openpyxl'):
+                    build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), xlsx_out)
+                self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
 
 
 def _supplemental_reference(path, case_id, expected_sha256=None):

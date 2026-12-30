@@ -1017,12 +1017,26 @@ def _assert_disjoint_from_config(output, config_path):
 
 
 def build_and_save_report(config, output):
+    """config's optional xlsx (default False) gates
+    write_pressure_chart_workbook only: openpyxl is an optional dependency
+    (case_report.py's own --xlsx pattern, mirrored here), so the baseline
+    export (xlsx not requested) must keep working with it uninstalled --
+    never unconditional, which would repeat the exact mandatory-optional-
+    dependency regression this project already fixed once for scipy (see
+    SCIPY_UNAVAILABLE_REASON). When xlsx=True IS requested, a missing
+    openpyxl must fail this export loudly (via _load_openpyxl's own
+    ValueError), before effective_config.json/report.json ever claim a
+    completed export -- never silently finish without the requested
+    file."""
     report = run_task(config)
     run_dir = Path(config['run']).resolve()
     _, history_rows = load_run(run_dir)
+    xlsx = config.get('xlsx', False)
+    if xlsx:
+        _load_openpyxl()  # readiness before any output exists: fail now, create nothing (case_report.py's own pattern)
     output = new_output(output, source=run_dir)
     effective_config = dict(run=str(run_dir), case_id=report['case_id'],
-                             bootstrap_seed=report['protocol']['bootstrap_seed'])
+                             bootstrap_seed=report['protocol']['bootstrap_seed'], xlsx=xlsx)
     write_json(output/'effective_config.json', effective_config)
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])
@@ -1032,7 +1046,8 @@ def build_and_save_report(config, output):
     write_sensor_residuals_view(output, history_rows)
     write_metrics_view(output, history_rows, protocol=report['protocol'])
     write_parity_view(output, history_rows, protocol=report['protocol'])
-    write_pressure_chart_workbook(output, history_rows)
+    if xlsx:
+        write_pressure_chart_workbook(output, history_rows)
     return report, output
 
 

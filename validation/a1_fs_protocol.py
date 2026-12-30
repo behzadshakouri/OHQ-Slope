@@ -766,11 +766,21 @@ def _assert_disjoint_from_config(output, config_path):
 
 
 def build_and_save_report(config, output):
+    """config's optional xlsx (default False) gates write_fs_chart_workbook
+    only: openpyxl is an optional dependency (case_report.py's own --xlsx
+    pattern, mirrored here, and a1_hydrology_protocol.py's identical
+    copy), so the baseline export (xlsx not requested) must keep working
+    with it uninstalled -- never unconditional, which would repeat the
+    exact mandatory-optional-dependency regression this project already
+    fixed once for scipy."""
     report = run_task(config)
     run_dir = Path(config['run']).resolve()
     _, history_rows = load_run(run_dir)
+    xlsx = config.get('xlsx', False)
+    if xlsx:
+        _load_openpyxl()  # readiness before any output exists: fail now, create nothing (case_report.py's own pattern)
     output = new_output(output, source=run_dir)
-    effective_config = dict(run=str(run_dir), case_id=report['case_id'])
+    effective_config = dict(run=str(run_dir), case_id=report['case_id'], xlsx=xlsx)
     if config.get('analytical_csv') is not None:
         effective_config['analytical_csv'] = str(Path(config['analytical_csv']).resolve())
         if config.get('analytical_csv_expected_sha256') is not None:
@@ -782,7 +792,8 @@ def build_and_save_report(config, output):
     write_csv_table(output, report['protocol'])
     write_markdown_summary(output, report)
     write_fs_period_view(output, history_rows, protocol=report['protocol'])
-    write_fs_chart_workbook(output, history_rows)
+    if xlsx:
+        write_fs_chart_workbook(output, history_rows)
     return report, output
 
 

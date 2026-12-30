@@ -1009,6 +1009,44 @@ class PressureChartWorkbookTests(unittest.TestCase):
         self.assertEqual(len(self.rows), before)
 
 
+class PressureChartWorkbookOptInFlagTests(unittest.TestCase):
+    """build_and_save_report's xlsx flag (Codex's 384 review): the
+    workbook export is opt-in, exactly case_report.py's own --xlsx
+    pattern, never unconditional -- repeating the mandatory-optional-
+    dependency regression this project already fixed once for scipy
+    (test_build_and_save_report_succeeds_without_scipy_skipping_only_
+    that_figure, above) would be the same mistake with openpyxl."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+
+    def test_xlsx_is_opt_in_and_does_not_change_default_outputs(self):
+        from validation.a1_hydrology_protocol import build_and_save_report
+        with TemporaryDirectory() as tmp:
+            _, without = build_and_save_report(dict(run=str(REAL_RUN)), Path(tmp)/'without')
+            self.assertFalse((without/'pressure_timeseries_workbook.xlsx').exists())
+            _, with_xlsx = build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), Path(tmp)/'with')
+            self.assertTrue((with_xlsx/'pressure_timeseries_workbook.xlsx').is_file())
+            for name in ('report.json', 'pressure_period_view.png', 'metrics_view.png', 'parity_view.png'):
+                self.assertTrue((with_xlsx/name).exists())
+
+    def test_missing_openpyxl_blocks_only_requested_xlsx_before_output_created(self):
+        from validation.a1_hydrology_protocol import build_and_save_report
+        with TemporaryDirectory() as tmp:
+            with mock.patch.dict(sys.modules, {'openpyxl': None}):
+                default_out = Path(tmp)/'out_default'
+                _, output = build_and_save_report(dict(run=str(REAL_RUN)), default_out)  # xlsx not requested: unaffected
+                self.assertTrue((output/'report.json').is_file())
+                self.assertFalse((output/'pressure_timeseries_workbook.xlsx').exists())
+
+                xlsx_out = Path(tmp)/'out_xlsx'
+                with self.assertRaisesRegex(ValueError, 'openpyxl'):
+                    build_and_save_report(dict(run=str(REAL_RUN), xlsx=True), xlsx_out)
+                self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
+
+
 class _BlockSciPyWithValueError:
     """Simulates scipy's own real numpy-ABI-incompatibility failure mode
     (`ValueError: numpy.dtype size changed...`) -- the exact mechanism
