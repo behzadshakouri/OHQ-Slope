@@ -71,8 +71,8 @@ def _build_numerical_model_document(rows, parameters=None, mass_balance_error=No
 def _build_pressure_fit_document(rows, by_sensor=None):
     """write_results_pressure_fit_section alone, saved and reopened."""
     rep = Rep(TITLE, SUBTITLE, '30 December 2026')
-    write_results_pressure_fit_section(rep, rows, by_sensor=by_sensor)
     with TemporaryDirectory() as tmp:
+        write_results_pressure_fit_section(rep, rows, Path(tmp) / 'figs', by_sensor=by_sensor)
         path = Path(tmp) / 'section5_1_only.docx'
         rep.save(path)
         return Document(str(path))
@@ -637,6 +637,15 @@ class ResultsPressureFitSectionTests(unittest.TestCase):
         self.assertIn('5. Results', text)
         self.assertIn('5.1 Pore-water pressure: time histories', text)
 
+    def test_figure_one_is_present_with_the_delivered_caption(self):
+        document = _build_pressure_fit_document(self.rows)
+        self.assertEqual(len(document.inline_shapes), 1)
+        caption = next(p.text for p in document.paragraphs if p.text.startswith('Figure 1. '))
+        self.assertEqual(caption, 'Figure 1. Test A1: measured pore-water pressure (black), model '
+                          'calibrated on 0\u201326 h (orange, dashed) and model calibrated on 0\u201320 h '
+                          '(blue, dash-dot). The grey band marks the 20\u201326 h hold-out window. Panel '
+                          'titles give the RMSE of the fit and of the hold-out prediction.')
+
     def test_matches_the_delivered_reports_own_tables_3_4_5_exactly(self):
         document = _build_pressure_fit_document(self.rows)
         expected = {
@@ -684,8 +693,8 @@ class ResultsPressureFitSectionTests(unittest.TestCase):
         rep = Rep(TITLE, SUBTITLE, '30 December 2026')
         write_reference_data_section(rep)
         write_numerical_model_section(rep, self.rows)
-        write_results_pressure_fit_section(rep, self.rows)
         with TemporaryDirectory() as tmp:
+            write_results_pressure_fit_section(rep, self.rows, Path(tmp) / 'figs')
             path = Path(tmp) / 'composed.docx'
             rep.save(path)
             document = Document(str(path))
@@ -767,9 +776,9 @@ class CharacteristicTimesSectionTests(unittest.TestCase):
         rep = Rep(TITLE, SUBTITLE, '30 December 2026')
         write_reference_data_section(rep)
         write_numerical_model_section(rep, self.rows)
-        write_results_pressure_fit_section(rep, self.rows)
-        write_characteristic_times_section(rep, self.rows)
         with TemporaryDirectory() as tmp:
+            write_results_pressure_fit_section(rep, self.rows, Path(tmp) / 'figs')
+            write_characteristic_times_section(rep, self.rows)
             path = Path(tmp) / 'composed.docx'
             rep.save(path)
             document = Document(str(path))
@@ -1054,7 +1063,7 @@ class BuildReportTests(unittest.TestCase):
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
             '5.3 Statistical diagnostics', '5.4 Factor of safety'])
         self.assertEqual(len(document.tables), 7)
-        self.assertEqual(len(document.inline_shapes), 5)
+        self.assertEqual(len(document.inline_shapes), 6)
 
     def test_output_dir_is_created_if_missing(self):
         with TemporaryDirectory() as tmp:

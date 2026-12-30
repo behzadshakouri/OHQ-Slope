@@ -110,14 +110,19 @@ against the delivered report's own Tables 3-5 and text and match
 exactly, including the correct cross-referenced table numbers ("Table
 3"/"Table 5") once composed after sections 1-4.
 
-Deliberately NOT attempted in 5.1: Figure 1 (fig_pressure.png). The
-existing `a1_hydrology_protocol.write_pressure_period_view` is a
+Figure 1 (fig_pressure.png) is reproduced by Codex's own
+`a1_pressure_report_figure.write_pressure_report_figure` (a new,
+standalone module, committed the same tick as this module's own
+Section 5.4 figure): P2-P5 panels, measured/full/split pressure
+histories, the 20-26h hold-out shaded and per-sensor fit/held-out
+RMSE titles, reading this section's own `by_sensor` directly -- no
+second statistic, no rescoring. This is a SEPARATE figure from the
+existing `a1_hydrology_protocol.write_pressure_period_view`, a
 different, earlier diagnostic plot -- its own docstring says so
 explicitly ("not one of validate.py's own publication figures") -- and
-lacks the per-panel RMSE titles the delivered caption describes, so it
-cannot stand in for Figure 1 without misrepresenting what the figure
-actually shows. A faithful reproduction needs its own purpose-built
-figure writer, left for a separately bounded tick.
+lacking the per-panel RMSE titles the delivered caption describes;
+write_pressure_period_view is unchanged and keeps its own established
+meaning elsewhere.
 
 Section 5.2 (characteristic times and values) also needed no new
 statistic: the one table (onset/peak/u26h, measured vs. model) and the
@@ -178,9 +183,14 @@ SEPARATE function from the existing `write_fs_period_view` (already
 wired into the archived workflow as its own, differently-purposed
 diagnostic, not resized or relabelled -- per Codex's own 406 review,
 which gave validate.py's exact plotting logic for both this figure and
-Section 5.1's still-pending Figure 1, confirming no new statistic is
-needed for either: both panels use only already-registered series and
-already-scored fit_0_26/by_period values).
+Section 5.1's own Figure 1 (above), confirming no new statistic is
+needed for either: both use only already-registered series and
+already-scored fit_0_26/by_period/by_sensor values). Unlike Figure 1's
+own standalone module, write_fs_report_figure stays in a1_fs_protocol.py
+alongside its own sibling write_fs_period_view -- a second, equally
+defensible grouping (by series/statistic rather than by file-per-
+figure) flagged for Codex's own call on which convention an eventual
+shared figure service should standardise on.
 
 `build_report` is the one assembler/entry point for everything above --
 per Codex's review, remaining sections are to be added into this SAME
@@ -233,6 +243,7 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 source_hydrology_protocol, write_metrics_view,
                                                 write_parity_view, write_residual_normality_view,
                                                 write_sensor_residuals_view)
+from validation.a1_pressure_report_figure import write_pressure_report_figure
 from validation.a1_report_lib import Rep, f
 from validation.external_cases import new_output
 
@@ -560,31 +571,36 @@ def _pressure_fit_table_rows(by_sensor, period):
     return rows
 
 
-def write_results_pressure_fit_section(rep, history_rows, by_sensor=None, pooled=None):
+def write_results_pressure_fit_section(rep, history_rows, output_dir, by_sensor=None, pooled=None):
     """Section 5 (heading) and 5.1 (Pore-water pressure: time histories)
-    -- the three goodness-of-fit tables (fit/cal/held-out) and the
-    closing summary paragraph, bounded to exactly what needs no new
-    figure. `by_sensor`/`pooled` each default to a fresh
-    `sensor_period_statistics`/`pooled_rmse_statistics` call; every
-    value in both the tables and the prose comes from it
-    (cross-checked against the delivered report's own Tables 3-5 and
-    text: all 30 table cells and all values the prose states match
-    exactly) -- `make_report.py`'s own `cr`/`on` locals are nothing
-    more than `R['crit']`/`R['onset']`, themselves equal to fields
-    already in `by_sensor` (`periods[...]['nrmse_pct']`, `fine_nrmse_
-    pct`, `onset_peak_u26['peak_meas_kPa']`), confirmed directly
-    against `reference_results/stats.json` before writing this
-    function, so no new statistic was needed.
+    -- the Figure 1 reproduction, the three goodness-of-fit tables
+    (fit/cal/held-out) and the closing summary paragraph. `by_sensor`/
+    `pooled` each default to a fresh `sensor_period_statistics`/
+    `pooled_rmse_statistics` call; every value in both the tables and
+    the prose comes from it (cross-checked against the delivered
+    report's own Tables 3-5 and text: all 30 table cells and all
+    values the prose states match exactly) -- `make_report.py`'s own
+    `cr`/`on` locals are nothing more than `R['crit']`/`R['onset']`,
+    themselves equal to fields already in `by_sensor` (`periods[...]
+    ['nrmse_pct']`, `fine_nrmse_pct`, `onset_peak_u26['peak_meas_kPa']
+    `), confirmed directly against `reference_results/stats.json`
+    before writing this function, so no new statistic was needed.
 
-    Deliberately NOT attempted here: `fig_pressure.png` (Figure 1). The
-    existing `a1_hydrology_protocol.write_pressure_period_view` is a
+    Figure 1 is `write_pressure_report_figure` (Codex's own, in its
+    standalone validation.a1_pressure_report_figure module, committed
+    the same tick as this section's own write_fs_report_figure): P2-P5
+    panels, measured/full/split histories, the 20-26h hold-out shaded
+    and per-sensor fit/held-out RMSE titles, using this function's own
+    `by_sensor` directly (its own 'periods'/'fit'/'held_out'/'rmse'
+    shape already matches what that figure writer reads) -- no second
+    statistic, no rescoring. This is a SEPARATE figure from the
+    existing `a1_hydrology_protocol.write_pressure_period_view`, a
     DIFFERENT, earlier diagnostic plot (its own docstring: "not one of
-    validate.py's own publication figures") -- it has no per-panel RMSE
+    validate.py's own publication figures") with no per-panel RMSE
     titles, which the delivered caption explicitly describes ("Panel
-    titles give the RMSE of the fit and of the hold-out prediction"),
-    so reusing it here would misrepresent what Figure 1 actually shows.
-    A faithful reproduction needs its own purpose-built figure writer,
-    left for a separately bounded tick.
+    titles give the RMSE of the fit and of the hold-out prediction");
+    write_pressure_period_view keeps its own established meaning
+    elsewhere, unchanged.
     """
     if by_sensor is None:
         by_sensor = sensor_period_statistics(history_rows)
@@ -593,6 +609,11 @@ def write_results_pressure_fit_section(rep, history_rows, by_sensor=None, pooled
 
     rep.h1('5. Results')
     rep.h2('5.1 Pore-water pressure: time histories')
+    figure_path = write_pressure_report_figure(output_dir, history_rows, {'by_sensor': by_sensor})
+    rep.fig(figure_path, 'Test A1: measured pore-water pressure (black), model calibrated on 0\u201326 h '
+            '(orange, dashed) and model calibrated on 0\u201320 h (blue, dash-dot). The grey band marks the '
+            '20\u201326 h hold-out window. Panel titles give the RMSE of the fit and of the hold-out '
+            'prediction.', 14.0)
     table_fit = rep.table(PRESSURE_FIT_TABLE_HEADER, _pressure_fit_table_rows(by_sensor, 'fit'),
                            'Test A1, goodness of fit of the pore-water pressure over 0\u201326 h '
                            '(parameters calibrated on 0\u201326 h). Slope and R\u00b2 refer to the '
@@ -1001,7 +1022,7 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     write_reference_data_section(rep)
     write_numerical_model_section(rep, history_rows, fs0=fs0)
     write_statistical_framework_section(rep)
-    write_results_pressure_fit_section(rep, history_rows, by_sensor=by_sensor, pooled=pooled)
+    write_results_pressure_fit_section(rep, history_rows, output_dir, by_sensor=by_sensor, pooled=pooled)
     write_characteristic_times_section(rep, history_rows, by_sensor=by_sensor)
     write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
     write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=fs_protocol)
