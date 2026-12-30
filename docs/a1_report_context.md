@@ -1,0 +1,5 @@
+# Verified inputs for the A1 archived report
+
+`load_report_context(workflow_report)` reuses a trusted controlled-workflow report and verifies its current run manifest/history, all four software stages and stage configs, hydrology seed, decoded candidates and parameter snapshot identities. Parameter binding uses the existing archived backend constructor and pure candidate check; it never calls the evaluator, scorer, bootstrap, solver or optional Word package. The result is detached and retains accepted protocols and scientific flags unchanged.
+
+This consistency check does not authenticate arbitrary external statistics that merely assert matching metadata. Keep browser requests ID-only and produce reports through the registered workflow. The context itself creates no output. The pending Word writer must still check optional dependencies, eligibility of original-reference narrative facts and source/output disjointness; then pass the accepted statistics and existing artifacts to the assembler. Adding this helper does not complete Word delivery or establish physical validation.
