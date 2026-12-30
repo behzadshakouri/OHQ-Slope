@@ -659,15 +659,23 @@ function showArchiveResult(data) {
   // paper_analytical_0_26 is deliberately kept OUT of the 12-criterion
   // summary above (Codex 342/346) -- shown here as its own always-visible
   // line so a configured failure is never hidden behind a global pass.
-  const pa = summary.paper_analytical_0_26;
+  // Completed jobs saved before supplemental references were added have no
+  // such field. Keep those histories readable without rewriting their data.
+  const pa = summary.paper_analytical_0_26 ?? {enabled: false};
   const analyticalEl = $('archive-analytical');
+  analyticalEl.textContent = '';
+  analyticalEl.style.color = '';
   analyticalEl.hidden = !pa.enabled;
   if (pa.enabled) {
+    const formatMetric = (value, digits) =>
+      typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : 'undefined';
+    const criterion = pa.passed === true ? 'PASSES' : pa.passed === false ? 'FAILS' : 'UNDEFINED for';
+    const sourceHash = typeof pa.source_sha256 === 'string' ? `${pa.source_sha256.slice(0,12)}\u2026` : 'unavailable';
     analyticalEl.textContent = `Paper analytical reference (Fig. 15 analytical vs. measured, n=${pa.n}): ` +
-      (pa.passed ? 'PASSES' : 'FAILS') + ` the max-relative-error threshold (max rel ${pa.max_rel_pct.toFixed(1)}%, ` +
-      `RMSE ${pa.rmse.toFixed(3)}). Source sha256 ${pa.source_sha256.slice(0,12)}\u2026 -- see Full report (JSON) ` +
+      `${criterion} the max-relative-error threshold (max rel ${formatMetric(pa.max_rel_pct,1)}%, ` +
+      `RMSE ${formatMetric(pa.rmse,3)}). Source sha256 ${sourceHash} -- see Full report (JSON) ` +
       'and FS-period statistics (CSV) below.';
-    analyticalEl.style.color = pa.passed ? '' : '#a4482c';
+    analyticalEl.style.color = pa.passed === false ? '#a4482c' : '';
   }
   const gaps = $('archive-gaps');
   gaps.replaceChildren();
