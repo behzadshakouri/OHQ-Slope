@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, PERIOD_ORDER, SENSORS,
-    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time, _raw_signed_diagnostic,
-    _stat, _verify_positive_part_relationship, pooled_fit_residual_normality,
-    main, run_task, sensor_period_statistics, source_hydrology_protocol)
+    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time, _pooled_fit_residuals,
+    _raw_signed_diagnostic, _stat, _verify_positive_part_relationship, pooled_fit_residual_normality,
+    main, run_task, sensor_period_statistics, source_hydrology_protocol, write_residual_normality_view)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -494,6 +494,7 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertTrue((output / 'sensor_period_statistics.csv').is_file())
             self.assertTrue((output / 'report.md').is_file())
             self.assertTrue((output / 'pressure_period_view.png').is_file())
+            self.assertTrue((output / 'residual_normality_view.png').is_file())
             effective = json.loads((output / 'effective_config.json').read_text())
             self.assertEqual(effective['run'], str(run))
             self.assertEqual(effective['case_id'], A1_CASE)
@@ -699,6 +700,39 @@ class PooledFitResidualNormalityTests(unittest.TestCase):
         self.assertEqual(pn, self.result)
         self.assertNotIn('passed', pn)
         self.assertNotIn('pass', pn)
+
+
+class ResidualNormalityViewTests(unittest.TestCase):
+    """write_residual_normality_view (fig_residuals' pooled-histogram/Q-Q
+    half) against the real archive -- never the per-sensor fit/held-out
+    half of validate.py's own fig_residuals, which is a separate,
+    not-yet-built figure."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def test_shares_the_exact_pooled_array_pooled_fit_residual_normality_reports(self):
+        pooled = _pooled_fit_residuals(self.rows)
+        stat = pooled_fit_residual_normality(self.rows)
+        self.assertEqual(pooled.size, stat['n'])
+        self.assertAlmostEqual(float(pooled.mean()), stat['mean'], places=12)
+        self.assertAlmostEqual(float(pooled.std()), stat['sd'], places=12)
+
+    def test_writes_a_real_nontrivial_png(self):
+        with TemporaryDirectory() as tmp:
+            path = write_residual_normality_view(Path(tmp), self.rows)
+            self.assertEqual(path, Path(tmp) / 'residual_normality_view.png')
+            self.assertTrue(path.is_file())
+            self.assertGreater(path.stat().st_size, 5000)
+
+    def test_does_not_mutate_the_history_rows_it_is_given(self):
+        before = len(self.rows)
+        with TemporaryDirectory() as tmp:
+            write_residual_normality_view(Path(tmp), self.rows)
+        self.assertEqual(len(self.rows), before)
 
 
 if __name__ == '__main__':

@@ -411,21 +411,30 @@ def _cross_check(stat_out, cross_entry, sensor, period):
         raise ValueError(f'{sensor}/{period}: internal n/bias/rmse/max_abs disagree with reference_history.compare.')
 
 
-def pooled_fit_residual_normality(history_rows):
-    """validate.py's own `rf = pool('full', T<=26)` then
-    `dict(mean=rf.mean(), sd=rf.std(), shapiro_p=stats.shapiro(rf).pvalue)`
-    -- pooled (model - observed) residuals at the fit period, across all
-    four sensors in SENSORS order (matching validate.py's own KEYS
-    traversal, via np.concatenate exactly like its own pool()). A read-only
-    diagnostic, never a pass/fail criterion -- validate.py itself never
-    thresholds shapiro_p, so none is invented here. std() uses numpy's
-    default ddof=0, matching validate.py's own bare `rf.std()` call."""
+def _pooled_fit_residuals(history_rows):
+    """validate.py's own `rf = pool('full', T<=26)` -- pooled (model -
+    observed) residuals at the fit period, across all four sensors in
+    SENSORS order (matching validate.py's own KEYS traversal, via
+    np.concatenate exactly like its own pool()). The single source of
+    truth shared by pooled_fit_residual_normality and
+    write_residual_normality_view, so the figure can never silently
+    diverge from the reported statistic."""
     errors = []
     fit = PERIODS['fit']
     for sensor in SENSORS:
         obs, mod = _matched_arrays(history_rows, fit['variant'], sensor, fit['after_h'], fit['through_h'])
         errors.append(mod - obs)
-    pooled = np.concatenate(errors)
+    return np.concatenate(errors)
+
+
+def pooled_fit_residual_normality(history_rows):
+    """validate.py's own `rf = pool('full', T<=26)` then
+    `dict(mean=rf.mean(), sd=rf.std(), shapiro_p=stats.shapiro(rf).pvalue)`.
+    A read-only diagnostic, never a pass/fail criterion -- validate.py
+    itself never thresholds shapiro_p, so none is invented here. std()
+    uses numpy's default ddof=0, matching validate.py's own bare
+    `rf.std()` call."""
+    pooled = _pooled_fit_residuals(history_rows)
     return dict(n=int(pooled.size), mean=float(pooled.mean()), sd=float(pooled.std()),
                 shapiro_p=float(stats.shapiro(pooled).pvalue))
 
@@ -636,6 +645,48 @@ def write_pressure_period_view(output, history_rows):
     return path
 
 
+def write_residual_normality_view(output, history_rows):
+    """validate.py's own fig_residuals -- the pooled fit-period residual
+    histogram with a normal density overlay, plus a normal Q-Q plot
+    (scipy.stats.probplot). Visualizes the SAME pooled array
+    pooled_fit_residual_normality reports (via the shared
+    _pooled_fit_residuals helper, so the figure can never silently
+    diverge from that already-tested statistic); read-only diagnostic,
+    not a pass/fail criterion. Unlike validate.py's own fig_residuals,
+    this does not also plot per-sensor fit/held-out residual series --
+    that is a separate, not-yet-built figure (see the module docstring)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    pooled = _pooled_fit_residuals(history_rows)
+    mean, sd = float(pooled.mean()), float(pooled.std())
+    shapiro_p = float(stats.shapiro(pooled).pvalue)
+
+    fig, (ax_hist, ax_qq) = plt.subplots(1, 2, figsize=(9, 4))
+    ax_hist.hist(pooled, bins=20, density=True, color='#0072b2', alpha=0.75, edgecolor='white')
+    if sd > 0:
+        xs = np.linspace(pooled.min(), pooled.max(), 200)
+        ax_hist.plot(xs, stats.norm.pdf(xs, mean, sd), color='#d55e00', lw=1.4,
+                     label=f'N({mean:.3g}, {sd:.3g}²)')
+        ax_hist.legend(fontsize=7, frameon=False)
+    ax_hist.set_xlabel('Pooled fit-period residual, model - observed (kPa)')
+    ax_hist.set_ylabel('Density')
+    ax_hist.set_title(f'Histogram (n={pooled.size}, Shapiro p={shapiro_p:.2e})', fontsize=9)
+
+    stats.probplot(pooled, dist='norm', plot=ax_qq)
+    ax_qq.set_title('Normal Q-Q plot', fontsize=9)
+    ax_qq.get_lines()[0].set(markerfacecolor='#0072b2', markeredgecolor='#0072b2', markersize=3)
+    ax_qq.get_lines()[1].set(color='#d55e00')
+
+    fig.suptitle('Pooled fit-period (0-26h, all sensors) residual normality -- diagnostic only, '
+                  'not a pass/fail criterion', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    path = output/'residual_normality_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def _assert_disjoint_from_config(output, config_path):
     """Mirrors external_cases.new_output's / case_report._assert_disjoint's
     / a1_calibration_objective._assert_disjoint_from_config's own
@@ -657,6 +708,7 @@ def build_and_save_report(config, output):
     write_csv_table(output, report['protocol'])
     write_markdown_summary(output, report)
     write_pressure_period_view(output, history_rows)
+    write_residual_normality_view(output, history_rows)
     return report, output
 
 
