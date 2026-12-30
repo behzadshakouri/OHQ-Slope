@@ -172,12 +172,15 @@ via `analytical_csv`/`analytical_csv_expected_sha256` (this module
 hardcodes no Dropbox path), its row/sentence are strictly additive and
 honestly omitted, with the stated reason, when not configured, rather
 than fabricated or silently dropped. The delivered report's own
-Figure 5 has three panels (time histories, parity, residuals); the
-existing `write_fs_period_view` is the time-histories panel only, so
--- as Section 5.1 did for Figure 1 -- it is embedded with an honest,
-narrower caption rather than forced to stand in for all three or
-extended with new plotting code inside this bounded section; the
-parity/residuals panels are left for a separately bounded tick.
+Figure 5 has three panels (time histories, parity, residuals),
+reproduced by `a1_fs_protocol.write_fs_report_figure` -- a new,
+SEPARATE function from the existing `write_fs_period_view` (already
+wired into the archived workflow as its own, differently-purposed
+diagnostic, not resized or relabelled -- per Codex's own 406 review,
+which gave validate.py's exact plotting logic for both this figure and
+Section 5.1's still-pending Figure 1, confirming no new statistic is
+needed for either: both panels use only already-registered series and
+already-scored fit_0_26/by_period values).
 
 `build_report` is the one assembler/entry point for everything above --
 per Codex's review, remaining sections are to be added into this SAME
@@ -224,7 +227,7 @@ from pathlib import Path
 
 from validation.a1_fs_protocol import (FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, PAPER_ANALYTICAL_AFTER_H,
                                          PAPER_ANALYTICAL_THROUGH_H, fs_period_statistics,
-                                         source_fs_protocol, write_fs_period_view)
+                                         source_fs_protocol, write_fs_report_figure)
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics,
                                                 source_hydrology_protocol, write_metrics_view,
@@ -827,14 +830,13 @@ def write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=No
     fabricated or silently dropped.
 
     The delivered report's own Figure 5 has three panels ("Left: time
-    histories; centre: parity; right: residuals"); the existing
-    `write_fs_period_view` (already wired into the archived workflow)
-    is the time-histories panel only -- no FS parity/residuals figure
-    writer exists yet. As with Section 5.1's own Figure 1 decision, this
-    embeds that one existing figure with an honest, narrower caption
-    rather than forcing a non-matching image to stand in for three
-    panels or building new plotting code within this bounded section;
-    the parity/residuals panels are left for a separately bounded tick.
+    histories; centre: parity; right: residuals"), reproduced by
+    `a1_fs_protocol.write_fs_report_figure` -- a SEPARATE function from
+    the existing `write_fs_period_view` (already wired into the
+    archived workflow as its own, differently-purposed diagnostic; see
+    both functions' own docstrings for why one was not resized into
+    the other, per Codex's review of the analogous write_pressure_
+    period_view/Figure 1 situation).
     """
     if fs_protocol is None:
         fs_protocol = source_fs_protocol(history_rows, analytical_csv=analytical_csv,
@@ -852,9 +854,8 @@ def write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=No
                'with the experimental curve of Xu et al. (2022, Fig. 15)')
     if analytical is not None:
         caption += ' and with their analytical (Iverson, 2000) solution'
-    caption += ('; time histories only (the delivered report\u2019s own Figure 5 also has parity and '
-                'residuals panels, not reproduced here).')
-    rep.fig(write_fs_period_view(output_dir, history_rows, protocol=fs_protocol), caption, 14.0)
+    caption += '. Left: time histories; centre: parity; right: residuals.'
+    rep.fig(write_fs_report_figure(output_dir, history_rows, protocol=fs_protocol), caption, 16.0)
 
     rep.table(FS_RESULTS_TABLE_HEADER, _fs_results_table_rows(by_period, analytical),
               f'Test {CASE}: factor-of-safety error against the experimental curve of Fig. 15 '

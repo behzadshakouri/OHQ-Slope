@@ -942,7 +942,7 @@ class FactorOfSafetySectionTests(unittest.TestCase):
         self.assertEqual(len(document.tables), 1)
         self.assertEqual(len(document.tables[0].rows), 5)  # header + 4 (no analytical row)
         caption = next(p.text for p in document.paragraphs if p.text.startswith('Figure '))
-        self.assertIn('time histories only', caption)
+        self.assertIn('Left: time histories; centre: parity; right: residuals.', caption)
         self.assertNotIn('and with their analytical', caption)
 
     @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
@@ -1025,7 +1025,7 @@ class FactorOfSafetySectionTests(unittest.TestCase):
             missing = Path(tmp) / 'nested' / 'figs'
             self.assertFalse(missing.exists())
             write_factor_of_safety_section(Rep(TITLE, SUBTITLE, '30 December 2026'), self.rows, missing)
-            self.assertTrue((missing / 'fs_period_view.png').is_file())
+            self.assertTrue((missing / 'fs_report_figure.png').is_file())
 
 
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')

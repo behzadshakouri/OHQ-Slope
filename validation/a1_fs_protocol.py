@@ -699,6 +699,97 @@ def write_fs_period_view(output, history_rows, protocol=None):
     return path
 
 
+def write_fs_report_figure(output, history_rows, protocol):
+    """validate.py's own fig_fs.png (lines ~148-157 of the delivered
+    script), reproduced panel-for-panel: left -- measured/full/split FS
+    time histories plus the published analytical curve when available
+    (T>=3.4 only), FS=1 reference line, the (20,26]h hold-out shaded;
+    centre -- parity (paper FS vs full-fit FS at every one of the 105
+    grid times; paper FS vs split/held-out FS for T>20h only), 1:1
+    line, titled with the fit period's own R\u00b2; right -- signed
+    residuals (full-paper, split-paper) over the WHOLE grid (the
+    source's own unmasked plot: the split line covers both its 0-20h
+    calibration part and its (20,26]h hold-out part), zero line, the
+    hold-out shaded. `protocol` (source_fs_protocol's own bundle, whose
+    by_period['fit_0_26']['r2'] titles the centre panel exactly as the
+    source script's own res['fs']['fit_0_26']['r2'] does) is REQUIRED,
+    not defaulted to a fresh call: per Codex's own write_pressure_
+    report_figure (its sibling for Figure 1, committed the same tick),
+    a report-only figure writer must never silently rescore its own
+    input -- the caller (write_factor_of_safety_section) already holds
+    a verified fs_protocol before this is ever called.
+
+    This is a SEPARATE function from write_fs_period_view, not a resize
+    of it: that function is an existing, already-used diagnostic (the
+    archived workflow's own report figure) with its own established
+    meaning and captions, not to be relabelled or reshaped to stand in
+    for the delivered report's three-panel figure (per Codex's review
+    of the analogous write_pressure_period_view/Figure 1 situation).
+    Kept in this module (unlike write_pressure_report_figure's own new,
+    standalone a1_pressure_report_figure.py) because write_fs_period_
+    view, its own sibling diagnostic, already lives here too -- a
+    second, equally defensible grouping (by series/statistic rather
+    than by file-per-figure); flagged in this tick's tracking-doc
+    update for Codex's own call on which convention the eventual
+    shared figure service should standardise on.
+
+    The three series share one registered quarter-hour grid (fs_period_
+    statistics' own _assert_registered_grid, already checked by whatever
+    computed `protocol`), so elementwise arithmetic between them (the
+    residual panel) never needs its own re-matching."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    t_obs, v_obs = (np.array(x) for x in zip(*_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)))
+    t_full, v_full = (np.array(x) for x in zip(*_series(history_rows, QUANTITY, LOCATION, FIT_VARIANT)))
+    t_split, v_split = (np.array(x) for x in
+                        zip(*_series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT)))
+
+    fig, ax = plt.subplots(1, 3, figsize=(10.5, 3.6))
+    ax[0].plot(t_obs, v_obs, color='black', lw=1.8, label='Xu et al. (Fig. 15, experimental)')
+    ax[0].plot(t_full, v_full, color='#d55e00', ls='--', lw=1.5, label='Model, calibrated 0-26 h')
+    ax[0].plot(t_split, v_split, color='#0072b2', ls='-.', lw=1.3, label='Model, calibrated 0-20 h')
+    comparison = protocol.get(PAPER_ANALYTICAL_LABEL)
+    if comparison is not None:
+        curve = comparison['scored_curve']
+        ax[0].plot([p['time_h'] for p in curve], [p['fs'] for p in curve],
+                   color='gray', ls=':', lw=1.3, label='Xu et al. analytical (Iverson)')
+    ax[0].axhline(1.0, color='gray', lw=0.6)
+    ax[0].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+    ax[0].set_xlabel('Time (h)')
+    ax[0].set_ylabel('Factor of safety')
+    ax[0].legend(fontsize=6, frameon=False, loc='lower left')
+
+    held = t_split > 20.0
+    lo = min(v_obs.min(), v_full.min(), v_split.min()) - 0.05
+    hi = v_obs.max() + 0.05
+    ax[1].plot([lo, hi], [lo, hi], 'k-', lw=0.8)
+    ax[1].scatter(v_obs, v_full, s=8, c='#d55e00', alpha=0.7)
+    ax[1].scatter(v_obs[held], v_split[held], s=14, c='#0072b2', marker='^')
+    r2 = protocol['by_period']['fit_0_26']['r2']
+    ax[1].set_xlabel('Paper FS')
+    ax[1].set_ylabel('Model FS')
+    ax[1].set_title(f'R\u00b2 (fit) = {r2:.2f}' if r2 is not None else 'R\u00b2 (fit) undefined')
+    ax[1].set_xlim(lo, hi)
+    ax[1].set_ylim(lo, hi)
+    ax[1].set_aspect('equal')
+
+    ax[2].plot(t_obs, v_full - v_obs, color='#d55e00', lw=1.3, label='fit')
+    ax[2].plot(t_obs, v_split - v_obs, color='#0072b2', lw=1.3, ls='-.', label='0-20 h cal. / hold-out')
+    ax[2].axhline(0.0, color='black', lw=0.6)
+    ax[2].axvspan(20.0, 26.0, color='#999999', alpha=0.15, lw=0)
+    ax[2].set_xlabel('Time (h)')
+    ax[2].set_ylabel('FS residual (model \u2212 paper)')
+    ax[2].legend(fontsize=6.5, frameon=False)
+
+    fig.suptitle('Source-protocol archive replay (not physical validation)', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    path = output/'fs_report_figure.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def _assert_disjoint_from_config(output, config_path):
     config_path = Path(config_path).resolve()
     if output == config_path or config_path in output.parents or output in config_path.parents:

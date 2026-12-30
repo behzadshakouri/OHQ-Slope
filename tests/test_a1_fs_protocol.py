@@ -2,6 +2,7 @@ import csv
 import json
 import math
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -368,6 +369,156 @@ class PaperAnalyticalStatisticsTests(unittest.TestCase):
                 self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
             finally:
                 plt.close(figure)
+
+
+def _labeled_lines(axis):
+    """Explicitly-labeled Line2D artists only -- excludes axhline/axvline's
+    own auto-added, auto-labeled ('_child...') Line2D entries, which
+    matplotlib itself excludes from legends by the same '_' convention."""
+    return [l for l in axis.lines if not l.get_label().startswith('_')]
+
+
+class FsReportFigureTests(unittest.TestCase):
+    """write_fs_report_figure -- the three-panel reproduction of the
+    delivered report's own fig_fs.png (validate.py lines ~148-157):
+    left (time histories), centre (parity), right (signed residuals).
+    A separate function from write_fs_period_view (that one stays the
+    existing, already-used single-panel diagnostic; see its own
+    docstring and write_fs_report_figure's own docstring)."""
+
+    @contextmanager
+    def _figure(self, rows, protocol=None):
+        """protocol=None is this test helper's own convenience (a fresh
+        source_fs_protocol call) for tests that don't care which one --
+        write_fs_report_figure itself now requires protocol explicitly
+        and never computes one, so every such default lives here, not
+        in production code."""
+        from unittest.mock import patch
+        import matplotlib.pyplot as plt
+        from validation.a1_fs_protocol import write_fs_report_figure
+        if protocol is None:
+            protocol = source_fs_protocol(rows)
+        with TemporaryDirectory() as tmp:
+            with patch.object(plt, 'close'):
+                image = write_fs_report_figure(Path(tmp), rows, protocol)
+                figure = plt.gcf()
+            self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+        try:
+            yield figure
+        finally:
+            plt.close(figure)
+
+    def test_protocol_is_required_and_never_silently_recomputed(self):
+        """Per Codex's own write_pressure_report_figure (committed the
+        same tick as its sibling for Figure 1): a report-only figure
+        writer must never rescore its own input. protocol has no
+        default, and source_fs_protocol is never called from inside
+        write_fs_report_figure itself."""
+        from unittest.mock import patch
+        from validation.a1_fs_protocol import write_fs_report_figure
+        with self.assertRaises(TypeError):
+            write_fs_report_figure('/unused', _structural_history())
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        with patch('validation.a1_fs_protocol.source_fs_protocol',
+                   side_effect=AssertionError('No rescore')):
+            with self._figure(rows, protocol=protocol):
+                pass
+
+    def test_three_panels_with_expected_structure_and_no_analytical(self):
+        rows = _structural_history()
+        with self._figure(rows) as figure:
+            self.assertEqual(len(figure.axes), 3)
+            ax0, ax1, ax2 = figure.axes
+            self.assertEqual([l.get_label() for l in _labeled_lines(ax0)],
+                              ['Xu et al. (Fig. 15, experimental)', 'Model, calibrated 0-26 h',
+                               'Model, calibrated 0-20 h'])
+            self.assertEqual(len(ax1.collections), 2)  # 1:1 line is a plain Line2D, not a collection
+            self.assertEqual([l.get_label() for l in _labeled_lines(ax2)],
+                              ['fit', '0-20 h cal. / hold-out'])
+
+    def test_left_panel_includes_the_analytical_curve_only_when_configured(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)/'analytical.csv'
+            _write_analytical_csv(source, [(0.0, 1.4), (26.0, 1.1)])
+            protocol = source_fs_protocol(rows, analytical_csv=source)
+        with self._figure(rows, protocol=protocol) as figure:
+            labels = [l.get_label() for l in _labeled_lines(figure.axes[0])]
+            self.assertIn('Xu et al. analytical (Iverson)', labels)
+
+    def test_parity_panel_masks_the_split_series_to_105_full_vs_24_held_out(self):
+        """The structural fixture's own split series matches the fit
+        series until t=20h then diverges sharply (see _structural_
+        history's own _P4_SPLIT) -- a real, checkable mask boundary,
+        not a tautology."""
+        rows = _structural_history()
+        with self._figure(rows) as figure:
+            ax1 = figure.axes[1]
+            full_scatter, split_scatter = ax1.collections
+            self.assertEqual(len(full_scatter.get_offsets()), 105)
+            self.assertEqual(len(split_scatter.get_offsets()), 24)
+
+    def test_residual_panel_plots_the_whole_grid_unmasked_for_both_lines(self):
+        """Per the source script's own fig_fs.png: the hold-out residual
+        line is NOT masked to T>20 -- it is plotted over the whole
+        record, covering both its 0-20h calibration part and its
+        (20,26]h hold-out part (the label says so: '0-20 h cal. /
+        hold-out')."""
+        rows = _structural_history()
+        with self._figure(rows) as figure:
+            for line in _labeled_lines(figure.axes[2]):
+                self.assertEqual(len(line.get_xdata()), 105)
+
+    def test_residual_values_are_signed_model_minus_paper(self):
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        with self._figure(rows, protocol=protocol) as figure:
+            ax2 = figure.axes[2]
+            fit_line = next(l for l in _labeled_lines(ax2) if l.get_label() == 'fit')
+            split_line = next(l for l in _labeled_lines(ax2) if l.get_label() == '0-20 h cal. / hold-out')
+            t = fit_line.get_xdata()
+            # Before t=20h the fixture's split series is a close fit (like
+            # the full series, residual near zero); after t=20h its much
+            # higher pressure (_P4_SPLIT's own *3.0+5.0) drives FS well
+            # below the paper curve, so the residual turns clearly
+            # negative there (computed directly, not guessed: roughly
+            # -0.6 to -0.55 on this fixture).
+            before20 = t <= 20.0
+            after20 = t > 20.0
+            self.assertTrue(np.all(np.abs(split_line.get_ydata()[before20]) < 0.2))
+            self.assertTrue(np.all(split_line.get_ydata()[after20] < -0.5))
+            # The fit series (_P4_FULL = 1.02x throughout) stays a close
+            # fit everywhere, unlike split -- confirming the two lines
+            # are genuinely independent series, not the same data twice.
+            self.assertTrue(np.all(np.abs(fit_line.get_ydata()) < 0.5))
+
+    def test_parity_title_shows_the_fit_periods_own_r2(self):
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        with self._figure(rows, protocol=protocol) as figure:
+            r2 = protocol['by_period']['fit_0_26']['r2']
+            self.assertIn(f'{r2:.2f}', figure.axes[1].get_title())
+
+    @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+    def test_mean_plotted_residual_matches_the_scored_bias_on_the_real_archive(self):
+        """Cross-check against fs_period_statistics' own fstat (bias =
+        mean(model - paper)): the fit line's mean must equal fit_0_26's
+        bias exactly (same full 0-26h window), and the split line's
+        mean restricted to T>20h must equal blind_20_26's bias exactly
+        -- proving the plotted arrays are the real scored series, not a
+        separate, potentially-diverging re-derivation."""
+        rows = read_history(REAL_RUN / 'history.csv')
+        protocol = source_fs_protocol(rows)
+        with self._figure(rows, protocol=protocol) as figure:
+            ax2 = figure.axes[2]
+            fit_line = next(l for l in _labeled_lines(ax2) if l.get_label() == 'fit')
+            split_line = next(l for l in _labeled_lines(ax2) if l.get_label() == '0-20 h cal. / hold-out')
+            self.assertAlmostEqual(float(np.mean(fit_line.get_ydata())),
+                                    protocol['by_period']['fit_0_26']['bias'], places=12)
+            held = fit_line.get_xdata() > 20.0
+            self.assertAlmostEqual(float(np.mean(split_line.get_ydata()[held])),
+                                    protocol['by_period']['blind_20_26']['bias'], places=12)
 
 
 def _supplemental_reference(path, case_id, expected_sha256=None):
