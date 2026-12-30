@@ -125,10 +125,10 @@ class Jobs:
                 'mode': request.get('mode', analysis), 'samples': request.get('samples', 1),
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Waiting for worker.'}
             self.update(job_id)
-            self.pool.submit(self.execute, job_id, request)
+            self.pool.submit(self.execute, job_id, request, resolved_config if archived else None)
             return self.get(job_id)
 
-    def execute(self, job_id, request):
+    def execute(self, job_id, request, submitted_resolved_config=None):
         try:
             with self.lock:
                 if self.items[job_id]['state'] in ('cancelled','interrupted'):
@@ -137,7 +137,7 @@ class Jobs:
             def cancelled():
                 return self.get(job_id)['state'] in ('cancelled','interrupted')
             if request.get('analysis') == 'archived_a1_audit':
-                result = self._execute_archived(job_id, request, cancelled)
+                result = self._execute_archived(job_id, request, cancelled, submitted_resolved_config)
             else:
                 result = execute(request, self.folder / job_id,
                                  lambda value: self.update(job_id, progress=value),
@@ -154,23 +154,41 @@ class Jobs:
                 if self.items[job_id]['state'] not in ('cancelled','interrupted'):
                     self.update(job_id, state='failed', message=str(error))
 
-    def _execute_archived(self, job_id, request, cancelled):
+    def _execute_archived(self, job_id, request, cancelled, submitted_resolved_config):
         """Dispatches directly to the accepted archived workflow -- never
         backend.workflow's own execute(), even though that module exists and
         even if native OHQ is available on this host (hydrology.column.ready()
         is never consulted here). Re-resolves the catalog entry independently
         of submit()'s own preflight, per the same currency check load_run
-        always performs. A software_stage_status entry that is not 'ok' is a
-        genuine stage/export failure and raises here, which execute()'s own
-        except Exception above turns into a failed job; a finished audit
-        reporting all_known_source_criteria_pass=False is not such a failure
-        -- it is the completed scientific diagnostic this audit exists to
-        produce, and is returned normally."""
+        always performs -- this still catches a run that was moved, deleted,
+        or edited on disk since submit. Per Codex's 332 review (a controlled
+        probe showed a job completing successfully using a DIFFERENT
+        workflow_config than the one recorded in its own provenance.json,
+        after the SAME (case_id, run_id) selector was re-registered to a
+        different run/config between submit and execute): the freshly
+        re-resolved config must also match what submit() already captured
+        and recorded, or this job's provenance would describe a config it
+        never actually ran -- refusing to silently execute against a
+        selector that now means something else is not a currency check
+        (the entry may still be perfectly valid on its own), it is a
+        provenance-integrity check. A software_stage_status entry that is
+        not 'ok' is a genuine stage/export failure and raises here, which
+        execute()'s own except Exception above turns into a failed job; a
+        finished audit reporting all_known_source_criteria_pass=False is
+        not such a failure -- it is the completed scientific diagnostic
+        this audit exists to produce, and is returned normally."""
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Resolving the registered archived case.', progress=.1)
         resolved_config, _, _ = archived_catalog.resolve_entry(self.catalog, request['case_id'],
                                                                  request['run_id'])
+        if resolved_config != submitted_resolved_config:
+            raise RuntimeError(
+                f"The registered catalog entry for {request['case_id']!r}/{request['run_id']!r} changed "
+                "between submit and execute: the configuration resolved now no longer matches the one "
+                "already recorded in this job's own provenance.json at submit time. Refusing to execute "
+                "against a selector that no longer means what was queued; re-submit if this change is "
+                "expected.")
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Running the archived-audit workflow.', progress=.3)

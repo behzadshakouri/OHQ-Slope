@@ -161,6 +161,58 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
+    def test_catalog_mutation_between_submit_and_execute_fails_the_job(self):
+        """Codex's 332 review: a controlled probe (in-memory catalog
+        mutation between submit's preflight and execute's independent
+        re-resolve, a run_workflow test double only -- no native/source
+        solve) showed a job completing successfully using a DIFFERENT
+        workflow_config than the one already recorded in its own
+        provenance.json. Reproduced here the same way: resolve_entry is
+        spied so that, on its SECOND call (execute's own re-resolve), the
+        SAME (case_id, run_id) selector is re-registered to a config
+        carrying a different marker (bootstrap_seed) before the real
+        resolve runs. Confirms this now fails the job instead of silently
+        completing with drifted provenance."""
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            run_dir = _minimal_run(temp_path / 'run')
+
+            def config(marker):
+                cfg = _workflow_config()
+                cfg['bootstrap_seed'] = marker
+                return cfg
+
+            entry = dict(case_id='case_a', run_id='run_a', label='v7', run=str(run_dir),
+                         expected_history_sha256=sha256(run_dir / 'history.csv'), workflow_config=config(7))
+            catalog_path = temp_path / 'catalog.json'
+            write_json(catalog_path, dict(schema=archived_catalog.CATALOG_SCHEMA, cases=[entry]))
+            catalog = archived_catalog.load_catalog(catalog_path)
+            jobs = Jobs(temp_path / 'jobs', catalog=catalog)
+            real_resolve = archived_catalog.resolve_entry
+            calls = []
+
+            def spy_resolve(cat, case_id, run_id):
+                calls.append(1)
+                if len(calls) == 2:
+                    cat['entries'][(case_id, run_id)] = dict(
+                        case_id=case_id, run_id=run_id, label='v19', run=str(run_dir),
+                        expected_history_sha256=sha256(run_dir / 'history.csv'), workflow_config=config(19))
+                return real_resolve(cat, case_id, run_id)
+            try:
+                with mock.patch.object(archived_catalog, 'resolve_entry', side_effect=spy_resolve):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(item['state'], 'failed')
+                self.assertIn('changed between submit and execute', item['message'])
+                provenance = json.loads((jobs.folder / job['id'] / 'provenance.json').read_text())
+                self.assertEqual(provenance['archive_resolved_config']['bootstrap_seed'], 7)
+            finally:
+                jobs.close()
+
     @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
     def test_real_archived_job_completes_with_expected_summary_and_provenance(self):
         with tempfile.TemporaryDirectory() as temp:
