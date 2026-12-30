@@ -76,8 +76,8 @@ ARCHIVE_ARTIFACTS = {
 
 # Fixed, curated artifact IDs for a completed archived_calibration_trace job's
 # exported files -- same discipline as ARCHIVE_ARTIFACTS above (never a
-# client-supplied path). The first six are always-complete:
-# build_and_save_trace_report always writes all six together or raises
+# client-supplied path). The first seven are always-complete:
+# build_and_save_trace_report always writes all seven together or raises
 # before writing any job result at all. The last three are optional, same
 # discipline as ARCHIVE_ARTIFACTS' own workbook/docx_report: whether they
 # exist depends on this job's own resolved config's docx/include_reportfinal
@@ -91,6 +91,7 @@ TRACE_ARTIFACTS = {
     'calfs2_log': ('calfs2_log.csv', 'text/csv; charset=utf-8'),
     'calfs3_log': ('calfs3_log.csv', 'text/csv; charset=utf-8'),
     'calfs4_log': ('calfs4_log.csv', 'text/csv; charset=utf-8'),
+    'overview_plot': ('trace_overview.png', 'image/png'),
     # Written only when the resolved config's docx is true (validation.
     # calibration_trace.build_and_save_trace_report's own conditional).
     'trial_tables': ('trial_tables.docx',

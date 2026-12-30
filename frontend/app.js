@@ -897,7 +897,7 @@ function showCalibrationTraceResult(data) {
   const downloads = $('calibration-trace-downloads');
   downloads.replaceChildren();
   // Jobs completed before this field existed have no trace_artifact_
-  // availability at all. For the original six artifacts (always exported,
+  // availability at all. For the original seven artifacts (always exported,
   // long before this field existed) that is treated as "unknown" and
   // renders exactly as it always did. The three optional entries get no
   // such benefit of the doubt (same reasoning as showArchiveResult's own

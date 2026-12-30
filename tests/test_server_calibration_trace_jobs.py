@@ -32,6 +32,17 @@ PACKAGE_DIR = DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/Calibratio
 REAL_CATALOG = DROPBOX_ROOT / 'Progress/430_Worker_Calibration_Trace_CLI_2026-12-30/calibration_trace_catalog.json'
 _real_available = REAL_CATALOG.is_file() and PACKAGE_DIR.is_dir()
 
+# Codex's 454 review: an independent, hand-written expected set, never derived
+# from TRACE_ARTIFACTS itself -- a test that only loops over that same dict
+# cannot catch one of its own legacy entries being accidentally deleted (it
+# silently "blessed" exactly that regression once, in commit c79ca31: the
+# dict-driven loop below used to read `TRACE_ARTIFACTS.items()` and never
+# noticed overview_plot was missing, because the loop's own expected set WAS
+# the already-broken dict).
+LEGACY_TRACE_ARTIFACT_IDS = frozenset({
+    'report', 'cal12_log', 'calfs_log', 'calfs2_log', 'calfs3_log', 'calfs4_log', 'overview_plot',
+})
+
 
 def _write_fixture_package(directory, marker=1.0):
     directory = Path(directory)
@@ -193,11 +204,15 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
-    def test_completed_non_docx_job_writes_the_six_always_artifacts_only(self):
+    def test_completed_non_docx_job_writes_the_seven_legacy_artifacts_only(self):
         """A job whose registered entry never requested docx (the default,
         and every job before this tick's item 4) legitimately lacks the
         three TRACE_DOCX_ARTIFACTS entries -- trace_artifact_availability
-        must say so truthfully, never claim them available."""
+        must say so truthfully, never claim them available. Checked against
+        LEGACY_TRACE_ARTIFACT_IDS, an independent literal set, and also
+        cross-checked that it equals exactly TRACE_ARTIFACTS minus
+        TRACE_DOCX_ARTIFACTS, so the two can never silently drift apart."""
+        self.assertEqual(set(TRACE_ARTIFACTS) - TRACE_DOCX_ARTIFACTS, LEGACY_TRACE_ARTIFACT_IDS)
         with tempfile.TemporaryDirectory() as temp:
             catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg')
             jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
@@ -209,15 +224,16 @@ class SubmitDispatchTests(unittest.TestCase):
                 result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
                 self.assertEqual(result['total_trials'], 5)
                 availability = result['trace_artifact_availability']
-                for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
-                    on_disk = (trace_dir / relative).is_file()
-                    if artifact_id in TRACE_DOCX_ARTIFACTS:
-                        self.assertFalse(on_disk, f'{artifact_id} -> {relative}')
-                        self.assertFalse(availability[artifact_id]['available'], artifact_id)
-                        self.assertIsNotNone(availability[artifact_id]['reason'])
-                    else:
-                        self.assertTrue(on_disk, f'{artifact_id} -> {relative}')
-                        self.assertTrue(availability[artifact_id]['available'], artifact_id)
+                self.assertEqual(set(availability), LEGACY_TRACE_ARTIFACT_IDS | TRACE_DOCX_ARTIFACTS)
+                for artifact_id in LEGACY_TRACE_ARTIFACT_IDS:
+                    relative, _mime = TRACE_ARTIFACTS[artifact_id]
+                    self.assertTrue((trace_dir / relative).is_file(), f'{artifact_id} -> {relative}')
+                    self.assertTrue(availability[artifact_id]['available'], artifact_id)
+                for artifact_id in TRACE_DOCX_ARTIFACTS:
+                    relative, _mime = TRACE_ARTIFACTS[artifact_id]
+                    self.assertFalse((trace_dir / relative).is_file(), f'{artifact_id} -> {relative}')
+                    self.assertFalse(availability[artifact_id]['available'], artifact_id)
+                    self.assertIsNotNone(availability[artifact_id]['reason'])
             finally:
                 jobs.close()
 
@@ -418,29 +434,38 @@ class CalibrationTraceHTTPTests(unittest.TestCase):
         return job['id']
 
     def test_post_job_end_to_end_over_http_and_fetch_the_six_always_artifacts(self):
+        # Codex's 454 review: check against LEGACY_TRACE_ARTIFACT_IDS, an
+        # independent literal set, not merely TRACE_ARTIFACTS.items() -- a
+        # dict-driven loop cannot notice one of the dict's own entries
+        # (overview_plot) was silently deleted, which is exactly how that
+        # regression slipped past this same test once already.
+        self.assertEqual(set(TRACE_ARTIFACTS) - TRACE_DOCX_ARTIFACTS, LEGACY_TRACE_ARTIFACT_IDS)
         catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
         self._start(trace_catalog=catalog)
         job_id = self._run_to_completion()
         code, result = self.request('GET', f'/api/jobs/{job_id}/result')
         self.assertEqual(code, 200)
         self.assertEqual(result['total_trials'], 5)
-        for artifact_id, (_relative, mime) in TRACE_ARTIFACTS.items():
+        for artifact_id in LEGACY_TRACE_ARTIFACT_IDS:
             code, body = self.request('GET', f'/api/jobs/{job_id}/trace/{artifact_id}')
-            if artifact_id in TRACE_DOCX_ARTIFACTS:
-                # This fixture's registered entry never requested docx --
-                # truthfully 404, same as a client-supplied path this job's
-                # export never wrote, never a false 200.
-                self.assertEqual(code, 404, f'{artifact_id}: {body}')
-                self.assertFalse(result['trace_artifact_availability'][artifact_id]['available'])
-                continue
             self.assertEqual(code, 200, f'{artifact_id}: {body}')
             self.assertTrue(result['trace_artifact_availability'][artifact_id]['available'])
             if artifact_id == 'report':
                 self.assertEqual(body['total_trials'], 5)
+            elif artifact_id == 'overview_plot':
+                self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')
+        for artifact_id in TRACE_DOCX_ARTIFACTS:
+            code, body = self.request('GET', f'/api/jobs/{job_id}/trace/{artifact_id}')
+            # This fixture's registered entry never requested docx --
+            # truthfully 404, same as a client-supplied path this job's
+            # export never wrote, never a false 200.
+            self.assertEqual(code, 404, f'{artifact_id}: {body}')
+            self.assertFalse(result['trace_artifact_availability'][artifact_id]['available'])
         code, body = self.request('GET', f'/api/jobs/{job_id}/trace/not_a_real_artifact')
         self.assertEqual(code, 404)
 
     def test_post_docx_job_end_to_end_over_http_and_fetch_all_ten_artifacts(self):
+        self.assertEqual(set(TRACE_ARTIFACTS), LEGACY_TRACE_ARTIFACT_IDS | TRACE_DOCX_ARTIFACTS)
         catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg', docx=True)
         self._start(trace_catalog=catalog)
         job_id = self._run_to_completion()
@@ -450,7 +475,10 @@ class CalibrationTraceHTTPTests(unittest.TestCase):
             code, body = self.request('GET', f'/api/jobs/{job_id}/trace/{artifact_id}')
             self.assertEqual(code, 200, f'{artifact_id}: {body}')
             self.assertTrue(result['trace_artifact_availability'][artifact_id]['available'], artifact_id)
-            if artifact_id == 'report':
+            if artifact_id == 'overview_plot':
+                self.assertEqual(mime, 'image/png')
+                self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')
+            elif artifact_id == 'report':
                 self.assertEqual(body['total_trials'], 5)
             elif artifact_id == 'score_companion_json':
                 self.assertTrue(body)

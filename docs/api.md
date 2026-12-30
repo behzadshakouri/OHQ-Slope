@@ -14,7 +14,7 @@ Start with `python3 -m backend.server`. The API and front end share the same loo
 | `GET /api/jobs/<id>/provenance` | Engine pin, calculation mode, and source SHA-256 hashes |
 | `GET /api/jobs/<id>/result` | Completed result; 409 until available |
 | `GET /api/jobs/<id>/archive/<artifact_id>` | One of six fixed archived-audit export artifacts (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
-| `GET /api/jobs/<id>/trace/<artifact_id>` | One of seven fixed calibration-trace export artifacts (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
+| `GET /api/jobs/<id>/trace/<artifact_id>` | One of ten fixed calibration-trace export artifacts, three optional (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
 | `DELETE /api/jobs/<id>` | Cancel queued or running work; terminal jobs return 409 |
 
 Requests must use `Content-Type: application/json` and be at most 256 KiB. See `models/prescribed_pressure_example.json` for a complete request. Modes are `deterministic` and `ensemble`. Each mechanical parameter provides `value`, `min`, and `max`; deterministic mode uses `value`. The history contains strictly increasing nonnegative `time_h` and finite `head_m` values. All mechanical ranges must contain their nominal value.
@@ -162,7 +162,7 @@ ten FIXED artifact IDs -- `report` (JSON), `cal12_log`/`calfs_log`/
 last three described below) -- with the same never-a-client-path,
 symlink-rejecting containment discipline as `archived_a1_audit`'s
 `archive` route, and the same 409-until-`completed`/404-for-unknown-
-`artifact_id` behavior. The first six are unconditional, exactly like
+`artifact_id` behavior. The first seven are unconditional, exactly like
 before: `build_and_save_trace_report` always writes them together, or
 raises before writing any. The last three are optional, same discipline as
 `archived_a1_audit`'s own `workbook`/`docx_report` entries: present only
