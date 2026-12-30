@@ -21,6 +21,17 @@ def validate_request(request):
     if not isinstance(request,dict):raise ValueError('Scenario must be an object.')
     if 'seismic_load' in request:
         raise ValueError('seismic_load is reserved for a future extension and is not implemented; remove it from the request.')
+    if request.get('analysis') == 'archived_a1_audit':
+        # Shape only -- this module holds no catalog/state, so it cannot resolve
+        # case_id/run_id against anything. backend.server.Jobs (which owns the
+        # operator catalog) does the real resolution and dispatch, never this
+        # module's own execute(): an archived-audit request never reaches a
+        # native/live branch here or anywhere else in this file.
+        if set(request) != {'analysis', 'case_id', 'run_id'}:
+            raise ValueError('An archived-audit request must contain exactly analysis, case_id, and run_id.')
+        if not isinstance(request['case_id'], str) or not isinstance(request['run_id'], str):
+            raise ValueError('case_id and run_id must be strings.')
+        return dict(request)
     if request.get('analysis') == 'seepage_2d':
         if set(request) != {'analysis', 'section'}:
             raise ValueError('A 2D seepage request must contain analysis and section.')

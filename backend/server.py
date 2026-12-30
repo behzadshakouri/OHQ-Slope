@@ -11,9 +11,11 @@ import threading
 from urllib.parse import urlsplit
 import uuid
 
+from backend import archived_catalog
 from backend.workflow import execute, validate_request
 from hydrology.column import ready
 from uncertainty.section_mcmc import mcmc_binary
+from validation.a1_archived_workflow import run_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend'
@@ -27,9 +29,10 @@ def write_json(path, data):
 
 
 class Jobs:
-    def __init__(self, folder):
+    def __init__(self, folder, catalog=None):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.catalog = catalog
         self.lock = threading.RLock()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='slope')
         self.items = {}
@@ -62,6 +65,16 @@ class Jobs:
 
     def submit(self, request):
         request = validate_request(request)
+        analysis = request.get('analysis')
+        archived = analysis == 'archived_a1_audit'
+        if archived:
+            # Fail fast, before allocating a job folder: an unknown selector or a
+            # catalog entry whose run/config no longer checks out is refused here,
+            # never queued. Re-resolved again at execute() time, independently.
+            if self.catalog is None:
+                raise ValueError('No archived-case catalog is configured on this server.')
+            _, label, manifest = archived_catalog.resolve_entry(self.catalog, request['case_id'],
+                                                                  request['run_id'])
         with self.lock:
             if sum(x['state'] in ('queued', 'running') for x in self.items.values()) >= 8:
                 raise OverflowError('Eight jobs are already active; wait or cancel one.')
@@ -69,18 +82,32 @@ class Jobs:
             folder = self.folder / job_id
             folder.mkdir()
             write_json(folder / 'request.json', request)
-            analysis = request.get('analysis')
-            section = analysis in ('seepage_2d','seepage_2d_uncertainty','seepage_2d_mcmc')
-            # Snapshot the requested coupling and relevant source identities.
-            write_json(folder / 'provenance.json', {
-                'engine': json.loads((ROOT / 'config/engine.json').read_text()),
-                'calculation': f'native_{analysis}_v1' if section else 'infinite_slope_reference_v1',
-                'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-                    for name in ('stability/infinite_slope.py', 'stability/ohq_diagnostic.py', 'components/infinite_slope.json', 'uncertainty/ensemble.py', 'backend/server.py', 'backend/workflow.py', 'hydrology/column.py', 'hydrology/section.py', 'hydrology/native_grid.py', 'hydrology/rainfall.py', 'uncertainty/coupled.py', 'uncertainty/section.py', 'uncertainty/section_mcmc.py', 'components/column_boundaries.json', 'components/cell_centred_column.json', 'components/reviewed_surface.json', 'OpenHydroQual/resources/unsaturated_soil.json', 'OpenHydroQual/resources/main_components.json')},
-                'stability_engine': request.get('stability_engine'),
-                'pressure_source': request.get('pressure_source'),
-                'ohq_hydrology_requested': section or request.get('pressure_source') == 'ohq_column',
-            })
+            if archived:
+                # A replayed archived audit never touches the live/native inputs below --
+                # record the catalog's own identity instead of fabricating a pressure
+                # history/source hash this request never supplied.
+                write_json(folder / 'provenance.json', {
+                    'engine': json.loads((ROOT / 'config/engine.json').read_text()),
+                    'calculation': 'archived_a1_audit_v1',
+                    'archive_selector': {'case_id': request['case_id'], 'run_id': request['run_id']},
+                    'archive_label': label,
+                    'archive_manifest_case_id': manifest['case_id'],
+                    'archive_manifest_backend': manifest['backend'],
+                    'archive_history_sha256': manifest['history_sha256'],
+                    'ohq_hydrology_requested': False,
+                })
+            else:
+                section = analysis in ('seepage_2d','seepage_2d_uncertainty','seepage_2d_mcmc')
+                # Snapshot the requested coupling and relevant source identities.
+                write_json(folder / 'provenance.json', {
+                    'engine': json.loads((ROOT / 'config/engine.json').read_text()),
+                    'calculation': f'native_{analysis}_v1' if section else 'infinite_slope_reference_v1',
+                    'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                        for name in ('stability/infinite_slope.py', 'stability/ohq_diagnostic.py', 'components/infinite_slope.json', 'uncertainty/ensemble.py', 'backend/server.py', 'backend/workflow.py', 'hydrology/column.py', 'hydrology/section.py', 'hydrology/native_grid.py', 'hydrology/rainfall.py', 'uncertainty/coupled.py', 'uncertainty/section.py', 'uncertainty/section_mcmc.py', 'components/column_boundaries.json', 'components/cell_centred_column.json', 'components/reviewed_surface.json', 'OpenHydroQual/resources/unsaturated_soil.json', 'OpenHydroQual/resources/main_components.json')},
+                    'stability_engine': request.get('stability_engine'),
+                    'pressure_source': request.get('pressure_source'),
+                    'ohq_hydrology_requested': section or request.get('pressure_source') == 'ohq_column',
+                })
             self.items[job_id] = {'id': job_id, 'state': 'queued', 'progress': 0,
                 'mode': request.get('mode', analysis), 'samples': request.get('samples', 1),
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Waiting for worker.'}
@@ -96,9 +123,12 @@ class Jobs:
                 self.update(job_id, state='running', message='Starting calculation.')
             def cancelled():
                 return self.get(job_id)['state'] in ('cancelled','interrupted')
-            result = execute(request, self.folder / job_id,
-                             lambda value: self.update(job_id, progress=value),
-                             lambda text: self.update(job_id, message=text), cancelled)
+            if request.get('analysis') == 'archived_a1_audit':
+                result = self._execute_archived(job_id, request, cancelled)
+            else:
+                result = execute(request, self.folder / job_id,
+                                 lambda value: self.update(job_id, progress=value),
+                                 lambda text: self.update(job_id, message=text), cancelled)
             with self.lock:
                 if cancelled():
                     return
@@ -110,6 +140,33 @@ class Jobs:
             with self.lock:
                 if self.items[job_id]['state'] not in ('cancelled','interrupted'):
                     self.update(job_id, state='failed', message=str(error))
+
+    def _execute_archived(self, job_id, request, cancelled):
+        """Dispatches directly to the accepted archived workflow -- never
+        backend.workflow's own execute(), even though that module exists and
+        even if native OHQ is available on this host (hydrology.column.ready()
+        is never consulted here). Re-resolves the catalog entry independently
+        of submit()'s own preflight, per the same currency check load_run
+        always performs. A software_stage_status entry that is not 'ok' is a
+        genuine stage/export failure and raises here, which execute()'s own
+        except Exception above turns into a failed job; a finished audit
+        reporting all_known_source_criteria_pass=False is not such a failure
+        -- it is the completed scientific diagnostic this audit exists to
+        produce, and is returned normally."""
+        if cancelled():
+            raise InterruptedError('Run cancelled.')
+        self.update(job_id, message='Resolving the registered archived case.', progress=.1)
+        resolved_config, _, _ = archived_catalog.resolve_entry(self.catalog, request['case_id'],
+                                                                 request['run_id'])
+        if cancelled():
+            raise InterruptedError('Run cancelled.')
+        self.update(job_id, message='Running the archived-audit workflow.', progress=.3)
+        report = run_workflow(resolved_config)
+        failed = {name: status for name, status in report['software_stage_status'].items()
+                  if status['status'] != 'ok'}
+        if failed:
+            raise RuntimeError(f'Archived-audit stage(s) failed: {failed}')
+        return report
 
     def cancel(self, job_id):
         with self.lock:
@@ -169,7 +226,12 @@ def handler_for(jobs):
             if path == '/api/health':
                 return self.send(200, {'status': 'ok', 'pressure_modes': ['prescribed_history', 'ohq_column'],
                     'ohq_hydrology_available': ready(), 'ohq_mcmc_available': mcmc_binary() is not None,
+                    'archive_catalog_configured': jobs.catalog is not None,
                     'engine': json.loads((ROOT / 'config/engine.json').read_text())})
+            if path == '/api/archived-cases':
+                if jobs.catalog is None:
+                    return self.send(200, {'configured': False, 'cases': []})
+                return self.send(200, {'configured': True, 'cases': archived_catalog.list_entries(jobs.catalog)})
             if path == '/api/jobs':
                 return self.send(200, {'jobs': jobs.list()})
             parts = path.strip('/').split('/')
@@ -224,8 +286,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--jobs-dir', type=Path, default=ROOT / 'results/jobs')
+    parser.add_argument('--archive-catalog', type=Path, default=None,
+        help='Optional operator-maintained archived-case catalog (see config/archive_catalog.example.json). '
+             'Omit to run with no archived-case feature, exactly as before this option existed.')
     args = parser.parse_args()
-    jobs = Jobs(args.jobs_dir)
+    # A configured but malformed/unreadable catalog fails startup rather than silently
+    # running with the feature disabled -- an operator should see their own mistake.
+    catalog = archived_catalog.load_catalog(args.archive_catalog) if args.archive_catalog else None
+    jobs = Jobs(args.jobs_dir, catalog=catalog)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(jobs))
     print(f'OHQ-Slope running at http://127.0.0.1:{server.server_port}', flush=True)
     try:

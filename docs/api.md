@@ -4,7 +4,8 @@ Start with `python3 -m backend.server`. The API and front end share the same loo
 
 | Endpoint | Behavior |
 |---|---|
-| `GET /api/health` | Supported pressure modes, pinned engine metadata, and local OHQ console availability |
+| `GET /api/health` | Supported pressure modes, pinned engine metadata, local OHQ console availability, and whether an archived-case catalog is configured |
+| `GET /api/archived-cases` | Operator-registered archived cases available for audit replay (see below); `{"configured": false, "cases": []}` if none is configured |
 | `POST /api/jobs` | Validate and queue a JSON scenario; return 202 and job status |
 | `GET /api/jobs` | Latest 50 job statuses |
 | `GET /api/jobs/<id>` | State, progress, and message |
@@ -46,6 +47,32 @@ For an ensemble in column mode, add a nonempty `hydraulic_uncertainty` object. E
 ```
 
 Hydraulic jobs are limited to 100 realizations. Ranges must contain nominal values and remain physically admissible. A distinct OHQ solve is performed for each sample. Results set `hydraulic_uncertainty_sampled=true`, include a `realizations` ledger, and add `pressure_p05_m` and `pressure_p95_m` to each series row; `pressure_head_m` is then the pointwise median. No single realization's profile is labelled as the ensemble profile. A failed trial fails the job without an estimated probability.
+
+## Archived-case audit replay
+
+Set `analysis` to `archived_a1_audit` and provide exactly `case_id` and `run_id`
+(no other key, including `seismic_load`, `candidate_u`, or any path): the
+operator-chosen selector naming a registered entry in the server's archived-case
+catalog, started with `--archive-catalog config/archive_catalog.example.json`
+(see that file's schema; no catalog means `archived_a1_audit` requests are
+rejected with 400). `GET /api/archived-cases` lists every registered
+`(case_id, run_id)` with its label and `available` flag (and, if unavailable, a
+short `detail`) -- never the underlying run path or `workflow_config`.
+
+This replays one already-completed, already-accepted archived run through
+`validation.a1_archived_workflow.run_workflow` -- it starts no native solve, no
+calibration search, and no live simulation, regardless of `ohq_hydrology_available`.
+The result is the workflow's own report: `scientific_summary` (criteria
+evaluated/passing, coverage gaps, per-stage diagnostics) and `software_stage_status`
+per stage. A genuine stage/software failure (`software_stage_status[stage].status
+!= 'ok'`) fails the job; `all_known_source_criteria_pass: false` alone is a
+completed, successful audit reporting a known scientific limitation, not a
+software failure. `provenance.json` records the selector, the registered label,
+and the run's own manifest `case_id`/`backend`/`history_sha256` -- never the
+live-path `source_sha256` block, which does not apply here. See
+[the catalog module](../backend/archived_catalog.py) and
+[the workflow module](../validation/a1_archived_workflow.py) for the full
+validation chain.
 
 ## Repeated rainfall
 

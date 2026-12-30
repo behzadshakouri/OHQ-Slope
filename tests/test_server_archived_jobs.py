@@ -1,0 +1,265 @@
+"""Component 2 of task 323 (Codex A18/322, practical guidance in A20/326):
+wiring the hardened operator archived-case catalog into the existing job
+queue/HTTP API, as a new analysis='archived_a1_audit' type -- dispatched
+directly to the already-accepted `a1_archived_workflow.run_workflow`, never
+through backend.workflow's own live/native execute(), even though native
+OHQ is available on this host (hydrology.column.ready() is True here; see
+tests/test_archived_catalog.py and validation/a1_archived_workflow.py's own
+suite for the catalog and workflow layers this builds on -- not repeated
+here).
+
+Deliberately does NOT import or exercise anything from tests/test_server.py
+directly (that module's HTTPTests class holds several
+@unittest.skipUnless(ready(), ...) cases that would trigger a real native
+solve on this host) -- this file is entirely free of native OHQ, and can
+always be run as a whole without that risk.
+"""
+import http.client
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+from backend import archived_catalog
+from backend.server import Jobs, handler_for
+from validation.external_cases import A1_CASE
+from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
+
+DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
+REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
+REAL_CATALOG = DROPBOX_ROOT / 'Progress/323_Worker_Archived_Catalog_Portal_2026-12-30/archive_catalog.json'
+_real_archive_available = REAL_CATALOG.is_file() and REAL_RUN.is_dir()
+
+
+def _workflow_config(case_id=A1_CASE):
+    return dict(case_id=case_id,
+                calibration_stages=dict(full_26h=dict(model_variant='full_raw', through_h_inclusive=26,
+                                                        candidate_u=[0.5] * 8),
+                                         split_20h=dict(model_variant='split_raw', through_h_inclusive=20,
+                                                         candidate_u=[0.5] * 8)))
+
+
+def _minimal_run(folder):
+    """A run with only P4 present -- deliberately too sparse for any stage to
+    complete (every stage reports status='stage_failed'; verified directly
+    against validation.a1_archived_workflow.run_workflow before writing this
+    helper). Used ONLY to exercise the genuine stage-failure path below --
+    never to claim a scientific result. The real registered archive (below)
+    is used for every happy-path assertion."""
+    folder = Path(folder)
+    folder.mkdir(parents=True)
+    rows = [row(0, 'pore_pressure', 'P4', 'observations', 1.0), row(1, 'pore_pressure', 'P4', 'observations', 1.0)]
+    write_history(folder / 'history.csv', rows)
+    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=A1_CASE, backend='test', state='completed',
+                                               history_sha256=sha256(folder / 'history.csv')))
+    return folder
+
+
+def _catalog_with_minimal_run(path, run_dir):
+    entry = dict(case_id='case_a', run_id='run_a', label='minimal fixture', run=str(run_dir),
+                 expected_history_sha256=sha256(run_dir / 'history.csv'), workflow_config=_workflow_config())
+    write_json(path, dict(schema=archived_catalog.CATALOG_SCHEMA, cases=[entry]))
+    return archived_catalog.load_catalog(path)
+
+
+class SubmitDispatchTests(unittest.TestCase):
+    """Direct Jobs calls, no HTTP -- submit()'s own preflight/provenance
+    branching and execute()'s own dispatch branching."""
+
+    def test_submit_without_catalog_configured_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = Jobs(temp)  # catalog=None, exactly as every caller before this tick did
+            try:
+                with self.assertRaisesRegex(ValueError, 'No archived-case catalog'):
+                    jobs.submit(dict(analysis='archived_a1_audit', case_id='x', run_id='y'))
+                self.assertEqual(jobs.list(), [])  # rejected before a job folder was ever created
+            finally:
+                jobs.close()
+
+    def test_submit_unknown_selector_is_rejected_before_queueing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                with self.assertRaises(archived_catalog.CatalogError):
+                    jobs.submit(dict(analysis='archived_a1_audit', case_id='nope', run_id='nope'))
+                self.assertEqual(jobs.list(), [])
+            finally:
+                jobs.close()
+
+    def test_submit_rejects_extra_or_reserved_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                with self.assertRaises(ValueError):
+                    jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a',
+                                      seismic_load=dict(kh=.1)))
+                with self.assertRaises(ValueError):
+                    jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a',
+                                      candidate_u=[0.9] * 8))
+            finally:
+                jobs.close()
+
+    def test_genuine_stage_failure_marks_job_failed_not_completed(self):
+        """The minimal fixture's every stage reports stage_failed (verified
+        above, and independently by validation's own suite) -- a real
+        software/data failure, never all_known_source_criteria_pass=False
+        alone, must make the job 'failed'."""
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                    time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(item['state'], 'failed')
+                self.assertIn('stage_failed', item['message'])
+            finally:
+                jobs.close()
+
+    @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
+    def test_archived_job_never_falls_through_to_live_execute(self):
+        """backend.server.execute (the live/native dispatch function) is
+        patched to raise a distinctive error if called at all. The real
+        catalog entry completes successfully regardless -- proving the
+        archived path never reaches it, not merely that it wasn't observed
+        to."""
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = archived_catalog.load_catalog(REAL_CATALOG)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                with mock.patch('backend.server.execute',
+                                 side_effect=AssertionError('LIVE EXECUTE CALLED for an archived-audit request')):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+                    deadline = time.monotonic() + 60
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                    item = jobs.get(job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+            finally:
+                jobs.close()
+
+    @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
+    def test_real_archived_job_completes_with_expected_summary_and_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = archived_catalog.load_catalog(REAL_CATALOG)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+                deadline = time.monotonic() + 60
+                while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                    time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                self.assertEqual(result['scientific_summary']['criteria_evaluated_count'], 12)
+                self.assertEqual(result['scientific_summary']['coverage_gaps'], [])
+                self.assertFalse(result['scientific_summary']['all_known_source_criteria_pass'])
+                provenance = json.loads((jobs.folder / job['id'] / 'provenance.json').read_text())
+                self.assertEqual(provenance['calculation'], 'archived_a1_audit_v1')
+                self.assertEqual(provenance['archive_selector'], dict(case_id='a1_reference', run_id='seed7'))
+                self.assertEqual(provenance['archive_manifest_case_id'], A1_CASE)
+                self.assertFalse(provenance['ohq_hydrology_requested'])
+            finally:
+                jobs.close()
+
+
+class ArchivedCasesHTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.catalog = None
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _start(self, catalog=None):
+        self.jobs = Jobs(Path(self.temp.name) / 'jobs', catalog=catalog)
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler_for(self.jobs))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.jobs.close()
+
+    def request(self, method, path, data=None):
+        client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        body = json.dumps(data) if data is not None else None
+        client.request(method, path, body, {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        raw = response.read()
+        status = response.status
+        mime = response.getheader('Content-Type')
+        client.close()
+        return status, json.loads(raw) if mime == 'application/json' else raw
+
+    def test_archived_cases_route_without_catalog_configured(self):
+        self._start(catalog=None)
+        code, health = self.request('GET', '/api/health')
+        self.assertEqual(code, 200)
+        self.assertFalse(health['archive_catalog_configured'])
+        code, body = self.request('GET', '/api/archived-cases')
+        self.assertEqual(code, 200)
+        self.assertEqual(body, {'configured': False, 'cases': []})
+
+    def test_archived_cases_route_lists_fixture_entry(self):
+        run_dir = _minimal_run(Path(self.temp.name) / 'run')
+        catalog = _catalog_with_minimal_run(Path(self.temp.name) / 'catalog.json', run_dir)
+        self._start(catalog=catalog)
+        code, health = self.request('GET', '/api/health')
+        self.assertTrue(health['archive_catalog_configured'])
+        code, body = self.request('GET', '/api/archived-cases')
+        self.assertEqual(code, 200)
+        self.assertTrue(body['configured'])
+        self.assertEqual(len(body['cases']), 1)
+        case = body['cases'][0]
+        self.assertEqual((case['case_id'], case['run_id']), ('case_a', 'run_a'))
+        self.assertTrue(case['available'])
+        self.assertNotIn('run', case)
+        self.assertNotIn('workflow_config', case)
+
+    @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
+    def test_post_archived_job_end_to_end_over_http(self):
+        self._start(catalog=archived_catalog.load_catalog(REAL_CATALOG))
+        code, job = self.request('POST', '/api/jobs',
+                                  dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+        self.assertEqual(code, 202)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            item = self.jobs.get(job['id'])
+            if item['state'] not in ('queued', 'running'):
+                break
+            time.sleep(.01)
+        else:
+            self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertEqual(code, 200)
+        self.assertEqual(result['scientific_summary']['criteria_evaluated_count'], 12)
+        code, provenance = self.request('GET', f"/api/jobs/{job['id']}/provenance")
+        self.assertEqual(provenance['calculation'], 'archived_a1_audit_v1')
+
+    def test_post_unknown_selector_returns_400(self):
+        run_dir = _minimal_run(Path(self.temp.name) / 'run')
+        catalog = _catalog_with_minimal_run(Path(self.temp.name) / 'catalog.json', run_dir)
+        self._start(catalog=catalog)
+        code, body = self.request('POST', '/api/jobs',
+                                   dict(analysis='archived_a1_audit', case_id='nope', run_id='nope'))
+        self.assertEqual(code, 400)
+
+
+if __name__ == '__main__':
+    unittest.main()
