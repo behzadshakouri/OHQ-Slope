@@ -6,16 +6,19 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from validation.a1_fs_protocol import (GAMMA_KN_M3, HS1_M, HS4_M, METHODOLOGICAL_LIMITS, PERIOD_ORDER,
-    _assert_registered_grid, _correlation, compute_fs0, fs_at_failure, fs_depth_fit, fs_from_pressure,
-    fstat, fs_period_statistics, main, run_task, source_fs_protocol)
+from validation.a1_fs_protocol import (GAMMA_KN_M3, HS1_M, HS4_M, METHODOLOGICAL_LIMITS,
+    PAPER_ANALYTICAL_AFTER_H, PAPER_ANALYTICAL_THROUGH_H, PERIOD_ORDER, _assert_registered_grid,
+    _correlation, _load_analytical_csv, compute_fs0, fs_at_failure, fs_depth_fit, fs_from_pressure,
+    fstat, fs_period_statistics, main, paper_analytical_statistics, run_task, source_fs_protocol)
 from validation.external_cases import A1_CASE
-from validation.reference_history import read_history, row, write_history, write_json
+from validation.reference_history import read_history, row, sha256, write_history, write_json
 
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
-ORACLE_PATH = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
-               'A1_validated_code/reference_results/stats.json')
+A1_VALIDATED_CODE = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
+                     'A1_validated_code')
+ORACLE_PATH = A1_VALIDATED_CODE / 'reference_results/stats.json'
+ANALYTICAL_CSV_PATH = A1_VALIDATED_CODE / 'Fig15_A1_analytical.csv'
 
 
 class FsFormulaTests(unittest.TestCase):
@@ -235,6 +238,75 @@ class FsAtFailureAndDepthFitTests(unittest.TestCase):
         json.dumps(out, allow_nan=False)  # must not raise: no NaN/Infinity anywhere
 
 
+def _write_analytical_csv(path, pairs):
+    import csv
+    with open(path, 'w', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['time_h', 'FS'])
+        writer.writerows(pairs)
+
+
+class PaperAnalyticalStatisticsTests(unittest.TestCase):
+    def test_window_is_exactly_91_points_on_the_real_grid_matching_t_in_3_4_26(self):
+        # Independent of any fixture: on the fixed 0..26h quarter-hour
+        # grid, t>=3.4 first includes t=3.5 (3.25 is excluded), so this is
+        # a property of PAPER_ANALYTICAL_AFTER_H/THROUGH_H and the grid
+        # alone -- matches the oracle's own recorded n=91 exactly.
+        grid = tuple(round(i*0.25, 10) for i in range(105))
+        windowed = [t for t in grid if PAPER_ANALYTICAL_AFTER_H <= t <= PAPER_ANALYTICAL_THROUGH_H]
+        self.assertEqual(len(windowed), 91)
+        self.assertEqual(windowed[0], 3.5)
+        self.assertEqual(windowed[-1], 26.0)
+
+    def test_load_analytical_csv_round_trips_and_hashes(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])
+            times, values, digest = _load_analytical_csv(path)
+            np.testing.assert_allclose(times, [1.0, 24.0])
+            np.testing.assert_allclose(values, [1.0, 1.3])
+            self.assertEqual(digest, sha256(path))
+
+    def test_load_analytical_csv_rejects_wrong_header(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'bad.csv'
+            path.write_text('t,fs\n1.0,1.0\n')
+            with self.assertRaisesRegex(ValueError, 'expected header'):
+                _load_analytical_csv(path)
+
+    def test_paper_analytical_statistics_interpolates_holds_endpoints_and_windows_correctly(self):
+        rows = _structural_history()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (24.0, 1.3)])  # 2 points -> exercises endpoint hold
+            out = paper_analytical_statistics(rows, path)
+            expected_sha256 = sha256(path)
+        t_arr = np.array(_TIMES)
+        windowed_mask = (t_arr >= PAPER_ANALYTICAL_AFTER_H) & (t_arr <= PAPER_ANALYTICAL_THROUGH_H)
+        ref = np.array(_PAPER_FS)[windowed_mask]
+        # Same constant-endpoint-hold np.interp the production code uses --
+        # this test's job is the WIRING (grid, window, which series, which
+        # helper), not re-deriving interpolation arithmetic (np.interp is a
+        # trusted numpy primitive, as test_fs_at_failure_... already treats it).
+        val = np.interp(t_arr[windowed_mask], [1.0, 24.0], [1.0, 1.3])
+        expected = fstat(val, ref)
+        self.assertEqual(out['n'], 91)
+        for key in ('rmse', 'bias', 'mae', 'max_abs', 'max_rel_pct', 'r2', 'passed'):
+            if isinstance(expected[key], bool) or expected[key] is None:
+                self.assertEqual(out[key], expected[key], key)
+            else:
+                self.assertAlmostEqual(out[key], expected[key], places=9, msg=key)
+        self.assertEqual(out['label'], 'paper_analytical_0_26')
+        self.assertEqual(out['after_h_inclusive'], 3.4)
+        self.assertEqual(out['through_h_inclusive'], 26.0)
+        self.assertEqual(out['source_points'], 2)
+        self.assertEqual(out['source_sha256'], expected_sha256)
+        # Endpoint hold, checked directly: t=26.0 is far past the source's
+        # last point (24.0) yet must equal the held value (1.3), not an
+        # extrapolated slope continuation.
+        self.assertAlmostEqual(val[-1], 1.3, places=12)
+
+
 class SourceFsProtocolTests(unittest.TestCase):
     def test_wraps_schema_constants_and_limits(self):
         rows = _structural_history()
@@ -243,11 +315,15 @@ class SourceFsProtocolTests(unittest.TestCase):
         self.assertEqual(report['gamma_kN_m3'], GAMMA_KN_M3)
         self.assertEqual(report['geometry_hs4_m'], HS4_M)
         self.assertEqual(report['limits'], list(METHODOLOGICAL_LIMITS))
-        self.assertTrue(any('Fig15_A1_analytical' in limit for limit in report['limits']))
+        self.assertTrue(any('paper_analytical_0_26' in limit for limit in report['limits']))
         for period in PERIOD_ORDER:
             self.assertIn(period, report['by_period'])
         self.assertIn('fs_at_failure', report)
         self.assertIn('fs_depth_fit', report)
+        # analytical_csv omitted (this test's default call) must never fabricate a result.
+        self.assertIsNone(report['paper_analytical_0_26'])
+        self.assertIsNotNone(report['paper_analytical_0_26_unavailable_reason'])
+        self.assertNotIn('paper_analytical_0_26', report['by_period'])
 
 
 def _write_fake_run(output, *, case_id=A1_CASE, spoil_hash=False, state='completed', backend='external_a1_fem',
@@ -271,6 +347,20 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertEqual(result['case_id'], A1_CASE)
             self.assertEqual(result['schema'], 'ohq-slope.a1-fs-protocol.v1')
             self.assertEqual(result['mode'], 'archived_history_source_protocol_not_candidate_simulation')
+
+    def test_run_task_wires_analytical_csv_through_when_configured(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            result = run_task(dict(run=str(run), analytical_csv=str(csv_path)))
+            pa = result['protocol']['paper_analytical_0_26']
+            self.assertIsNotNone(pa)
+            self.assertIsNone(result['protocol']['paper_analytical_0_26_unavailable_reason'])
+            self.assertEqual(pa['n'], 91)
+            # Omitting it is still the default and still never fabricates a result.
+            result_without = run_task(dict(run=str(run)))
+            self.assertIsNone(result_without['protocol']['paper_analytical_0_26'])
 
     def test_rejects_case_id_mismatch(self):
         with TemporaryDirectory() as tmp:
@@ -306,6 +396,23 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertEqual(effective['run'], str(run))
             self.assertEqual(effective['case_id'], A1_CASE)
             self.assertIn('Methodological limits', (output/'report.md').read_text())
+
+    def test_cli_with_analytical_csv_records_it_in_effective_config_and_markdown(self):
+        with TemporaryDirectory() as tmp:
+            run = _write_fake_run(Path(tmp)/'run')
+            csv_path = Path(tmp)/'fig15.csv'
+            _write_analytical_csv(csv_path, [(1.0, 1.0), (24.0, 1.3)])
+            config_path = Path(tmp)/'config.json'
+            write_json(config_path, dict(run=str(run), analytical_csv=str(csv_path)))
+            output = Path(tmp)/'out'
+            main(['--config', str(config_path), '--output', str(output)])
+            report = json.loads((output/'report.json').read_text())
+            self.assertIsNotNone(report['protocol']['paper_analytical_0_26'])
+            effective = json.loads((output/'effective_config.json').read_text())
+            self.assertEqual(effective['analytical_csv'], str(csv_path.resolve()))
+            md = (output/'report.md').read_text()
+            self.assertIn('Paper analytical reference', md)
+            self.assertNotIn('Not computed:', md)
 
     def test_cli_rejects_output_already_existing(self):
         with TemporaryDirectory() as tmp:
@@ -382,6 +489,8 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         cls.rows = read_history(REAL_RUN/'history.csv')
         cls.oracle = json.loads(ORACLE_PATH.read_text())
         cls.report = source_fs_protocol(cls.rows)
+        cls.report_with_analytical = (source_fs_protocol(cls.rows, analytical_csv=ANALYTICAL_CSV_PATH)
+                                       if ANALYTICAL_CSV_PATH.is_file() else None)
 
     def test_matches_every_scalar_oracle_field_for_every_period(self):
         for period in PERIOD_ORDER:
@@ -398,6 +507,26 @@ class RealArchivedHistoryReproductionTests(unittest.TestCase):
         theirs = self.oracle['fs_at_failure']
         for key in ('t', 'paper', 'fit', 'blind_model', 'fs0', 'min_paper', 'min_fit'):
             self.assertAlmostEqual(mine[key], theirs[key], places=6, msg=key)
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    def test_matches_paper_analytical_0_26_oracle_against_the_real_delivered_csv(self):
+        mine = self.report_with_analytical['paper_analytical_0_26']
+        theirs = self.oracle['fs']['paper_analytical_0_26']
+        for mk, ok in self.FIELD_TO_ORACLE_KEY.items():
+            if isinstance(mine[mk], bool):
+                self.assertEqual(mine[mk], theirs[ok], mk)
+            else:
+                self.assertAlmostEqual(mine[mk], theirs[ok], places=6, msg=mk)
+        self.assertEqual(mine['source_sha256'],
+                          'e4b0520a2beee7c0a026a3bf90ac21d30019b5cebeb4716cd2f2d9452d61fc8c')
+        self.assertIsNone(self.report_with_analytical['paper_analytical_0_26_unavailable_reason'])
+        # PERIOD_ORDER/by_period/periods must be completely unaffected by
+        # configuring analytical_csv -- this is what keeps
+        # a1_archived_workflow.py's own strict by_period key-set check safe.
+        self.assertNotIn('paper_analytical_0_26', self.report_with_analytical['by_period'])
+        self.assertNotIn('paper_analytical_0_26', self.report_with_analytical['periods'])
+        for period in PERIOD_ORDER:
+            self.assertEqual(self.report_with_analytical['by_period'][period], self.report['by_period'][period])
 
     def test_matches_fs_depth_fit_oracle(self):
         mine = self.report['fs_depth_fit']

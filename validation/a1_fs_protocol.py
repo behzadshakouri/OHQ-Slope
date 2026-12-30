@@ -53,15 +53,30 @@ reusing case_report.load_run, writing report.json, an effective_config
 .json, a CSV table, a markdown summary, an inspectable FS/period view
 PNG, and methodological limits carried as data.
 
-Not built (future work, not authorized here): paper_analytical_0_26
-(needs Fig15_A1_analytical.csv, which is NOT part of this project's A1
-archived snapshot -- validation.external_cases.A1_INPUTS never included
-it; recorded here as a dependency, not fabricated or silently skipped);
-the A2 case's P1 branch (CFG['p1']=True path -- this A1 archive has no P1
-series at all, by design, matching validate.py's own
-CFG['A1']['p1']=False); any new forward solve, GeoStudio-derived
-slip-depth recalculation, or promotion into the native/global pipeline or
-app/engine pin.
+Built, as an optional extra, never required: paper_analytical_0_26,
+validate.py's own res['fs']['paper_analytical_0_26'] =
+fstat(ana, paper, (T<=26)&(T>=3.4)), where `ana` is the delivered
+Fig15_A1_analytical.csv (29 points, a published analytical FS curve)
+linearly interpolated (np.interp's own constant-endpoint-hold
+extrapolation) onto this archive's own quarter-hour grid, and `paper` is
+the SAME measured/observations FS series every other period here
+compares against. This is a check on the relationship between two
+pieces of already-published reference data, never a model evaluation --
+computed only when an explicit `analytical_csv` path is supplied (to
+run_task's config / source_fs_protocol), never fabricated when absent,
+and kept as a separate top-level report key, never inside
+PERIOD_ORDER/by_period/periods, so every existing period, the
+cross-check loop, the CSV table, and a1_archived_workflow.py's own
+strict by_period key-set check are all unaffected whether or not it is
+configured. Independently verified against the ORIGINAL validate.py
+run's own stats.json (same oracle file as every other period) in
+tests/test_a1_fs_protocol.py.
+
+Not built (future work, not authorized here): the A2 case's P1 branch
+(CFG['p1']=True path -- this A1 archive has no P1 series at all, by
+design, matching validate.py's own CFG['A1']['p1']=False); any new
+forward solve, GeoStudio-derived slip-depth recalculation, or promotion
+into the native/global pipeline or app/engine pin.
 """
 import argparse
 import csv
@@ -73,7 +88,7 @@ import numpy as np
 
 from validation.case_report import load_run
 from validation.external_cases import A1_CASE, new_output
-from validation.reference_history import compare, validate, write_json
+from validation.reference_history import compare, sha256, validate, write_json
 
 SCHEMA = 'ohq-slope.a1-fs-protocol.v1'
 LOCATION = 'slope'
@@ -104,6 +119,13 @@ PERIODS = {
     'blind_20_26': dict(after_h=20.0, through_h=26.0),
 }
 PERIOD_ORDER = ('check_measured_0_26', 'fit_0_26', 'cal_0_20', 'blind_20_26')
+# paper_analytical_0_26 is deliberately NOT a period here: it compares two
+# pieces of published reference data (never this project's own candidate
+# series), so it has no archived FS variant to cross-check against and no
+# place in PERIOD_ORDER/by_period -- see paper_analytical_statistics.
+PAPER_ANALYTICAL_LABEL = 'paper_analytical_0_26'
+PAPER_ANALYTICAL_AFTER_H = 3.4  # validate.py's own (T>=3.4) -- inclusive, applied literally on time values
+PAPER_ANALYTICAL_THROUGH_H = 26.0  # validate.py's own (T<=26) -- inclusive
 # Which archived FS variant backs each period's own candidate series.
 # check_measured_0_26 has no stored variant -- its candidate is this
 # module's own Eq. 7 reconstruction from measured pressure (see
@@ -128,9 +150,11 @@ METHODOLOGICAL_LIMITS = (
     'curve -- a check on the formula/constants themselves, not a model evaluation.',
     'blind_20_26 evaluates the 0-20h-calibrated model only on (20,26]h -- a genuine held-out '
     'window, but still against the same single archived realization, not independent field data.',
-    'paper_analytical_0_26 is out of scope here: it needs Fig15_A1_analytical.csv, which is not '
-    "part of this project's A1 archived snapshot (validation.external_cases.A1_INPUTS never "
-    'included it); recorded as a dependency, not fabricated.',
+    'paper_analytical_0_26 (computed only when analytical_csv is configured) compares two pieces '
+    "of already-published reference data against each other -- Xu et al.'s own analytical FS curve "
+    'vs. their own measured FS curve -- never this project\'s own candidate series, and never a '
+    'model evaluation; when analytical_csv is omitted it is explicitly recorded as unavailable '
+    '(with a reason), never fabricated.',
 )
 
 
@@ -278,6 +302,53 @@ def fs_period_statistics(history_rows):
     return fs0, periods_out
 
 
+def _load_analytical_csv(path):
+    """Reads a two-column (time_h, FS) CSV -- the shape of the delivered
+    Fig15_A1_analytical.csv (29 points) -- with no interpolation/sorting
+    assumed of the source file itself; returns (times, values, sha256)."""
+    path = Path(path)
+    with path.open(newline='') as stream:
+        reader = csv.reader(stream)
+        header = [h.strip() for h in next(reader)]
+        if header != ['time_h', 'FS']:
+            raise ValueError(f"{path}: expected header ['time_h', 'FS'], got {header!r}.")
+        pairs = sorted((float(t), float(fs_val)) for t, fs_val in reader)
+    if not pairs:
+        raise ValueError(f'{path}: no data rows.')
+    times, values = zip(*pairs)
+    return np.array(times), np.array(values), sha256(path)
+
+
+def paper_analytical_statistics(history_rows, analytical_csv):
+    """validate.py's own res['fs']['paper_analytical_0_26'] =
+    fstat(ana, paper, (T<=26)&(T>=3.4)): `ana` is the delivered
+    Fig15_A1_analytical.csv (a published analytical FS curve) linearly
+    interpolated (np.interp's own constant-endpoint-hold extrapolation,
+    unchanged) onto this archive's own quarter-hour grid; `paper` is the
+    SAME measured/observations FS series check_measured_0_26 etc. compare
+    against. A check on the relationship between two pieces of already-
+    published reference data, never this project's own candidate series.
+    The window is applied literally on time values (not via
+    _in_window's after_h/through_h semantics) to match the source's own
+    inclusive '>=3.4' boundary exactly, with no reliance on how that
+    would translate onto this particular discrete grid."""
+    _assert_registered_grid(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)
+    paper_series = dict(_series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT))
+    src_times, src_values, source_sha256 = _load_analytical_csv(analytical_csv)
+    grid_times = sorted(paper_series)
+    analytical_on_grid = {t: float(np.interp(t, src_times, src_values)) for t in grid_times}
+    windowed = [t for t in grid_times if PAPER_ANALYTICAL_AFTER_H <= t <= PAPER_ANALYTICAL_THROUGH_H]
+    if not windowed:
+        raise ValueError(f'{PAPER_ANALYTICAL_LABEL}: no grid points in the '
+                          f'[{PAPER_ANALYTICAL_AFTER_H}, {PAPER_ANALYTICAL_THROUGH_H}]h window.')
+    ref = np.array([paper_series[t] for t in windowed])
+    val = np.array([analytical_on_grid[t] for t in windowed])
+    stats = fstat(val, ref)
+    return dict(stats, label=PAPER_ANALYTICAL_LABEL, after_h_inclusive=PAPER_ANALYTICAL_AFTER_H,
+                through_h_inclusive=PAPER_ANALYTICAL_THROUGH_H, source_path=str(Path(analytical_csv).resolve()),
+                source_sha256=source_sha256, source_points=len(src_times))
+
+
 def fs_at_failure(history_rows, fs0):
     """FS values at t=23.1h (validate.py's CFG['A1']['t_fail']), linearly
     interpolated onto the measured/full/split series -- validate.py's own
@@ -335,8 +406,22 @@ def fs_depth_fit(history_rows, fs0):
                 geometry_hs_P1=HS1_M, geometry_hs_P4=HS4_M, depth_fit_undefined_reason=None)
 
 
-def source_fs_protocol(history_rows):
+def source_fs_protocol(history_rows, analytical_csv=None):
+    """analytical_csv is optional and, when given, strictly additive: it
+    adds paper_analytical_0_26 (and its _unavailable_reason sibling,
+    always None when configured) as top-level report keys only --
+    PERIOD_ORDER/by_period/periods are completely unaffected, so every
+    existing caller (including a1_archived_workflow.py's own strict
+    by_period key-set check) behaves identically with or without it."""
     fs0, periods_out = fs_period_statistics(history_rows)
+    if analytical_csv is not None:
+        paper_analytical = paper_analytical_statistics(history_rows, analytical_csv)
+        paper_analytical_unavailable_reason = None
+    else:
+        paper_analytical = None
+        paper_analytical_unavailable_reason = ('No analytical_csv configured for this run; '
+            'paper_analytical_0_26 (a comparison of two pieces of already-published reference data, '
+            'not a model evaluation) is omitted, not fabricated.')
     return dict(schema=SCHEMA, location=LOCATION, gamma_kN_m3=GAMMA_KN_M3, geometry_hs4_m=HS4_M,
                 geometry_hs1_m=HS1_M, fs0=fs0, max_rel_pass_pct=MAX_REL_PASS_PCT,
                 limits=list(METHODOLOGICAL_LIMITS),
@@ -345,18 +430,22 @@ def source_fs_protocol(history_rows):
                              cal_0_20=dict(after_h_exclusive=None, through_h_inclusive=20.0),
                              blind_20_26=dict(after_h_exclusive=20.0, through_h_inclusive=26.0)),
                 by_period=periods_out, fs_at_failure=fs_at_failure(history_rows, fs0),
-                fs_depth_fit=fs_depth_fit(history_rows, fs0))
+                fs_depth_fit=fs_depth_fit(history_rows, fs0),
+                paper_analytical_0_26=paper_analytical,
+                paper_analytical_0_26_unavailable_reason=paper_analytical_unavailable_reason)
 
 
 def run_task(config):
-    """config: run (a completed normalized-history folder) and optionally
-    case_id (defaults to A1_CASE). Loads and hash-verifies the run exactly
-    as case_report.load_run does (reused, not duplicated)."""
+    """config: run (a completed normalized-history folder), optionally
+    case_id (defaults to A1_CASE), and optionally analytical_csv (a path
+    to Fig15_A1_analytical.csv or an equivalent two-column time_h,FS
+    file; see source_fs_protocol). Loads and hash-verifies the run
+    exactly as case_report.load_run does (reused, not duplicated)."""
     manifest, rows = load_run(config['run'])
     case_id = config.get('case_id', A1_CASE)
     if manifest['case_id'] != case_id:
         raise ValueError(f"Case id mismatch: task expects {case_id!r}, run has {manifest['case_id']!r}.")
-    protocol = source_fs_protocol(rows)
+    protocol = source_fs_protocol(rows, analytical_csv=config.get('analytical_csv'))
     return dict(schema=SCHEMA, mode='archived_history_source_protocol_not_candidate_simulation',
                 case_id=case_id, run=str(Path(config['run']).resolve()), run_backend=manifest['backend'],
                 history_sha256=manifest['history_sha256'], protocol=protocol)
@@ -385,8 +474,7 @@ def write_markdown_summary(output, report):
     lines = [f"# A1 Eq. 7 factor-of-safety source evaluation protocol: {report['case_id']}", '',
               'Label: **source-protocol reproduction** of a subset of '
               "validate.py's own fs/fs_at_failure/fs_depth_fit -- not physical validation, not a "
-              'new solve. Out of scope: paper_analytical_0_26 (needs Fig15_A1_analytical.csv, not '
-              "part of this project's A1 archived snapshot).", '',
+              'new solve.', '',
               f"Run: `{report['run']}` (backend `{report['run_backend']}`, "
               f"history `{report['history_sha256'][:12]}...`)",
               f"fs0={protocol['fs0']:.6g}, gamma={protocol['gamma_kN_m3']} kN/m3, "
@@ -410,6 +498,19 @@ def write_markdown_summary(output, report):
               'reported for reference only).']
     if fd['depth_fit_undefined_reason'] is not None:
         lines.append(f"Depth fit undefined: {fd['depth_fit_undefined_reason']}")
+    pa = protocol['paper_analytical_0_26']
+    lines += ['', '## Paper analytical reference (Fig. 15 analytical vs. Fig. 15 experimental)', '']
+    if pa is None:
+        lines.append(f"Not computed: {protocol['paper_analytical_0_26_unavailable_reason']}")
+    else:
+        lines += [f"Comparison of two pieces of already-published reference data (Xu et al.'s own "
+                  f"analytical FS curve vs. their own measured FS curve), window "
+                  f"[{pa['after_h_inclusive']}, {pa['through_h_inclusive']}]h, n={pa['n']} -- never "
+                  'this project\'s own candidate series or a model evaluation.',
+                  f"rmse={_fmt(pa['rmse'])}, bias={_fmt(pa['bias'])}, max_abs={_fmt(pa['max_abs'])}, "
+                  f"max_rel={_fmt(pa['max_rel_pct'])}%, r2={_fmt(pa['r2'])}, passed={pa['passed']}.",
+                  f"Source: `{pa['source_path']}` ({pa['source_points']} points, "
+                  f"sha256 `{pa['source_sha256'][:12]}...`)."]
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
@@ -460,6 +561,8 @@ def build_and_save_report(config, output):
     _, history_rows = load_run(run_dir)
     output = new_output(output, source=run_dir)
     effective_config = dict(run=str(run_dir), case_id=report['case_id'])
+    if config.get('analytical_csv') is not None:
+        effective_config['analytical_csv'] = str(Path(config['analytical_csv']).resolve())
     write_json(output/'effective_config.json', effective_config)
     write_json(output/'report.json', report)
     write_csv_table(output, report['protocol'])
