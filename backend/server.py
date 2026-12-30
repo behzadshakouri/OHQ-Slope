@@ -1,5 +1,6 @@
 """Local-only HTTP app with isolated job folders and a single simulation worker."""
 import argparse
+import copy
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -93,6 +94,23 @@ class Jobs:
                 raise ValueError('No archived-case catalog is configured on this server.')
             resolved_config, label, manifest = archived_catalog.resolve_entry(self.catalog, request['case_id'],
                                                                                 request['run_id'])
+            # Deep-copied: entry['workflow_config'] (and so resolved_config, a shallow
+            # dict(..., run=...) over it) lives on inside self.catalog for as long as the
+            # process does, so its nested dicts/lists (e.g. calibration_stages[...].
+            # candidate_u) are the SAME objects a later in-place catalog edit would
+            # mutate -- a shallow/no-copy snapshot would silently "follow" such an edit
+            # and defeat the submit-vs-execute comparison below. manifest, by contrast,
+            # is freshly parsed from disk by resolve_entry every call and never shared,
+            # but is included here (history_sha256/case_id/backend) so a run whose
+            # *content* changed in place -- with the catalog's own expected_history_
+            # sha256 updated to match, so resolve_entry's currency check does not by
+            # itself object -- is still caught as drift against what submit() recorded.
+            submitted_identity = copy.deepcopy({
+                'resolved_config': resolved_config,
+                'history_sha256': manifest['history_sha256'],
+                'manifest_case_id': manifest['case_id'],
+                'manifest_backend': manifest['backend'],
+            })
         with self.lock:
             if sum(x['state'] in ('queued', 'running') for x in self.items.values()) >= 8:
                 raise OverflowError('Eight jobs are already active; wait or cancel one.')
@@ -143,10 +161,10 @@ class Jobs:
                 'mode': request.get('mode', analysis), 'samples': request.get('samples', 1),
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'message': 'Waiting for worker.'}
             self.update(job_id)
-            self.pool.submit(self.execute, job_id, request, resolved_config if archived else None)
+            self.pool.submit(self.execute, job_id, request, submitted_identity if archived else None)
             return self.get(job_id)
 
-    def execute(self, job_id, request, submitted_resolved_config=None):
+    def execute(self, job_id, request, submitted_identity=None):
         try:
             with self.lock:
                 if self.items[job_id]['state'] in ('cancelled','interrupted'):
@@ -155,7 +173,7 @@ class Jobs:
             def cancelled():
                 return self.get(job_id)['state'] in ('cancelled','interrupted')
             if request.get('analysis') == 'archived_a1_audit':
-                result = self._execute_archived(job_id, request, cancelled, submitted_resolved_config)
+                result = self._execute_archived(job_id, request, cancelled, submitted_identity)
             else:
                 result = execute(request, self.folder / job_id,
                                  lambda value: self.update(job_id, progress=value),
@@ -172,7 +190,7 @@ class Jobs:
                 if self.items[job_id]['state'] not in ('cancelled','interrupted'):
                     self.update(job_id, state='failed', message=str(error))
 
-    def _execute_archived(self, job_id, request, cancelled, submitted_resolved_config):
+    def _execute_archived(self, job_id, request, cancelled, submitted_identity):
         """Dispatches directly to the accepted archived workflow -- never
         backend.workflow's own execute(), even though that module exists and
         even if native OHQ is available on this host (hydrology.column.ready()
@@ -183,11 +201,23 @@ class Jobs:
         probe showed a job completing successfully using a DIFFERENT
         workflow_config than the one recorded in its own provenance.json,
         after the SAME (case_id, run_id) selector was re-registered to a
-        different run/config between submit and execute): the freshly
-        re-resolved config must also match what submit() already captured
-        and recorded, or this job's provenance would describe a config it
-        never actually ran -- refusing to silently execute against a
-        selector that now means something else is not a currency check
+        different run/config between submit and execute) and Codex's 334
+        follow-up (two gaps in that first fix: (1) the submitted snapshot
+        was a shallow dict(workflow_config, run=...) sharing nested dicts/
+        lists with the live, long-lived catalog object -- an in-place
+        mutation of e.g. calibration_stages[...].candidate_u between submit
+        and execute was invisible to the comparison, since both sides were
+        really looking at the same mutated objects; (2) comparing only
+        workflow_config/run never catches a run whose *content* changed in
+        place with the catalog's own expected_history_sha256 updated to
+        match, since resolve_entry's currency check then has nothing to
+        object to and resolved_config's own text is unchanged) -- the
+        freshly re-resolved config AND the freshly re-loaded manifest's own
+        history_sha256/case_id/backend must *all* still match the deep-
+        copied identity submit() already captured and recorded, or this
+        job's provenance would describe an identity it never actually ran
+        against -- refusing to silently execute against a selector or a run
+        whose content now means something else is not a currency check
         (the entry may still be perfectly valid on its own), it is a
         provenance-integrity check. Per Codex's 328 review item 2, also
         exports the accepted report/plot/CSV artifact set -- via the same
@@ -210,15 +240,21 @@ class Jobs:
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Resolving the registered archived case.', progress=.1)
-        resolved_config, _, _ = archived_catalog.resolve_entry(self.catalog, request['case_id'],
-                                                                 request['run_id'])
-        if resolved_config != submitted_resolved_config:
+        resolved_config, _, manifest = archived_catalog.resolve_entry(self.catalog, request['case_id'],
+                                                                        request['run_id'])
+        current_identity = {
+            'resolved_config': resolved_config,
+            'history_sha256': manifest['history_sha256'],
+            'manifest_case_id': manifest['case_id'],
+            'manifest_backend': manifest['backend'],
+        }
+        if current_identity != submitted_identity:
             raise RuntimeError(
                 f"The registered catalog entry for {request['case_id']!r}/{request['run_id']!r} changed "
-                "between submit and execute: the configuration resolved now no longer matches the one "
-                "already recorded in this job's own provenance.json at submit time. Refusing to execute "
-                "against a selector that no longer means what was queued; re-submit if this change is "
-                "expected.")
+                "between submit and execute: the configuration and/or the run's own content/identity "
+                "resolved now no longer matches what was already recorded in this job's own "
+                "provenance.json at submit time. Refusing to execute against a selector or a run whose "
+                "content no longer means what was queued; re-submit if this change is expected.")
         if cancelled():
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Running the archived-audit workflow and exporting its artifacts.',

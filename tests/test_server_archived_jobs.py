@@ -238,6 +238,109 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
+    def test_submitted_identity_is_independent_of_later_nested_catalog_mutation(self):
+        """Codex's 334 follow-up, gap (1): the first drift guard captured
+        `dict(entry['workflow_config'], run=...)` -- a SHALLOW copy. Its
+        nested values (e.g. calibration_stages) were the SAME objects the
+        live, long-lived catalog holds, so an in-place mutation of a
+        nested dict/list -- never reassigning calibration_stages or
+        workflow_config themselves, which is the only case a shallow
+        top-level dict() call could have isolated -- was invisible to the
+        submit-vs-execute comparison: both sides were really looking at
+        the same, already-mutated object. Isolated here from resolve_
+        entry's own unrelated validation (candidate-binding, shape
+        checks) by mocking resolve_entry directly to return a shared,
+        mutable nested dict and mutating it in place on the second call --
+        this tests only the identity-capture mechanism itself."""
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            shared_stages = {'full_26h': {'model_variant': 'full_raw', 'through_h_inclusive': 26,
+                                           'candidate_u': [0.5] * 8}}
+            base_config = dict(case_id=A1_CASE, run=str(run_dir), calibration_stages=shared_stages)
+            manifest = dict(case_id=A1_CASE, backend='test', history_sha256='h0')
+            calls = []
+
+            def fake_resolve(cat, case_id, run_id):
+                calls.append(1)
+                if len(calls) == 2:
+                    # In-place mutation of the SHARED nested list -- base_config and
+                    # calibration_stages themselves are never reassigned/replaced.
+                    shared_stages['full_26h']['candidate_u'][0] = 99.0
+                return base_config, 'label', manifest
+
+            def fake_build_and_save_report(config, output):
+                return dict(schema='test', case_id=config['case_id'], run=config['run'], run_backend='test',
+                            history_sha256='h', stage_configs={}, software_stage_status={}, stage_reports={},
+                            scientific_summary={'candidate_u0_used':
+                                config['calibration_stages']['full_26h']['candidate_u'][0]}), output
+            try:
+                with mock.patch.object(archived_catalog, 'resolve_entry', side_effect=fake_resolve), \
+                     mock.patch('backend.server.build_and_save_report', side_effect=fake_build_and_save_report):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(item['state'], 'failed', item.get('message'))
+                self.assertIn('changed between submit and execute', item['message'])
+            finally:
+                jobs.close()
+
+    def test_submitted_identity_is_independent_of_later_history_content_change(self):
+        """Codex's 334 follow-up, gap (2): comparing only workflow_config/run
+        never catches a run whose *content* changed in place with the
+        catalog's own expected_history_sha256 updated to match -- since
+        resolve_entry's own currency check (manifest.history_sha256 ==
+        catalog.expected_history_sha256) then has nothing to object to,
+        and workflow_config/run's own text is unchanged throughout.
+        Reproduced by rewriting history.csv + manifest.json with new,
+        mutually-consistent content on resolve_entry's second call, and
+        updating the catalog's expected_history_sha256 to match -- a
+        fully 'legitimate-looking' re-registration, done between submit
+        and execute."""
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            run_dir = _minimal_run(temp_path / 'run')
+            catalog = _catalog_with_minimal_run(temp_path / 'catalog.json', run_dir)
+            jobs = Jobs(temp_path / 'jobs', catalog=catalog)
+            real_resolve = archived_catalog.resolve_entry
+            calls = []
+
+            def rewrite_history_and_manifest_in_place():
+                new_rows = [row(0, 'pore_pressure', 'P4', 'observations', 1.0),
+                            row(1, 'pore_pressure', 'P4', 'observations', 2.0),
+                            row(2, 'pore_pressure', 'P4', 'observations', 3.0)]
+                write_history(run_dir / 'history.csv', new_rows)
+                new_hash = sha256(run_dir / 'history.csv')
+                manifest = json.loads((run_dir / 'manifest.json').read_text())
+                manifest['history_sha256'] = new_hash
+                write_json(run_dir / 'manifest.json', manifest)
+                # The catalog's own expected hash is updated to match, exactly as an
+                # operator legitimately re-registering a changed run would -- so
+                # resolve_entry's own currency check has nothing to object to.
+                catalog['entries'][('case_a', 'run_a')]['expected_history_sha256'] = new_hash
+
+            def spy_resolve(cat, case_id, run_id):
+                calls.append(1)
+                if len(calls) == 2:
+                    rewrite_history_and_manifest_in_place()
+                return real_resolve(cat, case_id, run_id)
+            try:
+                with mock.patch.object(archived_catalog, 'resolve_entry', side_effect=spy_resolve):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(item['state'], 'failed', item.get('message'))
+                self.assertIn('changed between submit and execute', item['message'])
+            finally:
+                jobs.close()
+
     @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
     def test_real_archived_job_completes_with_expected_summary_and_provenance(self):
         with tempfile.TemporaryDirectory() as temp:
