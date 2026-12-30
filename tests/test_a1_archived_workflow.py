@@ -15,6 +15,8 @@ from validation.reference_history import SCHEMA, row, sha256, write_history, wri
 DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
 REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
 CALIBRATION_CONFIG_DIR = DROPBOX_ROOT / 'Progress/300_Worker_297_298_Mesh_Guards_and_A1_Calibration_Adapter_2026-12-29'
+ANALYTICAL_CSV_PATH = (DROPBOX_ROOT / 'Milad_delivery_2026-12-20/code_packages/A1_validated_code/'
+                       'A1_validated_code/Fig15_A1_analytical.csv')
 
 
 def _make_run(folder, case_id=A1_CASE, rows=(), backend='test'):
@@ -244,6 +246,69 @@ class ScientificSummaryTests(unittest.TestCase):
         self.assertIsNone(summary['all_known_source_criteria_pass'])
 
 
+class PaperAnalyticalSummaryTests(unittest.TestCase):
+    """Codex 342/346: paper_analytical_0_26 must be its own always-visible
+    field, and the existing 12-criterion baseline must be completely
+    unaffected whether or not it is configured/enabled/failing."""
+
+    def _fs_stage_with(self, paper_analytical_0_26):
+        by_period = {p: dict(passed=True) for p in EXPECTED_FS_PERIODS}
+        return _ok('fs_protocol', dict(protocol=dict(by_period=by_period,
+                                                        paper_analytical_0_26=paper_analytical_0_26)))
+
+    def _base_stages(self, fs_stage):
+        return [
+            _ok('calibration_objective_full_26h', dict(status='ok', pooled_rmse_kPa=0.1, loss=0.1)),
+            _ok('calibration_objective_split_20h', dict(status='ok', pooled_rmse_kPa=0.2, loss=0.2)),
+            _full_hydrology_stage(), fs_stage,
+        ]
+
+    def test_disabled_by_default_matches_the_pre_existing_fixture_shape(self):
+        # _full_fs_stage's protocol carries no paper_analytical_0_26 key at
+        # all (the pre-existing fixture, unchanged) -- confirms .get()
+        # degrades to the disabled default rather than raising KeyError.
+        summary = _scientific_summary(self._base_stages(_full_fs_stage()))
+        self.assertEqual(summary['paper_analytical_0_26'], dict(enabled=False))
+
+    def test_not_configured_leaves_the_12_criterion_baseline_untouched(self):
+        summary = _scientific_summary(self._base_stages(self._fs_stage_with(None)))
+        self.assertEqual(summary['paper_analytical_0_26'], dict(enabled=False))
+        self.assertEqual(summary['criteria_evaluated_count'], EXPECTED_CRITERIA_COUNT)
+        self.assertIs(summary['all_known_source_criteria_pass'], True)
+
+    def test_configured_and_passing_is_surfaced_without_changing_the_baseline_count(self):
+        pa = dict(passed=True, n=91, rmse=0.01, max_rel_pct=1.0, source_sha256='a'*64, source_path='/x/fig15.csv')
+        summary = _scientific_summary(self._base_stages(self._fs_stage_with(pa)))
+        self.assertEqual(summary['paper_analytical_0_26'],
+                          dict(enabled=True, passed=True, n=91, rmse=0.01, max_rel_pct=1.0,
+                               source_sha256='a'*64, source_path='/x/fig15.csv'))
+        # Still exactly EXPECTED_CRITERIA_COUNT (12), not 13 -- never folded
+        # into the aggregate's own denominator.
+        self.assertEqual(summary['criteria_evaluated_count'], EXPECTED_CRITERIA_COUNT)
+        self.assertIs(summary['all_known_source_criteria_pass'], True)
+
+    def test_configured_and_failing_is_surfaced_as_its_own_explicit_failure(self):
+        pa = dict(passed=False, n=91, rmse=0.487, max_rel_pct=57.71, source_sha256='b'*64,
+                  source_path='/x/fig15.csv')
+        summary = _scientific_summary(self._base_stages(self._fs_stage_with(pa)))
+        self.assertEqual(summary['paper_analytical_0_26']['enabled'], True)
+        self.assertIs(summary['paper_analytical_0_26']['passed'], False)
+        self.assertAlmostEqual(summary['paper_analytical_0_26']['max_rel_pct'], 57.71)
+        # Deliberately NOT in known_failing_source_criteria and does NOT flip
+        # all_known_source_criteria_pass -- it is reported as ITS OWN
+        # separate, always-visible failure instead of being merged into, or
+        # hidden behind, the 12-criterion aggregate (see this module's own
+        # docstring for why). A caller must read paper_analytical_0_26
+        # itself, never rely on all_known_source_criteria_pass alone, to
+        # learn whether a configured supplement failed.
+        self.assertNotIn('paper_analytical_0_26', ' '.join(summary['known_failing_source_criteria']))
+        self.assertIs(summary['all_known_source_criteria_pass'], True)
+
+    def test_fs_stage_failure_leaves_paper_analytical_disabled_not_crashed(self):
+        summary = _scientific_summary(self._base_stages(_failed('fs_protocol')))
+        self.assertEqual(summary['paper_analytical_0_26'], dict(enabled=False))
+
+
 class RunWorkflowTests(unittest.TestCase):
     def test_all_four_stages_share_the_same_run_and_case_id(self):
         with TemporaryDirectory() as tmp:
@@ -338,6 +403,12 @@ class ConfigValidationTests(unittest.TestCase):
             del config['calibration_stages']['split_20h']
             with self.assertRaisesRegex(ValueError, 'calibration_stages must declare exactly'):
                 run_workflow(config)
+
+    def test_analytical_csv_is_an_accepted_optional_root_key(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = dict(_workflow_config(run_dir), analytical_csv='/some/fig15.csv')
+            validate_config(config)  # must not raise
 
     def test_full_26h_cannot_be_given_the_split_20h_spec(self):
         with TemporaryDirectory() as tmp:
@@ -613,6 +684,36 @@ class RealArchivedWorkflowTests(unittest.TestCase):
         self.assertTrue(summary['fs_protocol']['fit_0_26']['passed'])
         self.assertFalse(summary['all_known_source_criteria_pass'])
         json.dumps(report, allow_nan=False)  # the whole workflow report is JSON-safe
+
+    @unittest.skipUnless(ANALYTICAL_CSV_PATH.is_file(), 'Fig15_A1_analytical.csv is not available.')
+    def test_analytical_csv_is_surfaced_without_changing_the_baseline_summary(self):
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
+        base_config = dict(case_id=A1_CASE, run=full_cfg['run'],
+                      calibration_stages=dict(
+                          full_26h=dict(model_variant=full_cfg['model_variant'],
+                                        through_h_inclusive=full_cfg['through_h_inclusive'],
+                                        candidate_u=full_cfg['candidate_u']),
+                          split_20h=dict(model_variant=split_cfg['model_variant'],
+                                         through_h_inclusive=split_cfg['through_h_inclusive'],
+                                         candidate_u=split_cfg['candidate_u'])))
+        baseline = run_workflow(base_config)
+        with_analytical = run_workflow(dict(base_config, analytical_csv=str(ANALYTICAL_CSV_PATH)))
+
+        pa = with_analytical['scientific_summary']['paper_analytical_0_26']
+        self.assertTrue(pa['enabled'])
+        self.assertIs(pa['passed'], False)  # the real, known failure -- never fabricated as a pass
+        self.assertEqual(pa['n'], 91)
+        self.assertAlmostEqual(pa['max_rel_pct'], 57.709283786893515, places=6)
+        self.assertEqual(pa['source_sha256'],
+                          'e4b0520a2beee7c0a026a3bf90ac21d30019b5cebeb4716cd2f2d9452d61fc8c')
+
+        # Everything else -- the existing 12-criterion baseline included --
+        # must be byte-for-byte identical to the config without analytical_csv.
+        baseline_summary = dict(baseline['scientific_summary'], paper_analytical_0_26=None)
+        with_analytical_summary = dict(with_analytical['scientific_summary'], paper_analytical_0_26=None)
+        self.assertEqual(baseline_summary, with_analytical_summary)
+        json.dumps(with_analytical, allow_nan=False)
 
     def test_build_and_save_report_writes_every_stage_artifact(self):
         full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())

@@ -49,7 +49,7 @@ from validation.reference_history import write_json
 SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
-_TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed'}
+_TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -132,9 +132,15 @@ def run_workflow(config):
     parameter_provenance/candidate_parameters} bound to that name's fixed
     spec -- see _CALIBRATION_STAGE_BINDING), and optionally bootstrap_seed
     (passed through to the hydrology stage; defaults to hydro.BOOTSTRAP_
-    SEED, recorded explicitly in stage_configs either way). No other key
-    is accepted (see validate_config): a seismic or any other
-    unsupported request is rejected here, before any stage runs.
+    SEED, recorded explicitly in stage_configs either way) and optionally
+    analytical_csv (passed through to the fs_protocol stage unchanged --
+    see fsprot.paper_analytical_statistics; a comparison of two pieces of
+    already-published reference data, never this workflow's own
+    candidate series, and deliberately kept out of the 12-criterion
+    all_known_source_criteria_pass baseline -- see _scientific_summary's
+    own separate paper_analytical_0_26 field). No other key is accepted
+    (see validate_config): a seismic or any other unsupported request is
+    rejected here, before any stage runs.
 
     Independently hash-verifies `run` up front (load_run, the same check
     every stage module repeats internally) so a provenance mismatch
@@ -157,7 +163,7 @@ def run_workflow(config):
                       for name in CALIBRATION_STAGE_NAMES}
     stage_configs['hydrology_protocol'] = dict(
         case_id=case_id, run=run_dir, bootstrap_seed=config.get('bootstrap_seed', hydro.BOOTSTRAP_SEED))
-    stage_configs['fs_protocol'] = dict(case_id=case_id, run=run_dir)
+    stage_configs['fs_protocol'] = dict(case_id=case_id, run=run_dir, analytical_csv=config.get('analytical_csv'))
 
     stage_functions = {**{f'calibration_objective_{name}': calib.run_task for name in CALIBRATION_STAGE_NAMES},
                         'hydrology_protocol': hydro.run_task, 'fs_protocol': fsprot.run_task}
@@ -188,6 +194,17 @@ def _scientific_summary(stages):
     collected as-is, including every failure and every undefined (None)
     criterion.
 
+    paper_analytical_0_26 (present only when fs_protocol's own config
+    carried analytical_csv) is reported as its own always-visible field,
+    `enabled` true/false, deliberately NEVER folded into
+    criteria_evaluated_count/EXPECTED_CRITERIA_COUNT/
+    all_known_source_criteria_pass: per Codex's 342/346 review, the
+    existing 12-criterion baseline must stay completely unchanged
+    whether or not a supplement is configured, and an enabled
+    supplement's own failure must never be hidden behind, or silently
+    merged into, that aggregate pass/fail -- it is always its own
+    separate, explicit state.
+
     Per Codex's 312 review: all_known_source_criteria_pass is True ONLY
     when every stage completed AND every expected sensor/period slot
     (EXPECTED_HYDROLOGY_SENSORS x EXPECTED_HYDROLOGY_TAGS, EXPECTED_FS_
@@ -199,7 +216,8 @@ def _scientific_summary(stages):
     is never hidden behind an unrelated incompleteness. Otherwise,
     incomplete coverage reads as None (incomplete/unknown), never True."""
     by_stage = {s['stage']: s for s in stages}
-    summary = dict(calibration_objective={}, hydrology_protocol={}, fs_protocol={})
+    summary = dict(calibration_objective={}, hydrology_protocol={}, fs_protocol={},
+                    paper_analytical_0_26=dict(enabled=False))
     failing, undefined, gaps = [], [], []
     criteria_evaluated = 0
 
@@ -273,6 +291,16 @@ def _scientific_summary(stages):
                 continue
             summary['fs_protocol'][period] = dict(passed=entry['passed'])
             _track(f'fs_protocol.{period}.passed', entry['passed'])
+        # Deliberately separate from by_period/EXPECTED_FS_PERIODS above: a
+        # comparison of two pieces of published reference data, never this
+        # workflow's own candidate series, so it has no archived-FS-variant
+        # cross-check and is never folded into criteria_evaluated/failing/
+        # all_known_source_criteria_pass (see this function's own docstring).
+        pa = fs['report']['protocol'].get('paper_analytical_0_26')
+        if pa is not None:
+            summary['paper_analytical_0_26'] = dict(enabled=True, passed=pa['passed'], n=pa['n'],
+                rmse=pa['rmse'], max_rel_pct=pa['max_rel_pct'], source_sha256=pa['source_sha256'],
+                source_path=pa['source_path'])
 
     all_stages_completed = all(s['status'] == 'ok' for s in stages)
     full_expected_coverage = not gaps and criteria_evaluated == EXPECTED_CRITERIA_COUNT
