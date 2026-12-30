@@ -356,19 +356,26 @@ def build_and_save_trace_report(config, output):
     `a1_archived_workflow.build_and_save_report`'s own xlsx/docx checks
     -- so a missing optional python-docx dependency fails cleanly here,
     before trace_report.json/the five CSVs/the overview PNG are
-    written, rather than partway through, after they already exist."""
+    written, rather than partway through, after they already exist. Per
+    Codex's follow-up 448 review: the companion's own pure validation
+    (build_score_companion_rows -- unsupported file names, zero/non-
+    finite denominators or scores) runs here too, BEFORE `new_output`,
+    for the same reason -- not after trace_report.json/the CSVs/the PNG
+    already exist, which would leave a partial, inconsistent output on
+    a failure that has nothing to do with those three files at all."""
     package = load_calibration_trace_package(config)
-    if config.get('docx', False):
+    docx = config.get('docx', False)
+    include_reportfinal = config.get('include_reportfinal', False)
+    if docx:
         require_docx()
+        from validation.calibration_trace_report import build_score_companion_rows, build_trial_tables_report
+        companion_rows = build_score_companion_rows(package, include_reportfinal=include_reportfinal)
     output = new_output(output, source=Path(config['directory']))
     write_json(output / 'trace_report.json', package)
     for name, rows in package['files'].items():
         _write_csv(output / name.replace('.json', '.csv'), rows)
     _write_overview_plot(output / 'trace_overview.png', package)
-    if config.get('docx', False):
-        from validation.calibration_trace_report import build_score_companion_rows, build_trial_tables_report
-        include_reportfinal = config.get('include_reportfinal', False)
-        companion_rows = build_score_companion_rows(package, include_reportfinal=include_reportfinal)
+    if docx:
         build_trial_tables_report(package, output / 'trial_tables.docx',
                                   include_reportfinal=include_reportfinal)
         write_json(output / 'score_companion.json', companion_rows)

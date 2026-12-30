@@ -55,6 +55,20 @@ def _check_denominators(denominators, formula_name):
                 'replacement tolerance.')
 
 
+def _check_finite_scores(scores, formula_name):
+    """Raises TraceError if any of this formula's own computed scores is
+    non-finite. Finite, nonzero denominators (_check_denominators above)
+    do not by themselves guarantee a finite result -- a large finite
+    numerator over a small finite denominator can still overflow to inf
+    -- so the computed result is checked too, rather than returning an
+    unusable inf/nan score (Codex's 448 review)."""
+    for i, value in enumerate(scores):
+        if not math.isfinite(value):
+            raise TraceError(
+                f"{formula_name}'s own score formula: computed score at row index {i} is {value!r} "
+                '(non-finite) for this package -- refusing to return it.')
+
+
 def _stored_scores(metric):
     return lambda rows: dict(scores=[row[metric] for row in rows], denominators=None)
 
@@ -83,6 +97,7 @@ def _reportfs2_scores(rows):
                (abs(row['fs_max_post_err']) + 1e-3) / m2]) / 5.0
         for row in rows
     ]
+    _check_finite_scores(scores, 'reportfs2.py')
     return dict(scores=scores, denominators=denominators)
 
 
@@ -188,6 +203,7 @@ def _reportfinal_scores(rows):
                (abs(fs_max_post_err[i]) + 1e-3) / m2]) / 5.0
         for i, row in enumerate(rows)
     ]
+    _check_finite_scores(scores, 'reportfinal.py')
     return dict(scores=scores, denominators=denominators, fs_max_post_err=fs_max_post_err)
 
 

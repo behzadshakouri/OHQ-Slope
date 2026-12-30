@@ -353,6 +353,21 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
                 csv_name = name.replace('.json', '.csv')
                 self.assertEqual((plain_out / csv_name).read_text(), (docx_out / csv_name).read_text())
 
+    def test_companion_validation_failure_leaves_no_output_before_new_output(self):
+        # Codex's 448 follow-up review: build_score_companion_rows' own
+        # validation must run BEFORE new_output, so a failure there (e.g. an
+        # unsupported file, or a zero/non-finite denominator or score) leaves
+        # nothing on disk at all -- not trace_report.json/the CSVs/the PNG
+        # already written, with only the docx/companion missing.
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True)
+            with mock.patch('validation.calibration_trace_report.build_score_companion_rows',
+                             side_effect=TraceError('synthetic failure for this test')):
+                with self.assertRaises(TraceError):
+                    build_and_save_trace_report(config, output)
+            self.assertFalse(output.exists())
+
     def test_docx_non_bool_is_refused_before_writing_anything(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / 'out'
