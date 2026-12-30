@@ -6,6 +6,7 @@ Start with `python3 -m backend.server`. The API and front end share the same loo
 |---|---|
 | `GET /api/health` | Supported pressure modes, pinned engine metadata, local OHQ console availability, and whether an archived-case catalog is configured |
 | `GET /api/archived-cases` | Operator-registered archived cases available for audit replay (see below); `{"configured": false, "cases": []}` if none is configured |
+| `GET /api/calibration-traces` | Operator-registered calibration-trace packages available for read-only trial replay (see below); `{"configured": false, "traces": []}` if none is configured |
 | `POST /api/jobs` | Validate and queue a JSON scenario; return 202 and job status |
 | `GET /api/jobs` | Latest 50 job statuses |
 | `GET /api/jobs/<id>` | State, progress, and message |
@@ -13,6 +14,7 @@ Start with `python3 -m backend.server`. The API and front end share the same loo
 | `GET /api/jobs/<id>/provenance` | Engine pin, calculation mode, and source SHA-256 hashes |
 | `GET /api/jobs/<id>/result` | Completed result; 409 until available |
 | `GET /api/jobs/<id>/archive/<artifact_id>` | One of six fixed archived-audit export artifacts (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
+| `GET /api/jobs/<id>/trace/<artifact_id>` | One of seven fixed calibration-trace export artifacts (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
 | `DELETE /api/jobs/<id>` | Cancel queued or running work; terminal jobs return 409 |
 
 Requests must use `Content-Type: application/json` and be at most 256 KiB. See `models/prescribed_pressure_example.json` for a complete request. Modes are `deterministic` and `ensemble`. Each mechanical parameter provides `value`, `min`, and `max`; deterministic mode uses `value`. The history contains strictly increasing nonnegative `time_h` and finite `head_m` values. All mechanical ranges must contain their nominal value.
@@ -116,6 +118,62 @@ source-run file (the original run's own `history.csv`/`manifest.json`/
 [the catalog module](../backend/archived_catalog.py) and
 [the workflow module](../validation/a1_archived_workflow.py) for the full
 validation chain.
+
+## Archived calibration-trial trace
+
+Set `analysis` to `archived_calibration_trace` and provide exactly `trace_id`
+(a string; no other key): the operator-chosen selector naming a registered
+entry in the server's calibration-trace catalog, started with
+`--calibration-trace-catalog config/calibration_trace_catalog.example.json`
+(see that file's schema; no catalog means `archived_calibration_trace`
+requests are rejected with 400). `GET /api/calibration-traces` lists every
+registered `trace_id` with its label and `available` flag (and, if
+unavailable, a short `detail`) -- never the underlying directory path.
+`/api/health`'s `calibration_trace_catalog_configured` field reports
+whether a catalog is configured at all.
+
+This exposes 43 already-recorded GeoStudio calibration-trial evaluations
+across five archived log files (`cal12_log.json`/`calfs_log.json`/
+`calfs2_log.json`/`calfs3_log.json`/`calfs4_log.json`, part of the original
+supplied package's own output) read-only, strictly source-hash bound: it
+starts no new calibration run, no optimizer, and no native OHQ solve --
+only `validation.calibration_trace.build_and_save_trace_report`, which
+loads and normalizes the five files and writes a report. The catalog entry
+is re-resolved independently at execute time (never reusing submit's own
+resolution) and must match the configuration AND source-script hashes
+(`cal12.py`/`calfs.py`/`calfs2.py`/`calfs3.py`/`calfs4.py`) already recorded
+in this job's own `provenance.json`; a changed entry or changed source
+script fails the job rather than silently completing against a different
+identity than the one queued. `provenance.json` also records
+`trace_catalog_source` (path) and a `source_sha256` block of this
+capability's own six modules -- a separate list from the live and
+`archived_a1_audit` paths' own blocks above, not to be confused with
+either.
+
+A completed job exports `trace_report.json` (all 43 trials' own recorded
+metrics, `case_id`, `total_trials`, and `max_J_formula_difference` across
+the family's shared `J` formula), one CSV per source file, and one overview
+PNG into its own `trace/` subfolder (deliberately distinct from
+`archived_a1_audit`'s `archive/`, so the two never share a code path or
+on-disk namespace). `GET /api/jobs/<id>/trace/<artifact_id>` serves one of
+seven FIXED artifact IDs -- `report` (JSON), `cal12_log`/`calfs_log`/
+`calfs2_log`/`calfs3_log`/`calfs4_log` (CSV), `overview_plot` (PNG) -- with
+the same never-a-client-path, symlink-rejecting containment discipline as
+`archived_a1_audit`'s `archive` route, and the same 409-until-`completed`/
+404-for-unknown-`artifact_id` behavior. Unlike `archived_a1_audit`'s
+artifact set, this capability has no optional or legacy-dependent entry:
+`build_and_save_trace_report` always writes all seven files together, or
+raises before writing any.
+
+The original package's own four report scripts' per-trial recorded tables
+(`report12.py`/`reportfs.py`/`reportfs2.py`/`reportfinal.py`, each verified
+cell-by-cell against the originally delivered `.docx` reports) exist as a
+library/CLI-only `docx`/`include_reportfinal` opt-in on
+`build_and_save_trace_report` and are **not** reachable through this API:
+the catalog entry's own schema has no such field, and `resolve_entry` never
+sets one, so a catalog-driven job's resolved config always has `docx`
+absent (false). Whether and how this should reach the API/portal is open,
+not yet decided.
 
 ## Repeated rainfall
 
