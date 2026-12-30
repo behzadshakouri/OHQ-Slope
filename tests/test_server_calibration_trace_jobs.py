@@ -37,7 +37,11 @@ def _write_fixture_package(directory, marker=1.0):
     base = dict(THS=.5, MW=1e-3, KS=1., cpu=1., steps=10,
                 **{'rmse_0-48': marker, 'rmse_48-216': marker, 'J': marker})
     for name in REQUIRED_FILES:
+        from validation.calibration_trace import REQUIRED_METRICS_BY_FILE
         row = dict(base)
+        for field in REQUIRED_METRICS_BY_FILE[name]:
+            row.setdefault(field, 0.0)
+        row['rmse_pt'] = [marker] * 12
         if name in ('calfs_log.json', 'calfs2_log.json'):
             row['Jfs'] = .5
         (directory / name).write_text(json.dumps([row]))

@@ -31,7 +31,12 @@ def _write_fixture_package(directory):
         'calfs4_log.json': [dict(THS=.5, MW=1e-3, KS=1., cpu=1., steps=10,
                                   **{'rmse_0-48': 1., 'rmse_48-216': 1., 'J': 1.})],
     }
+    from validation.calibration_trace import REQUIRED_METRICS_BY_FILE
     for name, rows in rows_by_file.items():
+        for row in rows:
+            for field in REQUIRED_METRICS_BY_FILE[name]:
+                row.setdefault(field, 0.0)
+            row['rmse_pt'] = [1.0] * 12
         (directory / name).write_text(json.dumps(rows))
     return {name: sha256(directory / name) for name in REQUIRED_FILES}
 

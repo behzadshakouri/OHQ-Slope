@@ -49,7 +49,26 @@ REQUIRED_FILES = (
 )
 
 # Fields every row in every file carries; validated present and finite.
-_REQUIRED_ROW_FIELDS = ('THS', 'MW', 'KS', 'cpu', 'steps', 'J')
+_REQUIRED_ROW_FIELDS = ('THS', 'MW', 'KS', 'cpu', 'steps', 'J') + tuple(
+    f'{metric}_{window}'
+    for metric in ('rmse', 'bias', 'maxabs')
+    for window in ('0-48', '48-216', '0-216'))
+_FS_FIELDS = ('fs_rmse_0-48', 'fs_rmse_48-216', 'fs_rmse_0-216',
+              'fs_bias_0-216', 'fs_max_0-216', 'fs_min', 'fs_min_gs',
+              'fs_min_err', 't_fsmin', 't_fsmin_gs')
+_FS_LATER_FIELDS = ('fs_max_all', 'fs_max_all_gs', 'fs_max_post',
+                    'fs_max_post_gs', 'fs_end', 'fs_end_gs')
+# This schema describes the delivered records, without changing their values
+# or inferring physical meanings/units. Jfs is required only where recorded.
+REQUIRED_METRICS_BY_FILE = {
+    'cal12_log.json': _REQUIRED_ROW_FIELDS,
+    'calfs_log.json': _REQUIRED_ROW_FIELDS + _FS_FIELDS + ('Jfs',),
+    'calfs2_log.json': _REQUIRED_ROW_FIELDS + _FS_FIELDS + _FS_LATER_FIELDS
+        + ('Jfs', 'fs_max_post_err'),
+    'calfs3_log.json': _REQUIRED_ROW_FIELDS + _FS_FIELDS + _FS_LATER_FIELDS,
+    'calfs4_log.json': _REQUIRED_ROW_FIELDS + _FS_FIELDS + _FS_LATER_FIELDS,
+}
+_KNOWN_NUMERIC_FIELDS = set().union(*REQUIRED_METRICS_BY_FILE.values())
 
 
 class TraceError(ValueError):
@@ -58,8 +77,15 @@ class TraceError(ValueError):
     existing evidence or overlap the source tree."""
 
 
+def _finite_without_overflow(value):
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _is_finite_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and _finite_without_overflow(value)
 
 
 def _check_finite(file_name, row_index, field, value):
@@ -89,16 +115,18 @@ def load_trace_file(path, expected_sha256):
     for i, row in enumerate(rows):
         if not isinstance(row, dict):
             raise TraceError(f'{path.name}: row {i} is not a JSON object.')
-        for field in _REQUIRED_ROW_FIELDS:
+        required = REQUIRED_METRICS_BY_FILE.get(path.name, _REQUIRED_ROW_FIELDS)
+        for field in required:
             if field not in row:
                 raise TraceError(f'{path.name}: row {i} missing required field {field!r}.')
+        for field in _KNOWN_NUMERIC_FIELDS.intersection(row):
             _check_finite(path.name, i, field, row[field])
-        if 'rmse_pt' in row:
-            vector = row['rmse_pt']
-            if not isinstance(vector, list) or not vector:
-                raise TraceError(f'{path.name}: row {i} field "rmse_pt" is not a nonempty list.')
-            for j, value in enumerate(vector):
-                _check_finite(path.name, i, f'rmse_pt[{j}]', value)
+        vector = row.get('rmse_pt')
+        if not isinstance(vector, list) or len(vector) != 12:
+            raise TraceError(
+                f'{path.name}: row {i} field "rmse_pt" must contain exactly 12 finite numbers.')
+        for j, value in enumerate(vector):
+            _check_finite(path.name, i, f'rmse_pt[{j}]', value)
         for field, value in row.items():
             if field != 'rmse_pt' and isinstance(value, float):
                 _check_finite(path.name, i, field, value)
@@ -136,13 +164,15 @@ def lowest_recorded(normalized_rows, metric):
     """The single trial with the lowest recorded value of `metric`
     within these rows (expected to be one file's own rows) -- an
     explicitly per-file minimum, never a cross-file joint optimum."""
+    files = {r['source_file'] for r in normalized_rows}
+    if len(files) > 1:
+        raise TraceError('lowest_recorded requires records from one source file only.')
     candidates = [r for r in normalized_rows
                   if r.get(metric) is not None and _is_finite_number(r.get(metric))]
     if not candidates:
         return None
     best = min(candidates, key=lambda r: r[metric])
-    files = {r['source_file'] for r in normalized_rows}
-    scope = files.pop() if len(files) == 1 else 'these rows'
+    scope = next(iter(files))
     return dict(
         trial_index=best['trial_index'], source_file=best['source_file'], metric=metric,
         value=best[metric],
