@@ -6,10 +6,11 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, PERIOD_ORDER, SENSORS,
-    _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time, _pooled_fit_residuals,
-    _raw_signed_diagnostic, _stat, _verify_positive_part_relationship, pooled_fit_residual_normality,
-    main, run_task, sensor_period_statistics, source_hydrology_protocol, write_residual_normality_view)
+from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_PCT, NSE_DISPLAY_FLOOR,
+    PERIOD_ORDER, SENSORS, _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time,
+    _pooled_fit_residuals, _raw_signed_diagnostic, _stat, _verify_positive_part_relationship,
+    pooled_fit_residual_normality, main, run_task, sensor_period_statistics, source_hydrology_protocol,
+    write_metrics_view, write_residual_normality_view)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -495,6 +496,7 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertTrue((output / 'report.md').is_file())
             self.assertTrue((output / 'pressure_period_view.png').is_file())
             self.assertTrue((output / 'residual_normality_view.png').is_file())
+            self.assertTrue((output / 'metrics_view.png').is_file())
             effective = json.loads((output / 'effective_config.json').read_text())
             self.assertEqual(effective['run'], str(run))
             self.assertEqual(effective['case_id'], A1_CASE)
@@ -733,6 +735,45 @@ class ResidualNormalityViewTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             write_residual_normality_view(Path(tmp), self.rows)
         self.assertEqual(len(self.rows), before)
+
+
+class MetricsViewTests(unittest.TestCase):
+    """write_metrics_view (fig_metrics): NRMSE/NSE by sensor, read from the
+    already-computed/already-tested by_sensor statistics, never recomputed
+    here."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+        cls.protocol = source_hydrology_protocol(cls.rows)
+
+    def test_writes_a_real_nontrivial_png(self):
+        with TemporaryDirectory() as tmp:
+            path = write_metrics_view(Path(tmp), self.rows)
+            self.assertEqual(path, Path(tmp) / 'metrics_view.png')
+            self.assertTrue(path.is_file())
+            self.assertGreater(path.stat().st_size, 5000)
+
+    def test_the_real_archive_genuinely_exercises_the_nse_clipping_path(self):
+        # Confirms the clipping/annotation branch is not merely present in
+        # code but actually hit by real data, on at least one sensor/period.
+        values = [self.protocol['by_sensor'][s]['periods'][p]['nse']
+                  for s in SENSORS for p in ('fit', 'held_out')]
+        self.assertTrue(any(v is not None and v < NSE_DISPLAY_FLOOR for v in values))
+
+    def test_passing_a_precomputed_protocol_matches_computing_it_internally(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / 'a').mkdir()
+            (Path(tmp) / 'b').mkdir()
+            with_protocol = write_metrics_view(Path(tmp) / 'a', self.rows, protocol=self.protocol)
+            without = write_metrics_view(Path(tmp) / 'b', self.rows)
+            self.assertEqual(with_protocol.read_bytes(), without.read_bytes())
+
+    def test_thresholds_are_the_already_established_constants_not_new_ones(self):
+        self.assertEqual(NRMSE_PASS_PCT, 15.0)
+        self.assertEqual(NSE_DISPLAY_FLOOR, -4.0)
 
 
 if __name__ == '__main__':

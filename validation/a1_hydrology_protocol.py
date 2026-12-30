@@ -687,6 +687,65 @@ def write_residual_normality_view(output, history_rows):
     return path
 
 
+NSE_DISPLAY_FLOOR = -4.0
+
+
+def write_metrics_view(output, history_rows, protocol=None):
+    """validate.py's own fig_metrics -- NRMSE (dashed line: the same
+    NRMSE_PASS_PCT=15% criterion already used for source_pass_fit/
+    source_pass_held_out, never a new threshold) and Nash-Sutcliffe
+    efficiency by sensor, for the fit and the held-out period. Values are
+    read directly from the already-computed/already-tested by_sensor
+    statistics (nrmse_pct/nse), never recomputed here. NSE bars below
+    NSE_DISPLAY_FLOOR are clipped to it for readability (matching the
+    source's own "NSE below -4 is clipped" caption) with the true value
+    annotated in text next to the bar, so no information is hidden."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    if protocol is None:
+        protocol = source_hydrology_protocol(history_rows)
+    by_sensor = protocol['by_sensor']
+    x = np.arange(len(SENSORS))
+    width = 0.35
+    colors = dict(fit='#d55e00', held_out='#0072b2')
+
+    fig, (ax_nrmse, ax_nse) = plt.subplots(2, 1, figsize=(8, 6.5), sharex=True)
+    for i, period in enumerate(('fit', 'held_out')):
+        values = [by_sensor[s]['periods'][period]['nrmse_pct'] for s in SENSORS]
+        ax_nrmse.bar(x + (i-0.5)*width, values, width, color=colors[period], label=period)
+    ax_nrmse.axhline(NRMSE_PASS_PCT, color='gray', lw=1.0, ls='--',
+                      label=f'{NRMSE_PASS_PCT:g}% criterion')
+    ax_nrmse.set_ylabel('NRMSE (%)')
+    ax_nrmse.legend(fontsize=7.5, frameon=False)
+    ax_nrmse.set_title('NRMSE by sensor', fontsize=9, loc='left')
+
+    for i, period in enumerate(('fit', 'held_out')):
+        raw = [by_sensor[s]['periods'][period]['nse'] for s in SENSORS]
+        clipped = [max(v, NSE_DISPLAY_FLOOR) if v is not None else 0.0 for v in raw]
+        bars = ax_nse.bar(x + (i-0.5)*width, clipped, width, color=colors[period], label=period)
+        for bar_, v in zip(bars, raw):
+            if v is not None and v < NSE_DISPLAY_FLOOR:
+                ax_nse.annotate(f'{v:.3g}', (bar_.get_x()+bar_.get_width()/2, NSE_DISPLAY_FLOOR),
+                                 ha='center', va='bottom', fontsize=7, rotation=90, color='white',
+                                 xytext=(0, 3), textcoords='offset points')
+    ax_nse.axhline(0.0, color='gray', lw=0.6)
+    ax_nse.set_ylim(bottom=NSE_DISPLAY_FLOOR - 0.6)
+    ax_nse.set_ylabel('NSE')
+    ax_nse.set_title(f'Nash-Sutcliffe efficiency by sensor (values below {NSE_DISPLAY_FLOOR:g} '
+                      f'clipped, true value annotated)', fontsize=9, loc='left')
+    ax_nse.set_xticks(x)
+    ax_nse.set_xticklabels(SENSORS)
+    ax_nse.legend(fontsize=7.5, frameon=False)
+
+    fig.suptitle('Source-protocol archive replay (not physical validation)', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    path = output/'metrics_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def _assert_disjoint_from_config(output, config_path):
     """Mirrors external_cases.new_output's / case_report._assert_disjoint's
     / a1_calibration_objective._assert_disjoint_from_config's own
@@ -709,6 +768,7 @@ def build_and_save_report(config, output):
     write_markdown_summary(output, report)
     write_pressure_period_view(output, history_rows)
     write_residual_normality_view(output, history_rows)
+    write_metrics_view(output, history_rows, protocol=report['protocol'])
     return report, output
 
 
