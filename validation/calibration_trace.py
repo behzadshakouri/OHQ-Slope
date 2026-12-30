@@ -262,8 +262,8 @@ def load_calibration_trace_package(config):
 _CSV_SKIP_FIELDS = {'rmse_pt'}  # vector field; written to JSON only, not flattened into the CSV
 
 
-def _write_csv(path, rows):
-    fieldnames = [k for k in rows[0].keys() if k not in _CSV_SKIP_FIELDS]
+def _write_csv(path, rows, skip_fields=_CSV_SKIP_FIELDS):
+    fieldnames = [k for k in rows[0].keys() if k not in skip_fields]
     with open(path, 'w', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -340,7 +340,15 @@ def build_and_save_trace_report(config, output):
     cal12_log.json/calfs_log.json/calfs2_log.json, plus (when the
     separate strictly-boolean `include_reportfinal` is also true)
     reportfinal.py's own hand-curated cross-file KS sweep -- see that
-    module's own docstring for exactly what each table reproduces.
+    module's own docstring for exactly what each table reproduces. The
+    same `docx` request also writes score_companion.json/.csv (Codex's
+    448 review): one inspectable row per trial -- (source_file,
+    trial_index), which view/formula scored it, the score itself, and
+    its own normalization denominators where applicable -- built from
+    the identical build_score_companion_rows the docx tables themselves
+    call, so this export and the Word tables cannot drift apart. Neither
+    the raw J/Jfs fields above nor the 43 recorded trial histories are
+    touched by this: the companion is a read-only derived view.
 
     Per Codex's 442 review: a requested `docx` is checked for readiness
     (`require_docx`) BEFORE `new_output` creates anything on disk --
@@ -358,9 +366,14 @@ def build_and_save_trace_report(config, output):
         _write_csv(output / name.replace('.json', '.csv'), rows)
     _write_overview_plot(output / 'trace_overview.png', package)
     if config.get('docx', False):
-        from validation.calibration_trace_report import build_trial_tables_report
+        from validation.calibration_trace_report import build_score_companion_rows, build_trial_tables_report
+        include_reportfinal = config.get('include_reportfinal', False)
+        companion_rows = build_score_companion_rows(package, include_reportfinal=include_reportfinal)
         build_trial_tables_report(package, output / 'trial_tables.docx',
-                                  include_reportfinal=config.get('include_reportfinal', False))
+                                  include_reportfinal=include_reportfinal)
+        write_json(output / 'score_companion.json', companion_rows)
+        if companion_rows:
+            _write_csv(output / 'score_companion.csv', companion_rows, skip_fields={'denominators'})
     return package, output
 
 

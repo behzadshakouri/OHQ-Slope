@@ -305,6 +305,8 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             output = Path(tmp) / 'out'
             build_and_save_trace_report(_real_config(), output)
             self.assertFalse((output / 'trial_tables.docx').exists())
+            self.assertFalse((output / 'score_companion.json').exists())
+            self.assertFalse((output / 'score_companion.csv').exists())
 
     def test_docx_true_writes_the_trial_tables_file(self):
         from docx import Document
@@ -316,6 +318,40 @@ class BuildAndSaveTraceReportTests(unittest.TestCase):
             self.assertTrue(written.is_file())
             reopened = Document(str(written))
             self.assertEqual(len(reopened.tables), 3)  # cal12, calfs, calfs2 (default tables)
+
+    def test_docx_true_also_writes_a_matching_score_companion(self):
+        # Codex's 448 review: the companion must come from the exact same
+        # helper the docx tables use, so it cannot drift from them.
+        from validation.calibration_trace_report import build_score_companion_rows
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'out'
+            config = dict(_real_config(), docx=True)
+            package, _ = build_and_save_trace_report(config, output)
+            json_path, csv_path = output / 'score_companion.json', output / 'score_companion.csv'
+            self.assertTrue(json_path.is_file())
+            self.assertTrue(csv_path.is_file())
+            companion = json.loads(json_path.read_text())
+            expected = build_score_companion_rows(package)
+            self.assertEqual(companion, expected)
+            with open(csv_path, newline='') as handle:
+                import csv as csv_module
+                csv_rows = list(csv_module.DictReader(handle))
+            self.assertEqual(len(csv_rows), len(companion))
+            self.assertNotIn('denominators', csv_rows[0])  # group-level, JSON only
+
+    def test_docx_true_does_not_alter_raw_J_Jfs_or_trial_history(self):
+        # The companion is a read-only derived view: trace_report.json/the 5
+        # CSVs must be identical whether or not docx/the companion was
+        # requested at all.
+        with TemporaryDirectory() as tmp:
+            plain_out, docx_out = Path(tmp) / 'plain', Path(tmp) / 'docx'
+            build_and_save_trace_report(_real_config(), plain_out)
+            build_and_save_trace_report(dict(_real_config(), docx=True), docx_out)
+            self.assertEqual((plain_out / 'trace_report.json').read_text(),
+                              (docx_out / 'trace_report.json').read_text())
+            for name in REQUIRED_FILES:
+                csv_name = name.replace('.json', '.csv')
+                self.assertEqual((plain_out / csv_name).read_text(), (docx_out / csv_name).read_text())
 
     def test_docx_non_bool_is_refused_before_writing_anything(self):
         with TemporaryDirectory() as tmp:

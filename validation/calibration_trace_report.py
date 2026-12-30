@@ -29,6 +29,7 @@ which this project does not have and does not fabricate (the
 already in the logs, and are not used here to avoid a second, parallel
 source of the same numbers).
 """
+import math
 from pathlib import Path
 
 from validation.a1_report_lib import Rep, f
@@ -37,8 +38,25 @@ from validation.calibration_trace import TraceError
 TABLE_SUPPORTED_FILES = ('cal12_log.json', 'calfs_log.json', 'calfs2_log.json')
 
 
+def _check_denominators(denominators, formula_name):
+    """Raises TraceError if any of this formula's own normalization
+    denominators is zero or non-finite -- rejects undefined
+    normalization outright rather than inventing a replacement epsilon,
+    or letting a bare ZeroDivisionError/inf/nan surface later (Codex's
+    448 review). The 1e-3 floor terms inside reportfs2.py/reportfinal.py's
+    own formulas below are original script terms already folded into
+    these denominators by the caller; this function only checks the
+    result, never adjusts a term's value."""
+    for name, value in denominators.items():
+        if not math.isfinite(value) or value == 0.0:
+            raise TraceError(
+                f"{formula_name}'s own score formula: denominator {name!r} is {value!r} (zero or "
+                'non-finite) for this package -- refusing to divide by it rather than inventing a '
+                'replacement tolerance.')
+
+
 def _stored_scores(metric):
-    return lambda rows: [row[metric] for row in rows]
+    return lambda rows: dict(scores=[row[metric] for row in rows], denominators=None)
 
 
 def _reportfs2_scores(rows):
@@ -47,17 +65,25 @@ def _reportfs2_scores(rows):
     smallest value among these rows, FS-extreme terms floored at 1e-3) --
     re-derived from reportfs2.py's own source, verified byte-exact
     (every row, to 2 displayed decimals) against the real delivered
-    Calibration_FS_min_max_report.docx."""
+    Calibration_FS_min_max_report.docx.
+
+    Returns {'scores': [...], 'denominators': {...}} -- denominators is
+    every value this formula's own terms divide by, exposed so a caller
+    (build_score_companion_rows) can report them without recomputing,
+    and validated (finite, nonzero) before any row is scored."""
     keys = ('rmse_0-48', 'rmse_48-216', 'fs_rmse_0-216')
     mn = {k: min(row[k] for row in rows) for k in keys}
     m1 = min(abs(row['fs_min_err']) for row in rows) + 1e-3
     m2 = min(abs(row['fs_max_post_err']) for row in rows) + 1e-3
-    return [
+    denominators = dict(mn, fs_min_err_floor=m1, fs_max_post_err_floor=m2)
+    _check_denominators(denominators, 'reportfs2.py')
+    scores = [
         sum([row[k] / mn[k] for k in keys]
             + [(abs(row['fs_min_err']) + 1e-3) / m1,
                (abs(row['fs_max_post_err']) + 1e-3) / m2]) / 5.0
         for row in rows
     ]
+    return dict(scores=scores, denominators=denominators)
 
 
 _TRIAL_TABLE_SPECS = {
@@ -144,18 +170,25 @@ def _reportfinal_scores(rows):
     fs_max_post_err is kept as a plain list aligned by position in
     `rows`, not a dict keyed by `trial_index`: that index is only unique
     within one source file, and calfs4's and calfs3's own rows collide
-    on it once combined (caught by the delivered-docx parity test)."""
+    on it once combined (caught by the delivered-docx parity test).
+
+    Returns {'scores': [...], 'denominators': {...}, 'fs_max_post_err':
+    [...]} -- same denominators shape/validation as _reportfs2_scores,
+    plus the per-row fs_max_post_err list the caller also displays."""
     keys = ('rmse_0-48', 'rmse_48-216', 'fs_rmse_0-216')
     fs_max_post_err = [row['fs_max_post'] - row['fs_max_post_gs'] for row in rows]
     mn = {k: min(row[k] for row in rows) for k in keys}
     m1 = min(abs(row['fs_min_err']) for row in rows) + 1e-3
     m2 = min(abs(e) for e in fs_max_post_err) + 1e-3
-    return [
+    denominators = dict(mn, fs_min_err_floor=m1, fs_max_post_err_floor=m2)
+    _check_denominators(denominators, 'reportfinal.py')
+    scores = [
         sum([row[k] / mn[k] for k in keys]
             + [(abs(row['fs_min_err']) + 1e-3) / m1,
                (abs(fs_max_post_err[i]) + 1e-3) / m2]) / 5.0
         for i, row in enumerate(rows)
-    ], fs_max_post_err
+    ]
+    return dict(scores=scores, denominators=denominators, fs_max_post_err=fs_max_post_err)
 
 
 def add_reportfinal_table_section(rep, package):
@@ -163,7 +196,8 @@ def add_reportfinal_table_section(rep, package):
     TraceError if calfs2_log.json/calfs3_log.json/calfs4_log.json are
     not all present (reportfinal.py's own subset needs all three)."""
     rows = _reportfinal_rows(package)
-    scores, fs_max_post_err = _reportfinal_scores(rows)
+    result = _reportfinal_scores(rows)
+    scores, fs_max_post_err = result['scores'], result['fs_max_post_err']
     best_i = min(range(len(rows)), key=lambda i: scores[i])
     best_row, best_score = rows[best_i], scores[best_i]
 
@@ -205,7 +239,7 @@ def add_trial_table_section(rep, package, source_file):
         raise TraceError(f'{source_file}: not present in this package (files_in_order='
                           f'{package["files_in_order"]!r}).')
     rows = package['files'][source_file]
-    scores = spec['score_fn'](rows)
+    scores = spec['score_fn'](rows)['scores']
     best_i = min(range(len(rows)), key=lambda i: scores[i])
     best_row, best_score = rows[best_i], scores[best_i]
 
@@ -219,6 +253,76 @@ def add_trial_table_section(rep, package, source_file):
     note = (f'Selected set (lowest {spec["score_label"]}): THS = {best_row["THS"]:.3f}, '
             f'm_w,min = {best_row["MW"]:.1e} kPa^-1, KS = {best_row["KS"]:.2f}.')
     rep.table(spec['header'], table_rows, spec['caption'], widths=spec['widths'], note=note)
+
+
+def build_score_companion_rows(package, source_files=TABLE_SUPPORTED_FILES, include_reportfinal=False):
+    """Pure (no output) helper returning one list of per-trial dicts --
+    the single shared source of score/identity data for BOTH the docx
+    table sections above (add_trial_table_section/add_reportfinal_
+    table_section) and build_and_save_trace_report's own JSON/CSV
+    companion export, so API and Word cannot drift (Codex's 448 review:
+    "use this same helper for DOCX and JSON/CSV").
+
+    Raises TraceError, before returning anything, for an unsupported
+    name in source_files, a requested-but-absent source file, or (via
+    the same score_fn/_reportfinal_scores calls the docx tables
+    themselves use) a zero/non-finite normalization denominator -- never
+    inventing a replacement epsilon.
+
+    Each returned dict: {'view', 'source_file', 'trial_index', 'score',
+    'score_formula', 'selected', 'denominators'}.
+      - `view` names which table/section this score belongs to: one of
+        `source_files`, or 'reportfinal' for the curated cross-file
+        subset.
+      - `source_file`/`trial_index` are that row's own true identity as
+        already stamped by validation.calibration_trace.normalize_trace_
+        file -- reusing the existing composite-ID fix from commit
+        0e9e55e (never a dict keyed by trial_index alone, which collides
+        once rows from different source files are combined).
+      - For the 'reportfinal' view, `source_file` can be a calfs2/calfs3/
+        calfs4 row that ALSO appears, with a DIFFERENT score, under its
+        own direct view in the same returned list: that is the two
+        reports' own genuine difference in method (reportfs2.py's score
+        over its own file vs. reportfinal.py's score over its own
+        curated cross-file subset), not an identity collision -- which
+        is exactly why `view` is itself part of this function's own row
+        identity, alongside (source_file, trial_index).
+      - `denominators` is the exact dict _reportfs2_scores/_reportfinal_
+        scores validated and divided by for this view, or None for a
+        view with no normalization at all (cal12_log.json/calfs_log.json
+        read J/Jfs straight from the log).
+      - This function only reads package['files']; the raw J/Jfs values
+        and the 43 recorded trial histories themselves are never
+        altered, copied-with-changes, or re-scored in place."""
+    unsupported = [name for name in source_files if name not in _TRIAL_TABLE_SPECS]
+    if unsupported:
+        raise TraceError('; '.join(_unsupported_file_message(name) for name in unsupported))
+    companion_rows = []
+    for source_file in source_files:
+        if source_file not in package['files']:
+            raise TraceError(f'{source_file}: not present in this package (files_in_order='
+                              f'{package["files_in_order"]!r}).')
+        spec = _TRIAL_TABLE_SPECS[source_file]
+        rows = package['files'][source_file]
+        result = spec['score_fn'](rows)
+        scores = result['scores']
+        best_i = min(range(len(rows)), key=lambda i: scores[i])
+        for i, (row, score) in enumerate(zip(rows, scores)):
+            companion_rows.append(dict(
+                view=source_file, source_file=row['source_file'], trial_index=row['trial_index'],
+                score=score, score_formula=spec['score_label'], selected=(i == best_i),
+                denominators=result['denominators']))
+    if include_reportfinal:
+        rows = _reportfinal_rows(package)
+        result = _reportfinal_scores(rows)
+        scores = result['scores']
+        best_i = min(range(len(rows)), key=lambda i: scores[i])
+        for i, (row, score) in enumerate(zip(rows, scores)):
+            companion_rows.append(dict(
+                view='reportfinal', source_file=row['source_file'], trial_index=row['trial_index'],
+                score=score, score_formula="reportfinal.py's own curated cross-file J",
+                selected=(i == best_i), denominators=result['denominators']))
+    return companion_rows
 
 
 def build_trial_tables_report(package, output_path, source_files=TABLE_SUPPORTED_FILES,
