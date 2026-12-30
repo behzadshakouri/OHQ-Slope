@@ -1,5 +1,6 @@
-"""Source-compatible A1 narrative report (the abstract plus sections
-1-6 so far).
+"""Source-compatible A1 narrative report (the abstract plus every
+section of the delivered report, 1-7, Data and code availability, and
+References).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -224,11 +225,10 @@ lazily-probed dependency at that layer exactly as openpyxl already is
 for the xlsx export) is now wired in too, closing the API/catalog/
 portal half of this gap alongside the report content itself.
 
-Discussion (Section 6) is now implemented too; conclusions (Section 7)
-and the references are NOT implemented yet and are left for a later
-tick, added into `build_report` once written, consistent with this
-project's one-piece-at-a-time practice for every other capability-
-coverage gap closed so far.
+Conclusions (Section 7), "Data and code availability" and the
+References are now implemented too, closing the delivered report's own
+author-function parity gap in full: every section it has is now
+reproduced, in true document order, in `build_report`.
 """
 import hashlib
 import json
@@ -1050,12 +1050,121 @@ def write_discussion_section(rep, history_rows, pooled=None, fs_protocol=None):
     rep.p(DISCUSSION_LIMITATIONS_TEXT)
 
 
+CONCLUSIONS_MODEL_STATEMENT = ('The model is a calibrated description of the test and should be '
+                                 'reported as such; its predictive validity requires independent test '
+                                 'data.')
+
+
+def _conclusions_bullets(by_sensor, pooled, fs_protocol):
+    """make_report.py's own four Conclusions bullets (non-A2 branch),
+    reproduced field for field. nfail_fit/npass_blind are derived here
+    the same way _pressure_fit_table_rows already thresholds NRMSE
+    (<= 15 %), not from a second, independently-named pass/fail flag --
+    make_report.py's own R['crit'][k]['pass_fit']/['pass_blind'] have
+    no equivalent field in this project's own by_sensor, so reusing the
+    one threshold check already established here is the only way to
+    avoid a second, possibly-diverging copy of it."""
+    fit = {s: by_sensor[s]['periods']['fit'] for s in SENSORS}
+    blind = {s: by_sensor[s]['periods']['held_out'] for s in SENSORS}
+    nfail_fit = [s for s in SENSORS if fit[s]['nrmse_pct'] is None or fit[s]['nrmse_pct'] > 15]
+    npass_blind = [s for s in SENSORS if blind[s]['nrmse_pct'] is not None and blind[s]['nrmse_pct'] <= 15]
+    fit_nse = [fit[s]['nse'] for s in SENSORS]
+    fsf, fsb = fs_protocol['by_period']['fit_0_26'], fs_protocol['by_period']['blind_20_26']
+
+    fail_clause = (', '.join(nfail_fit) + (' does not' if len(nfail_fit) == 1 else ' do not'))
+    pass_clause = (f' ({", ".join(npass_blind)})' if npass_blind else '')
+    return [
+        f'Goodness of fit (0\u201326 h): pooled pressure RMSE {f(pooled["fit"]["rmse"])} kPa; NSE '
+        f'{f(min(fit_nse))} to {f(max(fit_nse))} across sensors; {len(SENSORS) - len(nfail_fit)} of '
+        f'{len(SENSORS)} sensors meet NRMSE \u2264 15 % ({fail_clause}).',
+        f'Hold-out prediction (20\u201326 h): pooled pressure RMSE {f(pooled["held_out"]["rmse"])} kPa; '
+        f'{len(npass_blind)} of {len(SENSORS)} sensors meet the criterion{pass_clause}.',
+        f'Factor of safety: maximum relative error {f(fsf["max_rel_pct"], 1)} % (fit) and '
+        f'{f(fsb["max_rel_pct"], 1)} % (hold-out); RMSE {f(fsf["rmse"], 3)} and {f(fsb["rmse"], 3)}.',
+        CONCLUSIONS_MODEL_STATEMENT,
+    ]
+
+
+def write_conclusions_section(rep, history_rows, by_sensor=None, pooled=None, fs_protocol=None):
+    """Section 7 (Conclusions): make_report.py's own four bullets, read
+    live from the same by_sensor/pooled/fs_protocol every earlier
+    section already shares -- no new statistic. `by_sensor`/`pooled`/
+    `fs_protocol` each default to one fresh call, exactly as every
+    other section's own defaults do.
+    """
+    if by_sensor is None:
+        by_sensor = sensor_period_statistics(history_rows)
+    if pooled is None:
+        pooled = pooled_rmse_statistics(history_rows)
+    if fs_protocol is None:
+        fs_protocol = source_fs_protocol(history_rows)
+
+    rep.h1('7. Conclusions')
+    rep.bullets(_conclusions_bullets(by_sensor, pooled, fs_protocol))
+
+
+# make_report.py's own closing "Data and code availability" paragraph,
+# rewritten exactly as Section 1's own closing paragraph already was
+# (see write_introduction) to describe this project's own validation
+# package rather than the originally-delivered A1_validated_code/
+# validate.py/run_A1.py -- those are not what produced this report.
+# The workbook's contents sentence is reproduced verbatim: confirmed
+# against a1_workbook.py's own SHEETS tuple (Info, Parameters,
+# Pressure_timeseries, Pressure_statistics, Criterion_15pct,
+# Onset_peak_final, FS_timeseries, FS_statistics, Charts) that every
+# item it claims is genuinely there.
+DATA_AVAILABILITY_TEXT = (
+    "All numbers, tables and figures in this report were generated by this project's own validation "
+    'package (validation/a1_hydrology_protocol.py, a1_fs_protocol.py, a1_workbook.py and '
+    'a1_narrative_report.py). The workbook validation_data.xlsx contains the parameter sets, the time '
+    'series of the measurements, the fit and the hold-out model, all residuals and statistics, the '
+    'onset/peak table, the factor-of-safety series and statistics, and native Excel charts.')
+
+
+def write_data_availability_section(rep):
+    """"Data and code availability". No computed value, so this needs
+    no protocol/report argument at all -- the same reason write_
+    introduction needs none."""
+    rep.h1('Data and code availability')
+    rep.p(DATA_AVAILABILITY_TEXT)
+
+
+# make_report.py's own References list, verbatim -- static bibliographic
+# citations, nothing to compute or rewrite.
+REFERENCES = (
+    'Celia MA, Bouloutas ET, Zarba RL (1990) A general mass-conservative numerical solution for the '
+    'unsaturated flow equation. Water Resour Res 26(7):1483\u20131496.',
+    'Hansen N, Ostermeier A (2001) Completely derandomized self-adaptation in evolution strategies. '
+    'Evol Comput 9(2):159\u2013195.',
+    'Iverson RM (2000) Landslide triggering by rain infiltration. Water Resour Res 36(7):1897\u20131910.',
+    'K\u00fcnsch HR (1989) The jackknife and the bootstrap for general stationary observations. Ann '
+    'Stat 17(3):1217\u20131241.',
+    'Nash JE, Sutcliffe JV (1970) River flow forecasting through conceptual models, part I. J Hydrol '
+    '10(3):282\u2013290.',
+    'Newmark NM (1965) Effects of earthquakes on dams and embankments. G\u00e9otechnique 15(2):139\u2013160.',
+    'Shapiro SS, Wilk MB (1965) An analysis of variance test for normality (complete samples). '
+    'Biometrika 52(3\u20134):591\u2013611.',
+    'van Genuchten MT (1980) A closed-form equation for predicting the hydraulic conductivity of '
+    'unsaturated soils. Soil Sci Soc Am J 44(5):892\u2013898.',
+    'Xu J, Ueda K, Uzuoka R (2022) Evaluation of failure of slopes with shaking-induced cracks in '
+    'response to rainfall. Landslides 19:119\u2013136. doi:10.1007/s10346-021-01734-1',
+)
+
+
+def write_references_section(rep):
+    """References. rep.refs() writes its own 'References' heading
+    (a1_report_lib.Rep.refs's own first line), so this needs no
+    separate rep.h1() call first."""
+    rep.refs(REFERENCES)
+
+
 def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
                   fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None):
-    """The report assembler: every section written in this module so far
-    (Sections 1-6), composed into ONE saved .docx, in true document
-    order -- the single entry point Codex's review asked for in place of
-    one-off, test-only compositions per section.
+    """The report assembler: every section of the delivered report
+    (1-7, Data and code availability, References), composed into ONE
+    saved .docx, in true document order -- the single entry point
+    Codex's review asked for in place of one-off, test-only
+    compositions per section.
 
     Preflight, before anything is written: history_rows' identity is
     checked against the one reference run write_numerical_model_
@@ -1123,11 +1232,10 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     YYYY); pass the source run's own date for a reproducible,
     job-bound report instead.
 
-    Conclusions, references and any closing appendix are NOT written
-    yet (see the module docstring) and so are not in this function yet
-    either; each will be added here, in order, as it is implemented --
-    this function is meant to keep growing in place, not to be
-    replaced by a new one.
+    Every section of the delivered report is now implemented, in true
+    document order, ending at References (a1_report_lib.Rep.refs's own
+    terminal heading) -- there is no further closing appendix in the
+    source this function would still need to grow into.
 
     Propagates whatever the preflight checks raise (require_docx's
     ValueError if the optional python-docx package is not installed,
@@ -1171,6 +1279,9 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=fs_protocol)
     write_paper_comparison_section(rep, history_rows, by_sensor=by_sensor, fs_protocol=fs_protocol)
     write_discussion_section(rep, history_rows, pooled=pooled, fs_protocol=fs_protocol)
+    write_conclusions_section(rep, history_rows, by_sensor=by_sensor, pooled=pooled, fs_protocol=fs_protocol)
+    write_data_availability_section(rep)
+    write_references_section(rep)
 
     path = output_dir / 'a1_narrative_report.docx'
     rep.save(path)

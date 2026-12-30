@@ -56,7 +56,7 @@ class WritePublicReportTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             document = Document(str(path))
         headings = [p.text for p in document.paragraphs
-                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.', '6.'))]
+                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.', '6.', '7.'))]
         self.assertEqual(headings, [
             '1. Introduction and objective', '2. Reference experiment and data', '2.1 Test configuration',
             '2.2 Digitised data', '3. Numerical model and calibration',
@@ -64,7 +64,12 @@ class WritePublicReportTests(unittest.TestCase):
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
             '5.3 Statistical diagnostics', '5.4 Factor of safety',
-            '5.5 Comparison with quantities reported by Xu et al. (2022)', '6. Discussion'])
+            '5.5 Comparison with quantities reported by Xu et al. (2022)', '6. Discussion',
+            '7. Conclusions'])
+        all_headings = [p.text for p in document.paragraphs
+                         if p.style.name.startswith('Heading') or p.text == 'References']
+        self.assertIn('Data and code availability', all_headings)
+        self.assertIn('References', all_headings)
         self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
         # The configured analytical comparison must reach the FS table (Table 7, second-to-last --

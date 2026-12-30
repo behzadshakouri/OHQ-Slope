@@ -22,14 +22,15 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 pooled_rmse_statistics, sensor_period_statistics,
                                                 source_hydrology_protocol)
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS,
-                                             MASS_BALANCE_ERROR, SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES,
-                                             SUBTITLE, TITLE, _history_identity,
+                                             MASS_BALANCE_ERROR, REFERENCES, SENSOR_COORDINATES_M,
+                                             SENSOR_POSITION_NOTES, SUBTITLE, TITLE, _history_identity,
                                              _REFERENCE_RUN_HISTORY_IDENTITY, _require_reference_run_identity,
                                              build_report, write_abstract, write_characteristic_times_section,
+                                             write_conclusions_section, write_data_availability_section,
                                              write_discussion_section, write_factor_of_safety_section,
                                              write_introduction, write_numerical_model_section,
                                              write_paper_comparison_section, write_reference_data_section,
-                                             write_results_pressure_fit_section,
+                                             write_references_section, write_results_pressure_fit_section,
                                              write_statistical_diagnostics_section,
                                              write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
@@ -128,6 +129,36 @@ def _build_discussion_document(rows, pooled=None, fs_protocol=None):
     write_discussion_section(rep, rows, pooled=pooled, fs_protocol=fs_protocol)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'section6_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_conclusions_document(rows, by_sensor=None, pooled=None, fs_protocol=None):
+    """write_conclusions_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_conclusions_section(rep, rows, by_sensor=by_sensor, pooled=pooled, fs_protocol=fs_protocol)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section7_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_data_availability_document():
+    """write_data_availability_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_data_availability_section(rep)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'data_availability_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_references_document():
+    """write_references_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_references_section(rep)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'references_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -1235,11 +1266,158 @@ class DiscussionSectionTests(unittest.TestCase):
         self.assertIn('7 free parameters', against.text)
 
 
+class ConclusionsSectionTests(unittest.TestCase):
+    """write_conclusions_section (Section 7) -- the four bullets
+    (goodness of fit, hold-out, factor of safety, closing statement),
+    checked against the delivered report's own text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _bullets(self, document):
+        return [p for p in document.paragraphs if p.style.name == 'List Bullet']
+
+    def test_heading_present(self):
+        document = _build_conclusions_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('7. Conclusions', text)
+
+    def test_adds_no_table_or_figure(self):
+        document = _build_conclusions_document(self.rows)
+        self.assertEqual(len(document.tables), 0)
+        self.assertEqual(len(document.inline_shapes), 0)
+
+    def test_matches_the_delivered_reports_own_four_bullets_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = [
+            next(l.strip() for l in lines if l.startswith('Goodness of fit')),
+            next(l.strip() for l in lines if l.startswith('Hold-out prediction')),
+            next(l.strip() for l in lines if l.startswith('Factor of safety:')),
+            next(l.strip() for l in lines if l.startswith('The model is a calibrated')),
+        ]
+        bullets = [p.text for p in self._bullets(_build_conclusions_document(self.rows))]
+        self.assertEqual(bullets, expected)
+
+    def test_cross_checks_against_independently_called_statistics(self):
+        """Cross-check against SEPARATE calls to the three protocol
+        functions (not the ones write_conclusions_section makes
+        internally), confirming the two can never silently diverge."""
+        by_sensor = sensor_period_statistics(self.rows)
+        pooled = pooled_rmse_statistics(self.rows)
+        fs_protocol = source_fs_protocol(self.rows)
+        bullets = [p.text for p in self._bullets(_build_conclusions_document(self.rows))]
+        self.assertIn(f(pooled['fit']['rmse']), bullets[0])
+        self.assertIn(f(pooled['held_out']['rmse']), bullets[1])
+        fsf = fs_protocol['by_period']['fit_0_26']
+        fsb = fs_protocol['by_period']['blind_20_26']
+        self.assertIn(f(fsf['max_rel_pct'], 1), bullets[2])
+        self.assertIn(f(fsb['max_rel_pct'], 1), bullets[2])
+        self.assertIn(f(fsf['rmse'], 3), bullets[2])
+        self.assertIn(f(fsb['rmse'], 3), bullets[2])
+        min_nse = f(min(by_sensor[s]['periods']['fit']['nse'] for s in SENSORS))
+        max_nse = f(max(by_sensor[s]['periods']['fit']['nse'] for s in SENSORS))
+        self.assertIn(min_nse, bullets[0])
+        self.assertIn(max_nse, bullets[0])
+
+    def test_a_mutated_rmse_changes_the_matching_bullet(self):
+        """Non-tautological: perturbing one already-computed pooled RMSE
+        (not re-deriving it) must change only its own bullet, confirming
+        both are read live rather than copied."""
+        mutated_pooled = copy.deepcopy(pooled_rmse_statistics(self.rows))
+        mutated_pooled['fit']['rmse'] = 9.87
+        bullets = [p.text for p in self._bullets(_build_conclusions_document(self.rows,
+                                                                               pooled=mutated_pooled))]
+        self.assertIn('9.87', bullets[0])
+        self.assertNotIn('9.87', bullets[1])
+
+    def test_sensor_pass_fail_lists_are_derived_not_hardcoded(self):
+        """Non-tautological: mutating one sensor's NRMSE in by_sensor
+        across the 15 % threshold must change which sensor is named as
+        failing/passing, confirming nfail_fit/npass_blind are genuinely
+        thresholded from by_sensor rather than copied from
+        make_report.py's own R['crit'][k]['pass_fit']/['pass_blind'],
+        which has no equivalent field in this project's own data."""
+        by_sensor = copy.deepcopy(sensor_period_statistics(self.rows))
+        by_sensor['P3']['periods']['fit']['nrmse_pct'] = 99.0
+        bullets = [p.text for p in self._bullets(_build_conclusions_document(self.rows,
+                                                                               by_sensor=by_sensor))]
+        self.assertIn('P2, P3 do not', bullets[0])
+
+        by_sensor = copy.deepcopy(sensor_period_statistics(self.rows))
+        by_sensor['P2']['periods']['held_out']['nrmse_pct'] = 1.0
+        bullets = [p.text for p in self._bullets(_build_conclusions_document(self.rows,
+                                                                               by_sensor=by_sensor))]
+        self.assertIn('2 of 4 sensors meet the criterion (P2, P5)', bullets[1])
+
+
+class DataAvailabilitySectionTests(unittest.TestCase):
+    """write_data_availability_section -- no computed value, so this
+    needs no protocol argument; checks the rewritten (not copied)
+    software/workbook description is internally accurate."""
+
+    def test_heading_and_paragraph_present(self):
+        document = _build_data_availability_document()
+        self.assertEqual(len(document.tables), 0)
+        self.assertEqual(len(document.inline_shapes), 0)
+        text = _all_text(document)
+        self.assertIn('Data and code availability', text)
+        self.assertIn('validation_data.xlsx', text)
+
+    def test_names_this_projects_own_modules_not_the_delivered_packages(self):
+        """Deliberately diverges from make_report.py's own literal
+        ('A1_validated_code'/'validate.py'/'run_A1.py'/
+        'A1_validation_data.xlsx'), the same way write_introduction's
+        own closing paragraph already does -- those scripts did not
+        produce this report."""
+        document = _build_data_availability_document()
+        text = _all_text(document)
+        self.assertIn('a1_narrative_report.py', text)
+        self.assertNotIn('A1_validated_code', text)
+        self.assertNotIn('validate.py', text)
+
+    def test_workbook_contents_claim_matches_a1_workbook_pys_own_sheets(self):
+        from validation.a1_workbook import SHEETS
+        document = _build_data_availability_document()
+        text = _all_text(document)
+        for claim, sheet in (('parameter sets', 'Parameters'), ('onset/peak table', 'Onset_peak_final'),
+                              ('native Excel charts', 'Charts')):
+            self.assertIn(claim, text)
+            self.assertIn(sheet, SHEETS)
+
+
+class ReferencesSectionTests(unittest.TestCase):
+    """write_references_section -- make_report.py's own 9-entry
+    bibliography, reproduced verbatim (static citations, nothing to
+    compute)."""
+
+    def test_heading_present_once(self):
+        document = _build_references_document()
+        headings = [p.text for p in document.paragraphs if p.text == 'References']
+        self.assertEqual(len(headings), 1)
+
+    def test_all_nine_references_present_in_order(self):
+        document = _build_references_document()
+        heading_index = next(i for i, p in enumerate(document.paragraphs) if p.text == 'References')
+        body = [p.text for p in document.paragraphs[heading_index + 1:]]
+        self.assertEqual(body, list(REFERENCES))
+
+    def test_matches_the_delivered_reports_own_references_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        start = lines.index('References') + 1
+        expected = [l.strip() for l in lines[start:start + len(REFERENCES)]]
+        self.assertEqual(list(REFERENCES), expected)
+
+
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
 class BuildReportTests(unittest.TestCase):
-    """build_report -- the one assembler composing every section written
-    so far (1-5.4) into a single saved .docx, per Codex's review asking
-    for one shared entry point rather than per-section test-only
+    """build_report -- the one assembler composing every section of the
+    delivered report into a single saved .docx, per Codex's review
+    asking for one shared entry point rather than per-section test-only
     compositions."""
 
     @classmethod
@@ -1252,7 +1430,7 @@ class BuildReportTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             document = Document(str(path))
         headings = [p.text for p in document.paragraphs
-                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.', '6.'))]
+                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.', '6.', '7.'))]
         self.assertEqual(headings, [
             '1. Introduction and objective', '2. Reference experiment and data', '2.1 Test configuration',
             '2.2 Digitised data', '3. Numerical model and calibration',
@@ -1260,7 +1438,14 @@ class BuildReportTests(unittest.TestCase):
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
             '5.3 Statistical diagnostics', '5.4 Factor of safety',
-            '5.5 Comparison with quantities reported by Xu et al. (2022)', '6. Discussion'])
+            '5.5 Comparison with quantities reported by Xu et al. (2022)', '6. Discussion',
+            '7. Conclusions'])
+        # Unnumbered closing headings, checked separately since the
+        # digit-prefix filter above does not capture them.
+        all_headings = [p.text for p in document.paragraphs
+                         if p.style.name.startswith('Heading') or p.text == 'References']
+        self.assertIn('Data and code availability', all_headings)
+        self.assertIn('References', all_headings)
         self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
 
