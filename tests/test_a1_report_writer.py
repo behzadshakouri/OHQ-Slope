@@ -100,6 +100,28 @@ class WritePublicReportTests(unittest.TestCase):
         for criterion in summary['known_failing_source_criteria']:
             self.assertIn(criterion, texts[frontmatter_idx])
 
+    def test_uses_the_verified_context_parameters_not_the_hardcoded_constant(self):
+        """Non-tautological: write_public_report now threads
+        context['parameters'] (load_report_context's own independently
+        -verified snapshot: hash, candidate_u, parameters_match) through
+        to build_report, rather than letting Table 2/Section 3.1 fall
+        back to a1_narrative_report's own CALIBRATED_PARAMETERS constant
+        -- Codex's 17:15 review. Corrupting that constant and confirming
+        the rendered table is unaffected proves it is no longer even
+        read on this path."""
+        from validation.a1_narrative_report import CALIBRATED_PARAMETERS, FIT_VARIANT
+        from validation.a1_report_context import load_report_context
+        from validation.a1_report_lib import f
+        expected_ks = f(load_report_context(self.report)['parameters'][FIT_VARIANT]['Ks'] * 1000, 1)
+        corrupted = {k: dict(v) for k, v in CALIBRATED_PARAMETERS.items()}
+        corrupted[FIT_VARIANT] = dict(corrupted[FIT_VARIANT], Ks=999.0)
+        with mock.patch.dict('validation.a1_narrative_report.CALIBRATED_PARAMETERS', corrupted):
+            with TemporaryDirectory() as tmp:
+                path = write_public_report(self.report, Path(tmp) / 'out', date='30 December 2026')
+                document = Document(str(path))
+        self.assertEqual(document.tables[1].rows[1].cells[1].text, expected_ks)
+        self.assertNotEqual(document.tables[1].rows[1].cells[1].text, '999000.0')
+
     def test_never_calls_the_seeded_scorers_again(self):
         """context['hydrology_protocol']/['fs_protocol'] (already verified
         by load_report_context) must be passed straight through to

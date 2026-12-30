@@ -49,8 +49,16 @@ def write_public_report(report, output_dir, date=None):
     acceptance verdict as a frontmatter notice before the Abstract --
     Codex's own "root FAIL frontmatter" item. See that parameter's own
     docstring in a1_narrative_report.py.
+
+    context['parameters'] (likewise captured but previously discarded
+    here, leaving Table 2/Section 3.1 to build_report's own CALIBRATED_
+    PARAMETERS constant) is now passed through too -- load_report_
+    context has already independently verified this exact snapshot
+    (hash, candidate_u, parameters_match), which is a stronger
+    provenance basis than the constant's own history-identity check
+    alone. Per Codex's 17:15 review.
     """
     context = load_report_context(report)
     return build_report(context['history_rows'], output_dir, source=context['run'], date=date,
                          protocol=context['hydrology_protocol'], fs_protocol=context['fs_protocol'],
-                         scientific_summary=context['scientific_summary'])
+                         scientific_summary=context['scientific_summary'], parameters=context['parameters'])
