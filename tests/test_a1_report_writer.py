@@ -63,11 +63,13 @@ class WritePublicReportTests(unittest.TestCase):
             '3.1 Governing equations and discretisation', '3.2 Factor of safety and seismic module',
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
-            '5.3 Statistical diagnostics', '5.4 Factor of safety'])
-        self.assertEqual(len(document.tables), 7)
+            '5.3 Statistical diagnostics', '5.4 Factor of safety',
+            '5.5 Comparison with quantities reported by Xu et al. (2022)'])
+        self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
-        # The configured analytical comparison must reach the FS table as its optional 5th row.
-        fs_table_text = '\n'.join(cell.text for row in document.tables[-1].rows for cell in row.cells)
+        # The configured analytical comparison must reach the FS table (Table 7, second-to-last --
+        # Table 8/Section 5.5 is now the last one) as its optional 5th row.
+        fs_table_text = '\n'.join(cell.text for row in document.tables[-2].rows for cell in row.cells)
         self.assertIn("Authors\u2019 analytical solution", fs_table_text)
 
     def test_never_calls_the_seeded_scorers_again(self):

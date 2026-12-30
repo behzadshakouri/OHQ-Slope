@@ -9,18 +9,13 @@ validation.a1_narrative_report (Word rendering from already-resolved/
 supplied inputs; it has no notion of a "workflow report" at all). Each
 keeps its own single responsibility; this module is only the glue.
 
-NOT YET wired into a1_archived_workflow.build_and_save_report, the
-CLI, the shared API or the portal -- that is a separate, larger bounded
-task (Codex's own 404/414 review's step 4), gated on a genuine
-prerequisite this module does not resolve: a1_report_lib.py currently
-imports python-docx eagerly, documented in its own docstring as safe
-only because "nothing on backend.server's own import chain reaches
-this module today." The moment write_public_report is imported from
-a1_archived_workflow.py (which backend.server does import), that
-assumption breaks, and python-docx must become a lazily-probed optional
-dependency there first, exactly as openpyxl already is for the xlsx
-export (case_report._load_openpyxl's own pattern) -- left for that
-later tick, not attempted here.
+Wired into a1_archived_workflow.build_and_save_report, the CLI, the
+shared API and the portal (Codex's own 404/414 review's step 4,
+closed): python-docx is now a lazily-probed optional dependency in
+a1_report_lib.py (require_docx, mirroring case_report._load_openpyxl's
+own pattern for openpyxl/xlsx), so importing this module -- and the
+rest of its chain, up to backend.server -- never requires python-docx
+to be installed; only actually calling write_public_report does.
 """
 from validation.a1_narrative_report import build_report
 from validation.a1_report_context import load_report_context

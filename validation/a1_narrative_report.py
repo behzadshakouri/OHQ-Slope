@@ -1,5 +1,5 @@
 """Source-compatible A1 narrative report (the abstract plus sections
-1-4 and part of 5 (5.1-5.4) so far).
+1-4 and all of 5 (5.1-5.5) so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -217,14 +217,14 @@ model_section/write_statistical_diagnostics_section), and creates its
 output directory with `external_cases.new_output` -- refusing an
 already-existing target or one overlapping a given source tree --
 rather than a bare `mkdir(exist_ok=True)` that could silently overwrite
-a prior report. `build_report` is where a future tick will wire in the
-strict, default-False optional Word-report export through the archived
-workflow/API/portal, matching the already-accepted xlsx opt-in's own
-pattern -- keeping python-docx an optional, lazily-probed dependency at
-that layer, exactly as openpyxl already is for the xlsx export.
+a prior report. The strict, default-False optional Word-report export
+through the archived workflow/API/portal (matching the already-
+accepted xlsx opt-in's own pattern, with python-docx kept an optional,
+lazily-probed dependency at that layer exactly as openpyxl already is
+for the xlsx export) is now wired in too, closing the API/catalog/
+portal half of this gap alongside the report content itself.
 
-Section 5.5 (comparison with quantities reported by Xu et al.),
-discussion, conclusions (Sections 6-7) and the references are NOT
+Discussion, conclusions (Sections 6-7) and the references are NOT
 implemented yet; each needs materially more data-wiring and is left for
 a later tick, added into `build_report` once written, consistent with
 this project's one-piece-at-a-time practice for every other
@@ -307,6 +307,18 @@ CALIBRATED_PARAMETERS = {
 # does, with Python's native scientific notation, not the f() helper
 # (the source bypasses its own f() for this one value too).
 MASS_BALANCE_ERROR = {FIT_VARIANT: -1.4374931000729621e-06, CAL_HELD_OUT_VARIANT: -2.637871642979498e-06}
+
+# make_report.py's own hardcoded approximate values for test A1 (its
+# non-A2 crows branch), read directly from the paper's text/figures --
+# not reproducible from any digitised or modelled data this project
+# has, so kept as static text, same provenance pattern as
+# SENSOR_COORDINATES_M/CALIBRATED_PARAMETERS above. Used only by Table
+# 8 (write_paper_comparison_section). P2/P3 are named directly because
+# the paper's own text discusses exactly these two sensors this way --
+# not a generic per-sensor table like Table 6's.
+PAPER_TEXT_P3_ONSET_H = '\u2248 13'
+PAPER_TEXT_P2_ONSET_H = '\u2248 17'
+PAPER_TEXT_FS_AT_FAILURE = '\u2248 1.22 (Fig. 15)'
 
 # Per Codex's 390 review, item 4: CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR
 # above are valid for exactly one archived reference run -- Progress/
@@ -910,10 +922,70 @@ def write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=No
     rep.p(text)
 
 
+PAPER_COMPARISON_TABLE_HEADER = ['Quantity', 'Paper (text / figures)', 'Digitised data', 'Model (fit)']
+PAPER_COMPARISON_TABLE_WIDTHS = [6.6, 3.6, 2.8, 3.4]
+PAPER_COMPARISON_TABLE_ALIGN = ['left', 'center', 'center', 'center']
+PAPER_COMPARISON_TABLE_NOTE = ('Onset = time at which the pressure exceeds 0.5 kPa in the digitised or '
+                                 'modelled record; the paper\u2019s approximate values are read from its text '
+                                 'and figures, and differ from the digitised onsets because of the threshold '
+                                 'used.')
+
+
+def _paper_comparison_table_rows(onset, at_failure):
+    """Table 8's own three rows: make_report.py's crows (non-A2 branch)
+    reproduced field-for-field. P2's 'Model (fit)' cell uses the same
+    None-aware formatting _characteristic_times_table_rows already uses
+    for this exact field, rather than make_report.py's own unconditional
+    literal 'none' -- equivalent for this run (onset['P2']['onset_model_h']
+    is None here too) but not silently wrong if it one day were not."""
+    p2_model = onset['P2']['onset_model_h']
+    return [
+        ['P3: positive pressure appears (h)', PAPER_TEXT_P3_ONSET_H,
+         f(onset['P3']['onset_meas_h'], 1), f(onset['P3']['onset_model_h'], 1)],
+        ['P2: onset (h)', PAPER_TEXT_P2_ONSET_H,
+         f(onset['P2']['onset_meas_h'], 1), f(p2_model, 1) if p2_model is not None else 'none'],
+        ['Landslide initiation (h); FS from Eq. 7', f'{f(at_failure["t"], 1)}; {PAPER_TEXT_FS_AT_FAILURE}',
+         f(at_failure['paper'], 2), f(at_failure['fit'], 2)],
+    ]
+
+
+def write_paper_comparison_section(rep, history_rows, by_sensor=None, fs_protocol=None):
+    """Section 5.5 (Comparison with quantities reported by Xu et al.
+    (2022)): one table, three rows, no closing paragraph -- the
+    delivered report's own Section 5.5 is exactly Table 8 plus its own
+    note, nothing else. Confirmed directly against the original .docx
+    (not just the .txt extraction): that note paragraph is 8.5pt, unlike
+    every other section's closing paragraph (regular body size), i.e. it
+    really is a table note, not a dropped/merged prose paragraph -- so
+    this uses rep.table's own note= kwarg rather than a separate rep.p()
+    call, the first use of that already-built parameter in this module
+    (every earlier section's closing text needed full-size body prose
+    instead).
+
+    `by_sensor`/`fs_protocol` each default to one fresh call
+    (sensor_period_statistics/source_fs_protocol) -- their own
+    onset_peak_u26 and fs_at_failure sub-dicts are exactly what every
+    cell needs; no new statistic, no dependence on the optional
+    analytical-solution comparison (fs_at_failure does not need it).
+    """
+    if by_sensor is None:
+        by_sensor = sensor_period_statistics(history_rows)
+    if fs_protocol is None:
+        fs_protocol = source_fs_protocol(history_rows)
+    onset = {sensor: by_sensor[sensor]['onset_peak_u26'] for sensor in ('P2', 'P3')}
+    at_failure = fs_protocol['fs_at_failure']
+
+    rep.h2('5.5 Comparison with quantities reported by Xu et al. (2022)')
+    rep.table(PAPER_COMPARISON_TABLE_HEADER, _paper_comparison_table_rows(onset, at_failure),
+              f'Test {CASE}: quantities reported by Xu et al. (2022) compared with the digitised data '
+              'and with the model.', widths=PAPER_COMPARISON_TABLE_WIDTHS, align=PAPER_COMPARISON_TABLE_ALIGN,
+              note=PAPER_COMPARISON_TABLE_NOTE)
+
+
 def build_report(history_rows, output_dir, source=None, date=None, protocol=None, pooled=None, fs0=None,
                   fs_periods=None, fs_protocol=None, analytical_csv=None, analytical_csv_expected_sha256=None):
     """The report assembler: every section written in this module so far
-    (Sections 1-5.4), composed into ONE saved .docx, in true document
+    (Sections 1-5.5), composed into ONE saved .docx, in true document
     order -- the single entry point Codex's review asked for in place of
     one-off, test-only compositions per section.
 
@@ -983,11 +1055,11 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     YYYY); pass the source run's own date for a reproducible,
     job-bound report instead.
 
-    Section 5.5, discussion, conclusions, references and any closing
-    appendix are NOT written yet (see the module docstring) and so are
-    not in this function yet either; each will be added here, in
-    order, as it is implemented -- this function is meant to keep
-    growing in place, not to be replaced by a new one.
+    Discussion, conclusions, references and any closing appendix are
+    NOT written yet (see the module docstring) and so are not in this
+    function yet either; each will be added here, in order, as it is
+    implemented -- this function is meant to keep growing in place, not
+    to be replaced by a new one.
 
     Propagates whatever the preflight checks raise (require_docx's
     ValueError if the optional python-docx package is not installed,
@@ -1029,6 +1101,7 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     write_characteristic_times_section(rep, history_rows, by_sensor=by_sensor)
     write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
     write_factor_of_safety_section(rep, history_rows, output_dir, fs_protocol=fs_protocol)
+    write_paper_comparison_section(rep, history_rows, by_sensor=by_sensor, fs_protocol=fs_protocol)
 
     path = output_dir / 'a1_narrative_report.docx'
     rep.save(path)

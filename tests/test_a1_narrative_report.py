@@ -27,7 +27,8 @@ from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORD
                                              _require_reference_run_identity, build_report, write_abstract,
                                              write_characteristic_times_section,
                                              write_factor_of_safety_section, write_introduction,
-                                             write_numerical_model_section, write_reference_data_section,
+                                             write_numerical_model_section, write_paper_comparison_section,
+                                             write_reference_data_section,
                                              write_results_pressure_fit_section,
                                              write_statistical_diagnostics_section,
                                              write_statistical_framework_section)
@@ -107,6 +108,16 @@ def _build_factor_of_safety_document(rows, fs_protocol=None, analytical_csv=None
                                          analytical_csv=analytical_csv,
                                          analytical_csv_expected_sha256=analytical_csv_expected_sha256)
         path = Path(tmp) / 'section5_4_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_paper_comparison_document(rows, by_sensor=None, fs_protocol=None):
+    """write_paper_comparison_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_paper_comparison_section(rep, rows, by_sensor=by_sensor, fs_protocol=fs_protocol)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section5_5_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -1038,6 +1049,100 @@ class FactorOfSafetySectionTests(unittest.TestCase):
 
 
 @unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class PaperComparisonSectionTests(unittest.TestCase):
+    """write_paper_comparison_section (Section 5.5) -- the one three-row
+    table (plus its own note, no separate closing paragraph) comparing
+    the paper's own reported quantities with the digitised data and the
+    model, checked against the delivered report's own Table 8 and note."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _table_rows(self, document):
+        return [[cell.text for cell in row.cells] for row in document.tables[-1].rows]
+
+    def _note(self, document):
+        return next(p.text for p in document.paragraphs if p.text.startswith('Onset = time at which'))
+
+    def test_heading_present(self):
+        document = _build_paper_comparison_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('5.5 Comparison with quantities reported by Xu et al. (2022)', text)
+
+    def test_matches_the_delivered_reports_own_table_8_exactly(self):
+        document = _build_paper_comparison_document(self.rows)
+        expected = [['Quantity', 'Paper (text / figures)', 'Digitised data', 'Model (fit)'],
+                    ['P3: positive pressure appears (h)', '\u2248 13', '15.7', '20.3'],
+                    ['P2: onset (h)', '\u2248 17', '24.3', 'none'],
+                    ['Landslide initiation (h); FS from Eq. 7', '23.1; \u2248 1.22 (Fig. 15)', '1.22', '1.23']]
+        self.assertEqual(self._table_rows(document), expected)
+
+    def test_no_separate_closing_paragraph_is_written(self):
+        """Per a1_report_lib.Rep.table's own note= kwarg: the note is a
+        table-note paragraph (8.5pt, confirmed against the original
+        .docx), not a second rep.p() body paragraph -- so this section
+        must add no extra paragraph beyond the heading/caption/note."""
+        document = _build_paper_comparison_document(self.rows)
+        note_runs = next(p.runs for p in document.paragraphs if p.text.startswith('Onset = time at which'))
+        self.assertEqual(note_runs[0].font.size.pt, 8.5)
+
+    def test_matches_the_delivered_reports_own_note_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = next(l.strip() for l in lines if l.startswith('Onset = time at which'))
+        document = _build_paper_comparison_document(self.rows)
+        self.assertEqual(self._note(document), expected)
+
+    def test_table_cross_references_are_correct_once_composed_after_earlier_sections(self):
+        rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+        write_reference_data_section(rep)
+        write_numerical_model_section(rep, self.rows)
+        with TemporaryDirectory() as tmp:
+            write_results_pressure_fit_section(rep, self.rows, Path(tmp) / 'figs')
+            write_characteristic_times_section(rep, self.rows)
+            write_factor_of_safety_section(rep, self.rows, Path(tmp) / 'figs')
+            write_paper_comparison_section(rep, self.rows)
+            path = Path(tmp) / 'composed.docx'
+            rep.save(path)
+            document = Document(str(path))
+        table_caption = next(p.text for p in document.paragraphs if p.text.startswith('Table 8. Test A1'))
+        self.assertTrue(table_caption.startswith('Table 8. '))
+
+    def test_a_mutated_onset_or_fs_value_changes_the_table(self):
+        """Non-tautological: perturbing one already-computed value (not
+        re-deriving it) in either by_sensor or fs_protocol must change
+        the rendered table, confirming both are read live rather than
+        copied from a second hardcoded source."""
+        mutated_by_sensor = copy.deepcopy(sensor_period_statistics(self.rows))
+        mutated_by_sensor['P3']['onset_peak_u26']['onset_meas_h'] = 77.0
+        mutated_rows = self._table_rows(_build_paper_comparison_document(self.rows,
+                                                                            by_sensor=mutated_by_sensor))
+        self.assertIn('77.0', mutated_rows[1])
+
+        mutated_fs_protocol = copy.deepcopy(source_fs_protocol(self.rows))
+        mutated_fs_protocol['fs_at_failure']['fit'] = 3.21
+        mutated_rows = self._table_rows(_build_paper_comparison_document(self.rows,
+                                                                            fs_protocol=mutated_fs_protocol))
+        self.assertIn('3.21', mutated_rows[3])
+
+    def test_cross_checks_against_independently_called_statistics(self):
+        """Cross-check against SEPARATE calls to sensor_period_statistics/
+        source_fs_protocol (not the ones write_paper_comparison_section
+        makes internally), confirming the two can never silently
+        diverge."""
+        by_sensor = sensor_period_statistics(self.rows)
+        fs_protocol = source_fs_protocol(self.rows)
+        rows = self._table_rows(_build_paper_comparison_document(self.rows))
+        self.assertEqual(rows[1][2], f(by_sensor['P3']['onset_peak_u26']['onset_meas_h'], 1))
+        self.assertEqual(rows[1][3], f(by_sensor['P3']['onset_peak_u26']['onset_model_h'], 1))
+        self.assertEqual(rows[2][2], f(by_sensor['P2']['onset_peak_u26']['onset_meas_h'], 1))
+        self.assertEqual(rows[3][2], f(fs_protocol['fs_at_failure']['paper'], 2))
+        self.assertEqual(rows[3][3], f(fs_protocol['fs_at_failure']['fit'], 2))
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
 class BuildReportTests(unittest.TestCase):
     """build_report -- the one assembler composing every section written
     so far (1-5.4) into a single saved .docx, per Codex's review asking
@@ -1061,8 +1166,9 @@ class BuildReportTests(unittest.TestCase):
             '3.1 Governing equations and discretisation', '3.2 Factor of safety and seismic module',
             '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
             '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
-            '5.3 Statistical diagnostics', '5.4 Factor of safety'])
-        self.assertEqual(len(document.tables), 7)
+            '5.3 Statistical diagnostics', '5.4 Factor of safety',
+            '5.5 Comparison with quantities reported by Xu et al. (2022)'])
+        self.assertEqual(len(document.tables), 8)
         self.assertEqual(len(document.inline_shapes), 6)
 
     def test_missing_python_docx_is_refused_clearly_before_any_output_is_created(self):

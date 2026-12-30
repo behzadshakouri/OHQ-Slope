@@ -999,7 +999,7 @@ class RealArchivedWorkflowTests(unittest.TestCase):
             document = Document(str(docx_path))
             self.assertEqual([p.text for p in document.paragraphs if p.style.name.startswith('Heading 1')][:2],
                               ['1. Introduction and objective', '2. Reference experiment and data'])
-            self.assertEqual(len(document.tables), 7)
+            self.assertEqual(len(document.tables), 8)
             self.assertEqual(len(document.inline_shapes), 6)
 
     def test_missing_python_docx_blocks_only_the_requested_report_before_output_created(self):
