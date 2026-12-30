@@ -27,7 +27,7 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from backend import archived_catalog
-from backend.server import ARCHIVE_ARTIFACTS, Jobs, handler_for
+from backend.server import ARCHIVE_ARTIFACTS, Jobs, archive_artifact_availability, handler_for
 from validation.a1_calibration_objective import decode_parameters
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
@@ -383,6 +383,81 @@ class SubmitDispatchTests(unittest.TestCase):
                     self.assertTrue((archive_dir / relative).is_file(), f'{artifact_id} ({relative}) missing')
                 self.assertEqual(result['artifact_locations']['hydrology_protocol'], 'hydrology_protocol/')
                 self.assertEqual(result['export_status']['fs_protocol'], 'exported')
+                # Codex 372 item 2: every artifact is genuinely present for a real,
+                # fully-completed job on a host where scipy is installed -- no
+                # entry reports available=False with no file missing.
+                for artifact_id, entry in result['archive_artifact_availability'].items():
+                    self.assertTrue(entry['available'], artifact_id)
+                    self.assertIsNone(entry['reason'], artifact_id)
+            finally:
+                jobs.close()
+
+
+class ArchiveArtifactAvailabilityTests(unittest.TestCase):
+    """archive_artifact_availability (Codex 372 item 2): unit-level cases the
+    full real-job test above cannot cheaply exercise (a missing file, and the
+    specific scipy-unavailable reason)."""
+
+    def test_a_present_file_is_available_with_no_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_dir = Path(tmp)
+            (archive_dir / 'workflow_summary.md').write_text('x')
+            availability = archive_artifact_availability(archive_dir, {})
+            self.assertEqual(availability['summary'], dict(available=True, reason=None))
+
+    def test_a_missing_file_is_unavailable_with_a_generic_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            availability = archive_artifact_availability(Path(tmp), {})
+            self.assertFalse(availability['summary']['available'])
+            self.assertEqual(availability['summary']['reason'], "Not present in this job's export.")
+
+    def test_missing_residual_normality_plot_reports_the_specific_scipy_reason_when_known(self):
+        report = dict(stage_reports=dict(hydrology_protocol=dict(
+            protocol=dict(pooled_fit_residual_normality=dict(available=False, reason='scipy is not installed')))))
+        with tempfile.TemporaryDirectory() as tmp:
+            availability = archive_artifact_availability(Path(tmp), report)
+            self.assertEqual(availability['residual_normality_plot'],
+                              dict(available=False, reason='scipy is not installed'))
+            # Every other missing entry still gets the generic reason -- the
+            # specific one is never applied beyond the one field it came from.
+            self.assertEqual(availability['metrics_plot']['reason'], "Not present in this job's export.")
+
+    def test_missing_residual_normality_plot_falls_back_to_the_generic_reason_when_no_stage_report(self):
+        # A hydrology_protocol stage_reports entry that is None (the stage
+        # itself failed) or simply absent must not crash this function --
+        # though per _execute_archived, a job in that state is never actually
+        # 'completed', so this specific combination is not reachable over
+        # HTTP; still guarded here since this function takes `report` as
+        # plain data, not a value whose shape it may assume.
+        for report in ({}, dict(stage_reports={}), dict(stage_reports=dict(hydrology_protocol=None))):
+            with tempfile.TemporaryDirectory() as tmp:
+                availability = archive_artifact_availability(Path(tmp), report)
+                self.assertEqual(availability['residual_normality_plot']['reason'], "Not present in this job's export.")
+
+    def test_real_job_with_scipy_blocked_reports_the_specific_reason_over_http(self):
+        # Rather than only unit-testing the helper, confirms the specific
+        # reason actually reaches a real completed job's own result.json --
+        # scipy blocked for this one submit+execute, using last tick's own
+        # verified sys.modules-based blocking technique (robust even with
+        # scipy already cached from an earlier test in this same process).
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = archived_catalog.load_catalog(REAL_CATALOG)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            try:
+                with mock.patch.dict('sys.modules', {'scipy': None, 'scipy.stats': None}):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+                    deadline = time.monotonic() + 60
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                item = jobs.get(job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                result = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                availability = result['archive_artifact_availability']
+                self.assertFalse(availability['residual_normality_plot']['available'])
+                self.assertIn('scipy', availability['residual_normality_plot']['reason'])
+                # Every other figure (no scipy dependency) is unaffected.
+                for artifact_id in ('sensor_residuals_plot', 'metrics_plot', 'parity_plot', 'pressure_plot'):
+                    self.assertTrue(availability[artifact_id]['available'], artifact_id)
             finally:
                 jobs.close()
 

@@ -42,15 +42,51 @@ ARCHIVE_ARTIFACTS = {
     # the entries above. residual_normality_plot is the one entry that can be
     # legitimately absent on an otherwise-completed job (scipy unavailable on
     # this host) -- never a false 200/broken image, since the is_file() check
-    # below already 404s a genuinely-missing artifact; a per-job availability
-    # manifest the frontend can consult ahead of fetching (so it shows an
-    # explicit "unavailable, scipy missing" message rather than a dead link)
-    # is a separate, not-yet-built piece of this same portal-delivery task.
+    # below already 404s a genuinely-missing artifact. See
+    # _archive_artifact_availability for the per-job availability manifest the
+    # frontend consults ahead of fetching, so it shows an explicit
+    # "unavailable" message (with a reason, where one is cheaply known) rather
+    # than a dead link.
     'residual_normality_plot': ('hydrology_protocol/residual_normality_view.png', 'image/png'),
     'sensor_residuals_plot': ('hydrology_protocol/sensor_residuals_view.png', 'image/png'),
     'metrics_plot': ('hydrology_protocol/metrics_view.png', 'image/png'),
     'parity_plot': ('hydrology_protocol/parity_view.png', 'image/png'),
 }
+
+
+def archive_artifact_availability(archive_dir, report):
+    """Per-job artifact availability (Codex's 372 review, item 2): not every
+    completed archived_a1_audit job has every ARCHIVE_ARTIFACTS entry on
+    disk -- a job whose hydrology_protocol (or fs_protocol) stage itself
+    failed has none of that stage's figures at all (build_and_save_report
+    never calls that stage's own exporter when its software_stage_status
+    isn't 'ok' -- see a1_archived_workflow.build_and_save_report), and even
+    a job whose stage succeeded can still legitimately lack
+    residual_normality_plot specifically (scipy unavailable on this host --
+    see a1_hydrology_protocol.SCIPY_UNAVAILABLE_REASON). Computed once, here,
+    at export time from the SAME is_file() fact do_GET's own fixed-artifact
+    route already checks per request -- never a second, independently-
+    maintained source of truth, and never trusted FROM a client; this is
+    what callers may show ahead of fetching, not what gates fetching itself.
+    `report` is the top-level workflow report (run_workflow's own
+    stage_reports, as built_and_save_report returns it) -- used only to
+    recover a specific, already-computed reason for the one case where one
+    is cheaply known; every other unavailable entry gets a generic-but-
+    honest reason, never a fabricated specific one."""
+    hydrology_report = (report.get('stage_reports') or {}).get('hydrology_protocol') or {}
+    normality = (hydrology_report.get('protocol') or {}).get('pooled_fit_residual_normality') or {}
+    scipy_reason = normality.get('reason') if normality.get('available') is False else None
+    availability = {}
+    for artifact_id, (relative, _mime) in ARCHIVE_ARTIFACTS.items():
+        available = (archive_dir / relative).is_file()
+        if available:
+            reason = None
+        elif artifact_id == 'residual_normality_plot' and scipy_reason:
+            reason = scipy_reason
+        else:
+            reason = 'Not present in this job\'s export.'
+        availability[artifact_id] = dict(available=available, reason=reason)
+    return availability
 
 
 def no_symlink_path(root, *segments):
@@ -288,12 +324,19 @@ class Jobs:
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Running the archived-audit workflow and exporting its artifacts.',
                     progress=.3)
-        report, _ = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
+        report, archive_dir = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
         failed = {name: status for name, status in report['software_stage_status'].items()
                   if status['status'] != 'ok'}
         if failed:
             raise RuntimeError(f'Archived-audit stage(s) failed: {failed}')
-        return report
+        # Computed only on this, the genuine completed path -- a job that ends
+        # up anything other than 'completed' never has its archive/ routes
+        # served at all (do_GET's own state check), so there is no reachable
+        # "whole stage failed" case here to additionally account for: every
+        # unavailable entry below is the narrower, already-documented kind
+        # (e.g. scipy missing for residual_normality_plot, or a legacy job
+        # from before a given figure existed).
+        return dict(report, archive_artifact_availability=archive_artifact_availability(archive_dir, report))
 
     def cancel(self, job_id):
         with self.lock:
