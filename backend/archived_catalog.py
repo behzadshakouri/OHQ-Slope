@@ -17,23 +17,31 @@ refusal to accept raw solver controls from a request). The catalog is the
 only place a `run` path and its `workflow_config` are allowed to originate:
 an operator-maintained file, loaded at server startup, never a request body.
 
-Two kinds of trust are kept separate on purpose:
+Three kinds of trust are kept separate on purpose:
   - STRUCTURAL validity of the catalog file itself (schema, required keys,
-    no duplicate/malformed (case_id, run_id) pairs) -- checked once, here,
-    at `load_catalog` time.
+    a documented ID grammar, a real sha256-shaped digest, no duplicate/
+    malformed (case_id, run_id) pairs) -- checked once, here, at
+    `load_catalog` time.
   - CURRENCY of a registered entry against the actual run on disk -- checked
     EVERY time that entry is resolved (`resolve_entry`), by independently
     re-hashing history.csv (via the already-accepted `validation.case_report
     .load_run`, the same check `run_workflow` repeats internally) against the
     hash the catalog recorded when the entry was registered. A run that has
     changed since registration is refused, not silently substituted.
-This module deliberately does NOT duplicate `a1_archived_workflow`'s own
-`_validate_config` (calibration_stages key/binding checks): that is a
-private detail of an already-accepted module, and calling `run_workflow`
-itself (by a future job-dispatch tick, or by this module's own tests against
-the real registered entry) exercises it for free the moment a resolved
-config is actually used -- reinventing it here would risk drifting out of
-sync with the one accepted implementation.
+  - PREFLIGHT shape validity of the embedded workflow_config -- also checked
+    at every `resolve_entry`, by calling `a1_archived_workflow.validate_config`
+    (a pure, side-effect-free check: no file I/O, no stage execution, no
+    scoring). Per Codex's 324 review, a catalog entry whose workflow_config is
+    missing a calibration stage or carries an unsupported key (seismic_load
+    included) must never be reported available -- it would only fail later,
+    when a job finally tried to run it. This module does NOT duplicate that
+    validator's own logic (it was made public by this same tick specifically
+    so this reuse does not require reimplementing it, per Codex's suggestion)
+    -- reinventing it here would risk drifting out of sync with the one
+    accepted implementation. `run_workflow` still performs its own call to
+    the same function when a job actually runs; this is deliberate redundancy
+    (preflight at listing/resolution time, enforcement again at execution
+    time), not a second, different check.
 
 The catalog's own `case_id`/`run_id` are OPERATOR-CHOSEN SELECTOR keys (what
 a browser will eventually name), independent of `workflow_config['case_id']`,
@@ -45,13 +53,24 @@ default) so a mismatch is caught here, at resolution, with a clear catalog-
 specific message, before any stage runs.
 """
 import json
+import re
 from pathlib import Path
 
+from validation.a1_archived_workflow import validate_config
 from validation.case_report import load_run
 
 CATALOG_SCHEMA = 'ohq-slope.archived-case-catalog.v1'
 _TOP_LEVEL_KEYS = {'schema', 'cases'}
 _ENTRY_KEYS = {'case_id', 'run_id', 'label', 'run', 'expected_history_sha256', 'workflow_config'}
+# Codex 324: a documented, bounded selector grammar -- alphanumeric first
+# character, then alphanumeric/underscore/hyphen/dot, 1-64 characters total.
+# No slash (path-shaped), no whitespace/control character, no leading dot/
+# dash/underscore (so a traversal-shaped or hidden-file-shaped string such as
+# '../bad/control\n' or '../../run' is rejected here rather than merely
+# relying on these being dict keys today, per 322's identifier-safety
+# requirement ahead of any future route/UI binding).
+_ID_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+_HEX64_PATTERN = re.compile(r'^[0-9a-f]{64}$')
 
 
 class CatalogError(ValueError):
@@ -63,10 +82,15 @@ def load_catalog(path):
     CatalogError (never silently drops or repairs a bad entry) for: missing
     file, invalid JSON, an unsupported top-level/entry key, a wrong schema
     string, a non-list `cases`, a non-object entry, a missing/extra key in
-    an entry, an empty/non-string case_id or run_id, a duplicate (case_id,
-    run_id) pair, a workflow_config that is not an object or that redundantly
-    declares its own `run` (the entry's own `run` field is the only source
-    of that path), or a workflow_config missing its own explicit case_id.
+    an entry, a case_id/run_id that is not a nonempty string matching the
+    documented ID grammar (alphanumeric first character, then alphanumeric/
+    underscore/hyphen/dot, max 64 characters -- no slash, whitespace, control
+    character, or other traversal-shaped content), a duplicate (case_id,
+    run_id) pair, an expected_history_sha256 that is not a real 64-character
+    lowercase-hex digest, a workflow_config that is not an object or that
+    redundantly declares its own `run` (the entry's own `run` field is the
+    only source of that path), or a workflow_config missing its own explicit
+    case_id.
 
     Does NOT touch the filesystem beyond the catalog file itself -- whether
     each registered run still exists/matches is checked later, per entry, by
@@ -100,8 +124,10 @@ def load_catalog(path):
             raise CatalogError(f'Archive catalog cases[{index}] missing {missing}, unexpected {extra}; '
                                 f'each entry needs exactly {sorted(_ENTRY_KEYS)}.')
         case_id, run_id = entry['case_id'], entry['run_id']
-        if not isinstance(case_id, str) or not case_id or not isinstance(run_id, str) or not run_id:
-            raise CatalogError(f'Archive catalog cases[{index}]: case_id/run_id must be nonempty strings.')
+        if (not isinstance(case_id, str) or not _ID_PATTERN.match(case_id)
+                or not isinstance(run_id, str) or not _ID_PATTERN.match(run_id)):
+            raise CatalogError(f'Archive catalog cases[{index}]: case_id/run_id must match the documented '
+                                f'ID grammar {_ID_PATTERN.pattern!r} (got case_id={case_id!r}, run_id={run_id!r}).')
         key = (case_id, run_id)
         if key in entries:
             raise CatalogError(f'Archive catalog declares duplicate case_id/run_id {key!r}.')
@@ -109,9 +135,10 @@ def load_catalog(path):
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): label must be a nonempty string.')
         if not isinstance(entry.get('run'), str) or not entry['run']:
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): run must be a nonempty string path.')
-        if not isinstance(entry.get('expected_history_sha256'), str) or not entry['expected_history_sha256']:
-            raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): '
-                                f'expected_history_sha256 must be a nonempty string.')
+        if not isinstance(entry.get('expected_history_sha256'), str) or not _HEX64_PATTERN.match(
+                entry['expected_history_sha256']):
+            raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): expected_history_sha256 must be a '
+                                f'real 64-character lowercase-hex sha256 digest.')
         workflow_config = entry.get('workflow_config')
         if not isinstance(workflow_config, dict):
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): workflow_config must be an object.')
@@ -133,15 +160,20 @@ def resolve_entry(catalog, case_id, run_id):
     hash checks (moved, deleted, truncated, or tampered since registration);
     a history that has changed since this entry was catalogued (its current
     manifest history_sha256 no longer matches expected_history_sha256 --
-    refused, never silently re-pointed at the new history); or a workflow_
-    config case_id that disagrees with the run's own manifest case_id.
+    refused, never silently re-pointed at the new history); a workflow_
+    config case_id that disagrees with the run's own manifest case_id; or
+    (per Codex's 324 review) a workflow_config that fails
+    `a1_archived_workflow.validate_config`'s own pure preflight shape check
+    (missing a calibration stage, an unsupported key such as seismic_load,
+    or a wrong model_variant/window binding) -- so a structurally-broken
+    entry is never reported available, even though no stage has run.
 
     On success, returns (workflow_config, label, manifest): workflow_config
     is ready to pass to `a1_archived_workflow.run_workflow` unchanged (it
     still carries its own case_id and now also `run`); run_workflow performs
-    its own independent load_run/hash check again and its own calibration_
-    stages shape validation, so a resolved config's deeper shape is still
-    enforced even though this function does not duplicate that check."""
+    its own independent load_run/hash check and its own call to the same
+    validate_config again at execution time -- deliberate redundancy, not a
+    second different check."""
     key = (case_id, run_id)
     entry = catalog['entries'].get(key)
     if entry is None:
@@ -160,7 +192,13 @@ def resolve_entry(catalog, case_id, run_id):
         raise CatalogError(
             f"Registered run for {key!r} has manifest case_id {manifest['case_id']!r}, but the catalog's "
             f"workflow_config declares case_id {declared_case_id!r}; refusing a mismatched case/run pair.")
-    return dict(entry['workflow_config'], run=entry['run']), entry['label'], manifest
+    resolved_config = dict(entry['workflow_config'], run=entry['run'])
+    try:
+        validate_config(resolved_config)
+    except ValueError as exc:
+        raise CatalogError(f'Registered entry for {key!r} has an invalid workflow_config, caught by preflight '
+                            f'before any job could be queued: {exc}') from exc
+    return resolved_config, entry['label'], manifest
 
 
 def list_entries(catalog):

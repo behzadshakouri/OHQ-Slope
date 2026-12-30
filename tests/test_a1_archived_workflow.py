@@ -8,7 +8,7 @@ from unittest import mock
 
 from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, EXPECTED_CRITERIA_COUNT,
     EXPECTED_FS_PERIODS, EXPECTED_HYDROLOGY_SENSORS, _run_stage, _scientific_summary,
-    _validate_config, build_and_save_report, main, run_workflow)
+    validate_config, build_and_save_report, main, run_workflow)
 from validation.external_cases import A1_CASE
 from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
 
@@ -319,7 +319,7 @@ class ConfigValidationTests(unittest.TestCase):
             run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
             config = dict(_workflow_config(run_dir), seismic_load=dict(enabled=True, kh=0.1))
             with self.assertRaisesRegex(ValueError, 'seismic_load'):
-                _validate_config(config)
+                validate_config(config)
             with self.assertRaisesRegex(ValueError, 'seismic_load'):
                 run_workflow(config)
 

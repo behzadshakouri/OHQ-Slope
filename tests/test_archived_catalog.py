@@ -154,6 +154,54 @@ class LoadCatalogTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 load_catalog(path)
 
+    def test_codex_324_probe_slash_and_control_character_selector_rejected(self):
+        """Exact Codex 324 probe: case_id='../bad/control\\n', run_id='../../run'
+        loaded and listed as available=True before this fix -- these were dict
+        keys, never a filesystem path, so nothing was actually traversed, but
+        322 requires malformed identifiers rejected before any future route/UI
+        binding relies on them being safe."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('../bad/control\n', '../../run', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_selector_with_internal_whitespace_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case a', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_selector_with_leading_dot_or_dash_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('.hidden', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+            path2 = _catalog_file(Path(temp) / 'catalog2.json', _entry('-case', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path2)
+
+    def test_selector_grammar_accepts_realistic_ids(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('a1_reference', 'seed-7', run_dir),
+                                  _entry('case.v2', 'run_42', run_dir))
+            catalog = load_catalog(path)
+            self.assertEqual(sorted(catalog['entries']), [('a1_reference', 'seed-7'), ('case.v2', 'run_42')])
+
+    def test_expected_history_sha256_must_be_a_real_hex_digest(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            for bad_hash in ('not-a-hash', 'deadbeef', sha256(run_dir / 'history.csv').upper()):
+                path = _catalog_file(Path(temp) / 'catalog.json',
+                                      _entry('case_a', 'run_a', run_dir, expected_history_sha256=bad_hash))
+                with self.assertRaises(CatalogError):
+                    load_catalog(path)
+
 
 class ResolveEntryTests(unittest.TestCase):
     def test_resolves_a_valid_registered_entry(self):
@@ -229,6 +277,45 @@ class ResolveEntryTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 resolve_entry(catalog, 'case_a', 'run_a')
 
+    def test_codex_324_probe_missing_calibration_stages_and_seismic_load_rejected(self):
+        """Exact Codex 324 probe: workflow_config.calibration_stages={} plus an
+        injected seismic_load key was reported available=True before this fix,
+        because resolve_entry never ran any preflight on the embedded config --
+        it would only have failed later, inside run_workflow, after a job was
+        already queued."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            broken_config = dict(case_id=A1_CASE, calibration_stages={}, seismic_load=dict(kh=.1))
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=broken_config))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'seismic_load'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_workflow_config_missing_one_calibration_stage_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            del config['calibration_stages']['split_20h']
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'calibration_stages'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_workflow_config_wrong_stage_binding_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            # full_26h's own fixed binding is (full_raw, 26) -- hand it split_20h's instead.
+            config['calibration_stages']['full_26h']['model_variant'] = 'split_raw'
+            config['calibration_stages']['full_26h']['through_h_inclusive'] = 20
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
     def test_resolved_config_is_directly_usable_by_run_workflow(self):
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
@@ -263,6 +350,17 @@ class ListEntriesTests(unittest.TestCase):
             self.assertFalse(listed['available'])
             self.assertIsInstance(listed['detail'], str)
             self.assertTrue(listed['detail'])
+
+    def test_codex_324_probe_broken_workflow_config_lists_unavailable_with_reason(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            broken_config = dict(case_id=A1_CASE, calibration_stages={}, seismic_load=dict(kh=.1))
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=broken_config))
+            catalog = load_catalog(path)
+            [listed] = list_entries(catalog)
+            self.assertFalse(listed['available'])
+            self.assertIn('seismic_load', listed['detail'])
 
     def test_sorted_by_case_then_run_id(self):
         with TemporaryDirectory() as temp:

@@ -69,13 +69,21 @@ def _reject_unsupported_keys(mapping, allowed, label):
                           f'of any kind -- an unrecognised key is rejected, never silently ignored.')
 
 
-def _validate_config(config):
+def validate_config(config):
     """Rejects, before any stage runs or output is created, anything this
     bounded v1 does not implement -- a seismic_load key included, since
     the end-to-end contract forbids a silently-ignored unsupported
     request. Also enforces the fixed full_26h->(full_raw,26) and
     split_20h->(split_raw,20) name bindings exactly, so a config cannot
-    mislabel one spec under the other's name."""
+    mislabel one spec under the other's name.
+
+    Public (per Codex's 324 review): a pure, side-effect-free shape check
+    with no file I/O, no stage execution, and no scoring -- deliberately
+    reusable as a catalog/listing PREFLIGHT (backend.archived_catalog),
+    so an entry whose workflow_config is structurally broken (missing a
+    calibration stage, or carrying an unsupported key such as
+    seismic_load) is caught and reported unavailable before a job is ever
+    queued, not only when the workflow finally runs."""
     _reject_unsupported_keys(config, _TOP_LEVEL_CONFIG_KEYS, 'Workflow config')
     declared = config.get('calibration_stages', {})
     missing, extra = set(CALIBRATION_STAGE_NAMES) - set(declared), set(declared) - set(CALIBRATION_STAGE_NAMES)
@@ -125,7 +133,7 @@ def run_workflow(config):
     spec -- see _CALIBRATION_STAGE_BINDING), and optionally bootstrap_seed
     (passed through to the hydrology stage; defaults to hydro.BOOTSTRAP_
     SEED, recorded explicitly in stage_configs either way). No other key
-    is accepted (see _validate_config): a seismic or any other
+    is accepted (see validate_config): a seismic or any other
     unsupported request is rejected here, before any stage runs.
 
     Independently hash-verifies `run` up front (load_run, the same check
@@ -136,7 +144,7 @@ def run_workflow(config):
     reused unchanged by build_and_save_report so a stage's own exported
     artifacts can never silently use a different seed/config than this
     consolidated report."""
-    _validate_config(config)
+    validate_config(config)
     case_id = config.get('case_id', A1_CASE)
     run_dir = str(Path(config['run']).resolve())
     manifest, _ = load_run(run_dir)
