@@ -1,16 +1,19 @@
 import json
 import math
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import numpy as np
 
 from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_PCT, NSE_DISPLAY_FLOOR,
-    PERIOD_ORDER, SENSORS, _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time,
-    _pooled_fit_residuals, _raw_signed_diagnostic, _stat, _verify_positive_part_relationship,
-    pooled_fit_residual_normality, main, run_task, sensor_period_statistics, source_hydrology_protocol,
-    write_metrics_view, write_parity_view, write_residual_normality_view)
+    SCIPY_UNAVAILABLE_REASON, PERIOD_ORDER, SENSORS, _assert_registered_grid, _block_bootstrap_rmse_ci,
+    _matched_arrays, _onset_time, _pooled_fit_residuals, _raw_signed_diagnostic, _stat,
+    _verify_positive_part_relationship, pooled_fit_residual_normality, main, run_task,
+    sensor_period_statistics, source_hydrology_protocol, write_metrics_view, write_parity_view,
+    write_residual_normality_view)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -817,6 +820,77 @@ class ParityViewTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             write_parity_view(Path(tmp), self.rows)
         self.assertEqual(len(self.rows), before)
+
+
+class ScipyPortabilityTests(unittest.TestCase):
+    """Codex's 362 review: a module-level `from scipy import stats` here
+    made `import backend.server` fail outright on a host without a
+    working scipy, via backend.archived_catalog ->
+    validation.a1_archived_workflow -> validation.a1_hydrology_protocol.
+    Reproduced directly before this fix (a controlled process with
+    scipy's import blocked raised ImportError straight out of
+    `import backend.server`); these tests mock scipy absent the same way
+    test_case_report.py already mocks openpyxl absent
+    (sys.modules['name']=None forces ImportError, no real package
+    touched) and confirm the whole chain now degrades gracefully instead."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def test_backend_server_imports_without_scipy(self):
+        # Purges the PARENT packages too (backend, validation), not just
+        # the leaf modules: otherwise `from validation import
+        # a1_hydrology_protocol` can resolve via the parent package's own
+        # already-cached attribute without ever re-executing the leaf
+        # module's code, silently skipping the very import this test
+        # means to exercise (confirmed: without this, the test passed
+        # even with the bug deliberately reintroduced).
+        chain = ['backend', 'backend.server', 'backend.archived_catalog',
+                  'validation', 'validation.a1_archived_workflow', 'validation.a1_hydrology_protocol']
+        saved = {name: sys.modules.pop(name, None) for name in chain}
+        try:
+            with mock.patch.dict(sys.modules, {'scipy': None}):
+                import backend.server  # must not raise
+        finally:
+            for name in chain:
+                sys.modules.pop(name, None)
+            for name, mod in saved.items():
+                if mod is not None:
+                    sys.modules[name] = mod
+
+    def test_pooled_fit_residual_normality_reports_explicit_unavailable_without_scipy(self):
+        with_scipy = pooled_fit_residual_normality(self.rows)
+        with mock.patch.dict(sys.modules, {'scipy': None}):
+            without_scipy = pooled_fit_residual_normality(self.rows)
+        self.assertFalse(without_scipy['available'])
+        self.assertIsNone(without_scipy['shapiro_p'])
+        self.assertEqual(without_scipy['reason'], SCIPY_UNAVAILABLE_REASON)
+        # n/mean/sd need no scipy, so they must be unaffected by its absence.
+        self.assertEqual(without_scipy['n'], with_scipy['n'])
+        self.assertEqual(without_scipy['mean'], with_scipy['mean'])
+        self.assertEqual(without_scipy['sd'], with_scipy['sd'])
+
+    def test_write_residual_normality_view_writes_nothing_without_scipy(self):
+        with TemporaryDirectory() as tmp:
+            with mock.patch.dict(sys.modules, {'scipy': None}):
+                result = write_residual_normality_view(Path(tmp), self.rows)
+            self.assertIsNone(result)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_build_and_save_report_succeeds_without_scipy_skipping_only_that_figure(self):
+        from validation.a1_hydrology_protocol import build_and_save_report
+        with TemporaryDirectory() as tmp:
+            with mock.patch.dict(sys.modules, {'scipy': None}):
+                report, output = build_and_save_report(dict(run=str(REAL_RUN)), Path(tmp)/'out')
+            pn = report['protocol']['pooled_fit_residual_normality']
+            self.assertFalse(pn['available'])
+            self.assertTrue((output/'pressure_period_view.png').is_file())
+            self.assertTrue((output/'metrics_view.png').is_file())
+            self.assertTrue((output/'parity_view.png').is_file())
+            self.assertFalse((output/'residual_normality_view.png').exists())
 
 
 if __name__ == '__main__':

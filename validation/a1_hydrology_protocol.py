@@ -108,6 +108,30 @@ read-only diagnostic (mean/sd/shapiro_p/n), the same pattern this module
 already uses for onset/peak/u26, never folded into source_pass_fit/
 source_pass_held_out or any criteria-evaluated count.
 
+Portability fix (Codex's 362 review, 30 Dec 2026): the Shapiro-normality
+install above was this worker's own user-site environment, never a repo
+dependency -- a module-level `from scipy import stats` made importing
+this module, and therefore anything built on it (including, transitively,
+backend.server itself, via archived_catalog/a1_archived_workflow), fail
+outright on any host without a working scipy. Reproduced directly: a
+controlled new process with scipy's import blocked (no environment
+mutation) raised ImportError straight out of `import backend.server`.
+Fixed with code only, no further package/environment change: scipy.stats
+is now imported lazily, only inside the one function that needs it
+(_scipy_stats, called by pooled_fit_residual_normality and
+write_residual_normality_view), and is None, not an exception, when
+unavailable. Every other statistic in this module (bias/MAE/RMSE/NRMSE/
+R2/NSE/KGE/bootstrap-CI/slope/intercept/onset/peak/u26) is plain numpy
+and is NEVER affected by scipy's absence. When scipy is unavailable,
+pooled_fit_residual_normality reports n/mean/sd (pure numpy, still
+computed) plus an explicit available=False and shapiro_p=None -- never a
+fabricated p-value -- and write_residual_normality_view/
+build_and_save_report skip the one figure that needs it, recording that
+explicitly rather than silently, so the core archive workflow (catalog,
+FS protocol, hydrology protocol's own other statistics, the whole
+workflow/frontend) keeps working exactly as before on a host that has
+never run this worker's own `pip install --user --upgrade scipy`.
+
 Not built (future work, not authorized here): the Eq. 7 factor-of-safety
 reconstruction/depth-fit (built separately in a1_fs_protocol.py) or
 validate.py's own figures/Excel workbook. Running any new forward solve,
@@ -121,7 +145,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-from scipy import stats
 
 from validation.case_report import load_run
 from validation.external_cases import A1_CASE, new_output
@@ -427,16 +450,44 @@ def _pooled_fit_residuals(history_rows):
     return np.concatenate(errors)
 
 
+SCIPY_UNAVAILABLE_REASON = 'scipy is not installed, or is ABI-incompatible with numpy, on this host'
+
+
+def _scipy_stats():
+    """scipy.stats is the ONLY scipy dependency anywhere in this module --
+    every other statistic (bias/MAE/RMSE/NRMSE/R2/NSE/KGE/bootstrap-CI/
+    slope/intercept/onset/peak/u26) is plain numpy. Imported lazily, here
+    and only here, never at module level: importing this module -- and
+    anything built on it, including backend.server's own transitive import
+    chain via archived_catalog/a1_archived_workflow -- must not require
+    scipy just to start (Codex's 362 review: reproduced directly that a
+    module-level `from scipy import stats` made `import backend.server`
+    fail outright on a host without a working scipy). Returns None, not
+    an exception, when scipy is missing or ABI-incompatible, so callers
+    degrade this one diagnostic explicitly rather than crash."""
+    try:
+        from scipy import stats
+    except ImportError:
+        return None
+    return stats
+
+
 def pooled_fit_residual_normality(history_rows):
     """validate.py's own `rf = pool('full', T<=26)` then
     `dict(mean=rf.mean(), sd=rf.std(), shapiro_p=stats.shapiro(rf).pvalue)`.
     A read-only diagnostic, never a pass/fail criterion -- validate.py
     itself never thresholds shapiro_p, so none is invented here. std()
     uses numpy's default ddof=0, matching validate.py's own bare
-    `rf.std()` call."""
+    `rf.std()` call. n/mean/sd need no scipy (pure numpy pooling) and are
+    always reported; only shapiro_p needs scipy, so when it is unavailable
+    this returns available=False and shapiro_p=None -- never a fabricated
+    p-value -- rather than raising."""
     pooled = _pooled_fit_residuals(history_rows)
-    return dict(n=int(pooled.size), mean=float(pooled.mean()), sd=float(pooled.std()),
-                shapiro_p=float(stats.shapiro(pooled).pvalue))
+    base = dict(n=int(pooled.size), mean=float(pooled.mean()), sd=float(pooled.std()))
+    stats = _scipy_stats()
+    if stats is None:
+        return dict(base, available=False, reason=SCIPY_UNAVAILABLE_REASON, shapiro_p=None)
+    return dict(base, available=True, shapiro_p=float(stats.shapiro(pooled).pvalue))
 
 
 def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
@@ -605,7 +656,8 @@ def write_markdown_summary(output, report):
               '(model - observed) residuals across all four sensors -- reported as-is, never '
               'thresholded into a criterion.', '',
               f"n={pn['n']}, mean={pn['mean']:.6g} kPa, sd={pn['sd']:.6g} kPa, "
-              f"shapiro_p={pn['shapiro_p']:.6g}"]
+              + (f"shapiro_p={pn['shapiro_p']:.6g}" if pn['available']
+                 else f"shapiro_p unavailable ({pn['reason']})")]
     lines += ['', '## Methodological limits', '']
     lines += [f'- {limit}' for limit in protocol['limits']]
     lines.append('')
@@ -654,7 +706,14 @@ def write_residual_normality_view(output, history_rows):
     diverge from that already-tested statistic); read-only diagnostic,
     not a pass/fail criterion. Unlike validate.py's own fig_residuals,
     this does not also plot per-sensor fit/held-out residual series --
-    that is a separate, not-yet-built figure (see the module docstring)."""
+    that is a separate, not-yet-built figure (see the module docstring).
+    Returns None, writing nothing, if scipy is unavailable -- the caller
+    must check pooled_fit_residual_normality(...)['available'] first and
+    report the gap explicitly, rather than this function crashing or
+    fabricating a figure from no data."""
+    stats = _scipy_stats()
+    if stats is None:
+        return None
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt

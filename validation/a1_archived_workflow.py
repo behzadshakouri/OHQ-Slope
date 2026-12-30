@@ -249,10 +249,13 @@ def _scientific_summary(stages, analytical_requested=False):
 
     pooled_fit_residual_normality (None unless hydrology_protocol
     completed) passes through a1_hydrology_protocol's own pooled fit-period
-    Shapiro-normality diagnostic (mean/sd/shapiro_p/n) unchanged -- like
-    paper_analytical_0_26, a read-only diagnostic the source script itself
-    never thresholds into a pass/fail, so none is invented here either;
-    never tracked into criteria_evaluated/all_known_source_criteria_pass.
+    Shapiro-normality diagnostic (n/mean/sd/available/shapiro_p, plus
+    reason when unavailable) unchanged -- like paper_analytical_0_26, a
+    read-only diagnostic the source script itself never thresholds into a
+    pass/fail, so none is invented here either; never tracked into
+    criteria_evaluated/all_known_source_criteria_pass. shapiro_p is None
+    and available is False on a host without a working scipy (Codex's 362
+    review) -- n/mean/sd need no scipy and are always reported regardless.
 
     Per Codex's 312 review: all_known_source_criteria_pass is True ONLY
     when every stage completed AND every expected sensor/period slot
@@ -483,8 +486,9 @@ def write_markdown_summary(output, report):
         lines.append(f"| {sensor} | {entry['source_pass_fit']} | {entry['source_pass_held_out']} |")
     pn = summary['pooled_fit_residual_normality']
     if pn is not None:
+        shapiro_text = f"shapiro_p={pn['shapiro_p']:.6g}" if pn['available'] else f"shapiro_p unavailable ({pn['reason']})"
         lines += ['', 'Pooled fit-period residual normality (diagnostic only, not a pass/fail criterion): '
-                  f"n={pn['n']}, mean={pn['mean']:.6g} kPa, sd={pn['sd']:.6g} kPa, shapiro_p={pn['shapiro_p']:.6g}"]
+                  f"n={pn['n']}, mean={pn['mean']:.6g} kPa, sd={pn['sd']:.6g} kPa, {shapiro_text}"]
     lines += ['', '| FS period | passed |', '|---|---|']
     for period, entry in summary['fs_protocol'].items():
         lines.append(f"| {period} | {entry['passed']} |")
