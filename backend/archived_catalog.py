@@ -124,8 +124,8 @@ def load_catalog(path):
             raise CatalogError(f'Archive catalog cases[{index}] missing {missing}, unexpected {extra}; '
                                 f'each entry needs exactly {sorted(_ENTRY_KEYS)}.')
         case_id, run_id = entry['case_id'], entry['run_id']
-        if (not isinstance(case_id, str) or not _ID_PATTERN.match(case_id)
-                or not isinstance(run_id, str) or not _ID_PATTERN.match(run_id)):
+        if (not isinstance(case_id, str) or not _ID_PATTERN.fullmatch(case_id)
+                or not isinstance(run_id, str) or not _ID_PATTERN.fullmatch(run_id)):
             raise CatalogError(f'Archive catalog cases[{index}]: case_id/run_id must match the documented '
                                 f'ID grammar {_ID_PATTERN.pattern!r} (got case_id={case_id!r}, run_id={run_id!r}).')
         key = (case_id, run_id)
@@ -135,7 +135,7 @@ def load_catalog(path):
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): label must be a nonempty string.')
         if not isinstance(entry.get('run'), str) or not entry['run']:
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): run must be a nonempty string path.')
-        if not isinstance(entry.get('expected_history_sha256'), str) or not _HEX64_PATTERN.match(
+        if not isinstance(entry.get('expected_history_sha256'), str) or not _HEX64_PATTERN.fullmatch(
                 entry['expected_history_sha256']):
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): expected_history_sha256 must be a '
                                 f'real 64-character lowercase-hex sha256 digest.')

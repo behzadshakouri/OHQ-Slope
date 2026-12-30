@@ -167,6 +167,28 @@ class LoadCatalogTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 load_catalog(path)
 
+    def test_codex_a20_probe_trailing_newline_on_otherwise_valid_selector_rejected(self):
+        """Exact Codex A20 probe: Python's `$` anchor matches just before a
+        trailing newline even without re.MULTILINE, so `_ID_PATTERN.match`
+        (fixed here to `.fullmatch`) previously accepted 'case1\\n' as if it
+        were the clean id 'case1'."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case1\n', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_codex_a20_probe_trailing_newline_on_otherwise_valid_hash_rejected(self):
+        """Same `.match` vs `.fullmatch` gap, for expected_history_sha256:
+        64 valid hex characters plus a trailing newline previously passed."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            bad_hash = sha256(run_dir / 'history.csv') + '\n'
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, expected_history_sha256=bad_hash))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
     def test_selector_with_internal_whitespace_rejected(self):
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
