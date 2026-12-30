@@ -18,7 +18,8 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
-                                             _require_reference_run_identity, write_abstract, write_introduction,
+                                             _require_reference_run_identity, write_abstract,
+                                             write_characteristic_times_section, write_introduction,
                                              write_numerical_model_section, write_reference_data_section,
                                              write_results_pressure_fit_section,
                                              write_statistical_framework_section)
@@ -62,6 +63,16 @@ def _build_pressure_fit_document(rows, by_sensor=None):
     write_results_pressure_fit_section(rep, rows, by_sensor=by_sensor)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'section5_1_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_characteristic_times_document(rows, by_sensor=None, **kwargs):
+    """write_characteristic_times_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_characteristic_times_section(rep, rows, by_sensor=by_sensor, **kwargs)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section5_2_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -676,6 +687,112 @@ class ResultsPressureFitSectionTests(unittest.TestCase):
         closing = self._closing_paragraph()
         self.assertIn(f'{f(pooled["fit"]["rmse"])} kPa', closing)
         self.assertIn(f'{f(pooled["held_out"]["rmse"])} kPa', closing)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class CharacteristicTimesSectionTests(unittest.TestCase):
+    """write_characteristic_times_section (Section 5.2) -- the one
+    onset/peak/u26h table and the closing onset-timing paragraph,
+    checked against the delivered report's own Table 6 and text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _closing_paragraph(self, rows=None, by_sensor=None, **kwargs):
+        document = _build_characteristic_times_document(self.rows if rows is None else rows,
+                                                          by_sensor=by_sensor, **kwargs)
+        return next(p.text for p in document.paragraphs
+                     if p.text.startswith('The model rises later than the measurements'))
+
+    def test_heading_present(self):
+        document = _build_characteristic_times_document(self.rows)
+        text = _all_text(document)
+        self.assertIn('5.2 Characteristic times and values', text)
+
+    def test_matches_the_delivered_reports_own_table_6_exactly(self):
+        document = _build_characteristic_times_document(self.rows)
+        expected = [['P2', '24.3', 'none', '\u2013', '1.1', '0.0', '1.1', '0.0', '\u22121.1'],
+                    ['P3', '15.7', '20.3', '+4.7', '9.6', '11.5', '9.6', '11.5', '+1.8'],
+                    ['P4', '17.8', '15.3', '\u22122.5', '10.5', '7.4', '10.3', '7.4', '\u22122.9'],
+                    ['P5', '2.6', '4.5', '+1.9', '9.8', '9.1', '9.4', '9.1', '\u22120.3']]
+        rows = [[cell.text for cell in row.cells] for row in document.tables[-1].rows[1:]]
+        self.assertEqual(rows, expected)
+
+    def test_matches_the_delivered_reports_own_closing_paragraph_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = next(l.strip() for l in lines if l.startswith('The model rises later than'))
+        # fit_table_number/held_out_table_number default to 3/5 (this
+        # report's own real, composed-order numbers), so unlike the
+        # 5.1 test's own standalone comparison, no rewriting is needed.
+        self.assertEqual(self._closing_paragraph(), expected)
+
+    def test_table_cross_references_are_correct_once_composed_after_earlier_sections(self):
+        rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+        write_reference_data_section(rep)
+        write_numerical_model_section(rep, self.rows)
+        write_results_pressure_fit_section(rep, self.rows)
+        write_characteristic_times_section(rep, self.rows)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'composed.docx'
+            rep.save(path)
+            document = Document(str(path))
+        table_caption = next(p.text for p in document.paragraphs if p.text.startswith('Table 6. Test A1'))
+        self.assertTrue(table_caption.startswith('Table 6. '))
+        closing = next(p.text for p in document.paragraphs
+                        if p.text.startswith('The model rises later than the measurements'))
+        self.assertIn('Tables 3\u20135', closing)
+
+    def test_a_mutated_onset_value_changes_the_table_and_prose(self):
+        """Non-tautological: perturbing one already-computed by_sensor
+        value (not re-deriving it) must change both the rendered table
+        and the closing paragraph, confirming both are read from
+        by_sensor rather than a second hardcoded copy."""
+        original_by_sensor = sensor_period_statistics(self.rows)
+        mutated_by_sensor = copy.deepcopy(original_by_sensor)
+        mutated_by_sensor['P3']['onset_peak_u26']['onset_model_h'] = 99.0
+        original_table = [[cell.text for cell in row.cells]
+                           for row in _build_characteristic_times_document(
+                               self.rows, original_by_sensor).tables[-1].rows]
+        mutated_table = [[cell.text for cell in row.cells]
+                          for row in _build_characteristic_times_document(
+                              self.rows, mutated_by_sensor).tables[-1].rows]
+        self.assertNotEqual(original_table, mutated_table)
+        self.assertIn('99.0', mutated_table[2])
+        original_closing = self._closing_paragraph(by_sensor=original_by_sensor)
+        mutated_closing = self._closing_paragraph(by_sensor=mutated_by_sensor)
+        self.assertNotEqual(original_closing, mutated_closing)
+        # The prose states the onset *delta*, not the raw onset_model_h;
+        # 99.0 - 15.656... = 83.3 (1 dp), confirming it is read live
+        # rather than copied from a second, independently-written value.
+        self.assertIn('83.3', mutated_closing)
+
+    def test_onset_fields_match_an_independently_called_sensor_period_statistics(self):
+        """Cross-check against a SEPARATE call to sensor_period_statistics
+        (not the one write_characteristic_times_section makes
+        internally), confirming the two can never silently diverge."""
+        by_sensor = sensor_period_statistics(self.rows)
+        document = _build_characteristic_times_document(self.rows)
+        rows = {row[0]: row for row in
+                ([cell.text for cell in r.cells] for r in document.tables[-1].rows[1:])}
+        for sensor in SENSORS:
+            d = by_sensor[sensor]['onset_peak_u26']
+            self.assertEqual(rows[sensor][4], f(d['peak_meas_kPa'], 1))
+            self.assertEqual(rows[sensor][5], f(d['peak_model_kPa'], 1))
+            self.assertEqual(rows[sensor][6], f(d['u26_meas_kPa'], 1))
+            self.assertEqual(rows[sensor][7], f(d['u26_model_kPa'], 1))
+
+    def test_raises_if_more_than_one_sensor_has_no_modelled_onset(self):
+        by_sensor = copy.deepcopy(sensor_period_statistics(self.rows))
+        by_sensor['P4']['onset_peak_u26']['onset_model_h'] = None
+        with self.assertRaises(ValueError):
+            _build_characteristic_times_document(self.rows, by_sensor=by_sensor)
+
+    def test_custom_table_numbers_are_honoured(self):
+        closing = self._closing_paragraph(fit_table_number=7, held_out_table_number=9)
+        self.assertIn('Tables 7\u20139', closing)
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):

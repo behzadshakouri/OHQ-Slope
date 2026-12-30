@@ -1,5 +1,5 @@
 """Source-compatible A1 narrative report (the abstract plus sections
-1-4 and part of 5 so far).
+1-4 and part of 5 (5.1-5.2) so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -119,14 +119,32 @@ cannot stand in for Figure 1 without misrepresenting what the figure
 actually shows. A faithful reproduction needs its own purpose-built
 figure writer, left for a separately bounded tick.
 
-Sections 5.2-5.4 (characteristic times/values, statistical
-diagnostics, factor of safety -- the remaining three result tables and
-four more figures), 5.5 (comparison with quantities reported by Xu et
-al.), discussion, conclusions (Sections 6-7), the references and the
-final Rep(...).save(...) assembly are NOT implemented yet; each needs
-materially more data-wiring and is left for a later, separately
-bounded tick, consistent with this project's one-piece-at-a-time
-practice for every other capability-coverage gap closed so far.
+Section 5.2 (characteristic times and values) also needed no new
+statistic: the one table (onset/peak/u26h, measured vs. model) and the
+closing onset-timing paragraph read entirely from
+`sensor_period_statistics`'s own `onset_peak_u26` sub-dict, confirmed
+field-for-field against `reference_results/stats.json`'s `onset` dict
+(a few ULP-level floating-point differences in the model-derived
+fields only, invisible at the 1-decimal precision actually rendered).
+Unlike `make_report.py`'s own hardcoded "at P2..." clause, this
+module's version derives which sensor(s) have no modelled onset
+generically from `history_rows` itself, consistent with Codex's 390
+review's point 4 (every value in 5.1/5.2 is already live-recomputed,
+so neither needs the identity-binding guard Section 3's hardcoded
+original-reference constants do). The "Tables x-y" cross-reference
+takes the fit/held-out table numbers as parameters (default 3/5, this
+report's own real numbers once composed in true order) rather than
+hardcoding them, the same reason `rep.table()` itself returns a number
+instead of the caller guessing one.
+
+Sections 5.3-5.4 (statistical diagnostics, factor of safety -- the
+remaining two result tables and four figures), 5.5 (comparison with
+quantities reported by Xu et al.), discussion, conclusions (Sections
+6-7), the references and the final Rep(...).save(...) assembly are NOT
+implemented yet; each needs materially more data-wiring and is left
+for a later, separately bounded tick, consistent with this project's
+one-piece-at-a-time practice for every other capability-coverage gap
+closed so far.
 """
 import hashlib
 import json
@@ -139,6 +157,11 @@ from validation.a1_report_lib import f
 PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
                               'NSE', 'KGE', 'NRMSE, %', '\u2264 15 %']
 PRESSURE_FIT_TABLE_WIDTHS = [1.3, 3.6, 1.5, 1.5, 1.1, 1.2, 1.3, 1.3, 1.6, 1.3]
+
+CHARACTERISTIC_TIMES_TABLE_HEADER = ['Sensor', 'Onset, h measured', 'Onset, h model', '\u0394 onset, h',
+                                       'Peak, kPa measured', 'Peak, kPa model', 'u(26 h), kPa measured',
+                                       'u(26 h), kPa model', '\u0394 u(26 h), kPa']
+CHARACTERISTIC_TIMES_TABLE_WIDTHS = [1.4, 1.8, 1.7, 1.5, 1.9, 1.7, 2.0, 1.8, 1.8]
 
 CASE = 'A1'
 
@@ -505,3 +528,84 @@ def write_results_pressure_fit_section(rep, history_rows, by_sensor=None):
           f'{f(pooled["held_out"]["rmse"])} kPa; P4 is under-predicted by {f(-p4b["bias"], 2)} kPa on '
           f'average (NRMSE {f(p4b["nrmse_pct"], 1)} %) and only P5 meets the criterion '
           f'({f(p5b["nrmse_pct"], 1)} %).')
+
+
+def _characteristic_times_table_rows(by_sensor, sensors=SENSORS):
+    rows = []
+    for sensor in sensors:
+        d = by_sensor[sensor]['onset_peak_u26']
+        onset_meas, onset_model = d['onset_meas_h'], d['onset_model_h']
+        delta_onset = (f(onset_model - onset_meas, 1, True) if onset_meas is not None and onset_model is not None
+                       else '\u2013')
+        rows.append([sensor,
+                     f(onset_meas, 1) if onset_meas is not None else 'none',
+                     f(onset_model, 1) if onset_model is not None else 'none',
+                     delta_onset,
+                     f(d['peak_meas_kPa'], 1), f(d['peak_model_kPa'], 1),
+                     f(d['u26_meas_kPa'], 1), f(d['u26_model_kPa'], 1),
+                     f(d['u26_model_kPa'] - d['u26_meas_kPa'], 1, True)])
+    return rows
+
+
+def write_characteristic_times_section(rep, history_rows, by_sensor=None, fit_table_number=3,
+                                        held_out_table_number=5):
+    """Section 5.2 (Characteristic times and values): one table (onset,
+    peak and 26 h pressure, measured vs. model) plus a closing paragraph
+    on onset-time errors. `by_sensor` defaults to a fresh
+    `sensor_period_statistics` call -- every table cell and prose value
+    comes from its `onset_peak_u26` sub-dict, which already carries every
+    field `make_report.py`'s own `on[k]` (`R['onset']`) needs
+    (`onset_meas_h`/`onset_model_h`/`peak_meas_kPa`/`peak_model_kPa`/
+    `u26_meas_kPa`/`u26_model_kPa`), confirmed to float64 precision
+    against `reference_results/stats.json` directly (the few ULP-level
+    differences in the model-derived fields are invisible at the 1-
+    decimal precision this table and prose actually state); so, like
+    Section 5.1, no new statistic was needed, only wiring.
+
+    `fit_table_number`/`held_out_table_number` default to 3/5 -- this
+    report's own real table numbers once Section 5.1's three tables are
+    built in true composed order (fit=3, held-out=5); override only for
+    an isolated/test context where Section 5.1's own tables were not
+    built first, so the "Tables x-y" cross-reference stays correct
+    either way, the same reason `rep.table()` returns its own number
+    rather than this module hardcoding one.
+
+    The "at P2 the model produces no positive pressure" clause is
+    derived from which sensor(s) currently have `onset_model_h is None`
+    (never hardcoded to the literal name 'P2'), so it reflects whatever
+    `history_rows` is actually given rather than assuming the one
+    archived reference run's own known shape; it raises if more than one
+    sensor is in that state, since neither this function's prose nor the
+    delivered report's own text was designed for that case.
+    """
+    if by_sensor is None:
+        by_sensor = sensor_period_statistics(history_rows)
+    onset = {sensor: by_sensor[sensor]['onset_peak_u26'] for sensor in SENSORS}
+
+    rep.h2('5.2 Characteristic times and values')
+    rep.table(CHARACTERISTIC_TIMES_TABLE_HEADER, _characteristic_times_table_rows(by_sensor),
+              f'Test {CASE}: time at which the pressure exceeds 0.5 kPa (onset), peak and final pressure, '
+              'measured (digitised Fig. 8) and model (fit 0\u201326 h).',
+              widths=CHARACTERISTIC_TIMES_TABLE_WIDTHS, size=8)
+
+    deltas = {sensor: onset[sensor]['onset_model_h'] - onset[sensor]['onset_meas_h'] for sensor in SENSORS
+              if onset[sensor]['onset_model_h'] is not None and onset[sensor]['onset_meas_h'] is not None}
+    late = [sensor for sensor in SENSORS if sensor in deltas and deltas[sensor] > 0.5]
+    early = [sensor for sensor in SENSORS if sensor in deltas and deltas[sensor] < -0.5]
+    undefined_model = [sensor for sensor in SENSORS if onset[sensor]['onset_model_h'] is None]
+    if len(undefined_model) > 1:
+        raise ValueError('write_characteristic_times_section only handles at most one sensor with no '
+                          f'modelled onset; got {undefined_model}.')
+
+    text = ('The model rises later than the measurements at '
+            + ', '.join(f'{sensor} ({f(deltas[sensor], 1, True)} h)' for sensor in late))
+    if early:
+        text += (' and earlier at '
+                 + ', '.join(f'{sensor} ({f(deltas[sensor], 1, True)} h)' for sensor in early))
+    if undefined_model:
+        sensor = undefined_model[0]
+        text += (f'; at {sensor} the model produces no positive pressure at all while the measurement '
+                 f'starts at {f(onset[sensor]["onset_meas_h"], 1)} h')
+    text += (f'. Onset-time errors of this size (up to {f(max(abs(v) for v in deltas.values()), 1)} h) are '
+             f'the main cause of the residuals in Tables {fit_table_number}\u2013{held_out_table_number}.')
+    rep.p(text)
