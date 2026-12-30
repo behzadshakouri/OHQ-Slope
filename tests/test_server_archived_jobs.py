@@ -187,6 +187,39 @@ class SubmitDispatchTests(unittest.TestCase):
             finally:
                 jobs.close()
 
+    def test_resolved_config_passed_to_export_unchanged_no_xlsx_forced(self):
+        """Codex's 390 review, item 1: _execute_archived must pass
+        resolve_entry's own resolved_config into build_and_save_report
+        unchanged -- never a patched dict(resolved_config, xlsx=True) copy.
+        Captures the exact dict build_and_save_report is called with (via a
+        side_effect that records then raises, the same cheap sparse-fixture
+        pattern as test_failed_export_marks_job_failed_not_completed above,
+        so this needs no real archive) and checks it is identical to, and
+        not merely equal in content to coincidentally, what the registered
+        entry actually declares: no 'xlsx' key at all, since _workflow_config
+        never registers one."""
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = _minimal_run(Path(temp) / 'run')
+            catalog = _catalog_with_minimal_run(Path(temp) / 'catalog.json', run_dir)
+            jobs = Jobs(Path(temp) / 'jobs', catalog=catalog)
+            captured = []
+
+            def capture_and_raise(config, _output):
+                captured.append(config)
+                raise OSError('simulated export-step disk failure')
+
+            try:
+                with mock.patch('backend.server.build_and_save_report', side_effect=capture_and_raise):
+                    job = jobs.submit(dict(analysis='archived_a1_audit', case_id='case_a', run_id='run_a'))
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and jobs.get(job['id'])['state'] in ('queued', 'running'):
+                        time.sleep(.01)
+                self.assertEqual(len(captured), 1)
+                self.assertNotIn('xlsx', captured[0])
+                self.assertEqual(captured[0], dict(_workflow_config(), run=str(run_dir)))
+            finally:
+                jobs.close()
+
     def test_catalog_mutation_between_submit_and_execute_fails_the_job(self):
         """Codex's 332 review: a controlled probe (in-memory catalog
         mutation between submit's preflight and execute's independent
@@ -375,18 +408,33 @@ class SubmitDispatchTests(unittest.TestCase):
                 # validation/analytical_reference.py's load_reference, so that module's
                 # own identity belongs in the declared code-source hashes too.
                 self.assertIn('validation/analytical_reference.py', provenance['source_sha256'])
+                # Codex's 390 review, item 1: the workbook writer's own source identity
+                # is now part of the declared code-source hashes too, now that it can
+                # actually participate in a (per-entry opt-in) archived job's export.
+                self.assertIn('validation/a1_workbook.py', provenance['source_sha256'])
                 # Codex 328 item 2: the accepted export writers actually ran, into this
                 # job's own contained archive/ subfolder -- every fixed artifact ID maps
                 # to a real file, not merely a key build_and_save_report happened to name.
+                # 'workbook' is excluded: per Codex's 390 review, REAL_CATALOG's own entry
+                # does not register workflow_config.xlsx, so this job never builds one --
+                # see test_post_archived_job_with_xlsx_true_opt_in_includes_workbook in
+                # tests/test_server_archived_jobs.py for the explicit opt-in, positive case.
                 archive_dir = jobs.folder / job['id'] / 'archive'
                 for artifact_id, (relative, _mime) in ARCHIVE_ARTIFACTS.items():
+                    if artifact_id == 'workbook':
+                        self.assertFalse((archive_dir / relative).is_file(), f'{artifact_id} ({relative})')
+                        continue
                     self.assertTrue((archive_dir / relative).is_file(), f'{artifact_id} ({relative}) missing')
                 self.assertEqual(result['artifact_locations']['hydrology_protocol'], 'hydrology_protocol/')
                 self.assertEqual(result['export_status']['fs_protocol'], 'exported')
                 # Codex 372 item 2: every artifact is genuinely present for a real,
                 # fully-completed job on a host where scipy is installed -- no
-                # entry reports available=False with no file missing.
+                # entry reports available=False with no file missing. 'workbook' is
+                # again excluded for the same not-requested-by-this-entry reason above.
                 for artifact_id, entry in result['archive_artifact_availability'].items():
+                    if artifact_id == 'workbook':
+                        self.assertFalse(entry['available'], artifact_id)
+                        continue
                     self.assertTrue(entry['available'], artifact_id)
                     self.assertIsNone(entry['reason'], artifact_id)
             finally:
@@ -568,12 +616,14 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
             self.assertEqual(code, 200, artifact_id)
             self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n', artifact_id)
         # The one nine-sheet source-comparison workbook (validation/a1_workbook.py,
-        # Codex's 382 task): execute() always requests it (xlsx=True), so a
-        # real completed job serves it over HTTP exactly like every other
-        # fixed artifact. b'PK\x03\x04' is the zip/xlsx magic, not a stub.
+        # Codex's 382 task, correction per Codex's 390 review): REAL_CATALOG's
+        # own entry does not register workflow_config.xlsx, so this completed
+        # job has no workbook -- the strict per-entry opt-in default, not the
+        # unconditional treatment this test originally assumed. See
+        # test_post_archived_job_with_xlsx_true_opt_in_includes_workbook below
+        # for the explicit opt-in case.
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/workbook")
-        self.assertEqual(code, 200)
-        self.assertEqual(body[:4], b'PK\x03\x04')
+        self.assertEqual(code, 404)
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_csv")
         self.assertEqual(code, 200)
         self.assertIn(b',', body)
@@ -595,9 +645,15 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # fine -- confirming do_GET's own is_file() gate (never a client-
         # supplied availability flag) is what actually protects a real legacy
         # job, not merely something this test fabricates in isolation.
+        # 'workbook' is deliberately not unlinked here -- this job's entry never
+        # requested xlsx (see the 404 assertion above), so it was never written
+        # in the first place; it is still exercised below as a "not present"
+        # case, just one that was never-built rather than removed-after-the-fact.
         new_artifact_ids = ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot',
                             'workbook')
         for artifact_id in new_artifact_ids:
+            if artifact_id == 'workbook':
+                continue
             relative, _mime = ARCHIVE_ARTIFACTS[artifact_id]
             (self.jobs.folder / job['id'] / 'archive' / relative).unlink()
         for artifact_id in new_artifact_ids:
@@ -633,6 +689,69 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # only what is SERVED is backfilled, the file on disk stays exactly
         # what that job actually produced (still missing the field).
         self.assertNotIn('archive_artifact_availability', json.loads(result_path.read_text()))
+
+    @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
+    def test_default_archived_job_completes_without_openpyxl(self):
+        """Codex's 390 review, item 1's "false/default with openpyxl
+        unavailable" regression category, and item 3's "core imports/default
+        archive runs must work when [python-docx/openpyxl] is unavailable":
+        REAL_CATALOG's entry does not request xlsx, so _load_openpyxl must
+        never even be called for this job -- made unavailable here to prove
+        that, not merely to assume it from the absent-workbook assertion in
+        test_post_archived_job_end_to_end_over_http above."""
+        self._start(catalog=archived_catalog.load_catalog(REAL_CATALOG))
+        with mock.patch('validation.a1_workbook._load_openpyxl',
+                         side_effect=ValueError('openpyxl must not be probed for a job that never requested xlsx')):
+            code, job = self.request('POST', '/api/jobs',
+                                      dict(analysis='archived_a1_audit', case_id='a1_reference', run_id='seed7'))
+            self.assertEqual(code, 202)
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                item = self.jobs.get(job['id'])
+                if item['state'] not in ('queued', 'running'):
+                    break
+                time.sleep(.01)
+            else:
+                self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/workbook")
+        self.assertEqual(code, 404)
+
+    @unittest.skipUnless(_real_archive_available, 'Real registered archive not present on this host.')
+    def test_post_archived_job_with_xlsx_true_opt_in_includes_workbook(self):
+        """Codex's 390 review, item 1's "true requested (workbook present)"
+        regression category: a catalog entry that explicitly registers
+        workflow_config.xlsx=true (the operator-side opt-in the fix
+        description itself names -- "explicitly register workflow_config.
+        xlsx=true in that entry") gets the workbook built, over the SAME
+        real, read-only reference run REAL_CATALOG itself points at, under a
+        new run_id this test registers in its own temp catalog -- the
+        production Dropbox catalog file is never written to."""
+        real_catalog = archived_catalog.load_catalog(REAL_CATALOG)
+        real_entry = real_catalog['entries'][('a1_reference', 'seed7')]
+        opt_in_entry = dict(real_entry, run_id='seed7_xlsx_opt_in',
+                             workflow_config=dict(real_entry['workflow_config'], xlsx=True))
+        catalog_path = Path(self.temp.name) / 'opt_in_catalog.json'
+        write_json(catalog_path, dict(schema=archived_catalog.CATALOG_SCHEMA, cases=[opt_in_entry]))
+        self._start(catalog=archived_catalog.load_catalog(catalog_path))
+        code, job = self.request('POST', '/api/jobs',
+                                  dict(analysis='archived_a1_audit', case_id='a1_reference',
+                                       run_id='seed7_xlsx_opt_in'))
+        self.assertEqual(code, 202)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            item = self.jobs.get(job['id'])
+            if item['state'] not in ('queued', 'running'):
+                break
+            time.sleep(.01)
+        else:
+            self.fail('Job did not terminate')
+        self.assertEqual(item['state'], 'completed', item.get('message'))
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/workbook")
+        self.assertEqual(code, 200)
+        self.assertEqual(body[:4], b'PK\x03\x04')  # zip/xlsx magic, not a stub.
+        code, result = self.request('GET', f"/api/jobs/{job['id']}/result")
+        self.assertTrue(result['archive_artifact_availability']['workbook']['available'])
 
     def test_archive_artifact_unavailable_before_completion_and_after_cancel(self):
         """Required test category from A21/328 item 2: cancel/not-completed

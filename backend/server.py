@@ -53,12 +53,15 @@ ARCHIVE_ARTIFACTS = {
     'parity_plot': ('hydrology_protocol/parity_view.png', 'image/png'),
     # The one nine-sheet source-comparison workbook (validation/a1_workbook.py,
     # Codex's 382 task), reproducing validate.py's own native-chart xlsx
-    # output. execute() below always requests it (xlsx=True), the same
-    # unconditional treatment as every other entry here -- never a client-
-    # supplied/per-request choice. A job from before this feature existed
-    # simply has no validation_data.xlsx on disk, the same legacy-job case
-    # already handled for the four entries above (available is_file()-false,
-    # with a generic-but-honest reason, never a fabricated specific one).
+    # output. Per Codex's 390 review: NOT unconditional -- execute() below
+    # passes resolved_config through unchanged, so whether this is built is
+    # the registered catalog entry's own workflow_config.xlsx (strict bool,
+    # default False; see validate_config), never a client-supplied/per-
+    # request choice. A job whose entry did not request it, or one from
+    # before this feature existed, both simply have no validation_data.xlsx
+    # on disk -- the same legacy-job case already handled for the four
+    # entries above (available is_file()-false, with a generic-but-honest
+    # reason, never a fabricated specific one).
     'workbook': ('validation_data.xlsx',
                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
 }
@@ -223,7 +226,8 @@ class Jobs:
                                      'validation/a1_archived_workflow.py', 'validation/a1_calibration_objective.py',
                                      'validation/a1_fs_protocol.py', 'validation/a1_hydrology_protocol.py',
                                      'validation/analytical_reference.py', 'validation/case_report.py',
-                                     'validation/external_cases.py', 'validation/reference_history.py')},
+                                     'validation/external_cases.py', 'validation/reference_history.py',
+                                     'validation/a1_workbook.py')},
                     'ohq_hydrology_requested': False,
                 })
             else:
@@ -340,17 +344,21 @@ class Jobs:
             raise InterruptedError('Run cancelled.')
         self.update(job_id, message='Running the archived-audit workflow and exporting its artifacts.',
                     progress=.3)
-        # xlsx=True added here (never mutating resolved_config/the live catalog
-        # entry it came from -- dict(...) makes a new, shallow top-level copy):
-        # every archived job also gets the one nine-sheet source-comparison
-        # workbook, the same unconditional treatment as this job's other ten
-        # fixed artifacts, not a client-configurable request field. openpyxl
-        # is already a dependency of this server's own archived-audit path
-        # (same footing as matplotlib for the other figures); a job predating
-        # this feature simply has no workbook, exactly like a job predating
-        # any other one of these fixed artifacts (see archive_artifact_
+        # Per Codex's 390 review: resolved_config is passed through exactly as
+        # resolve_entry returned it and current_identity above already checked
+        # it -- never a patched copy. xlsx (the one nine-sheet source-
+        # comparison workbook) is therefore the registered catalog entry's own
+        # workflow_config.xlsx, strict bool default False (validate_config
+        # already enforced this during resolve_entry's own preflight above),
+        # not a value this dispatch method invents. An operator who wants the
+        # workbook built by default for a given portal entry registers
+        # workflow_config.xlsx=true on that catalog entry explicitly; the
+        # browser itself still only ever sends case_id/run_id. A job whose
+        # entry did not request it, or one predating this feature entirely,
+        # both simply have no workbook, exactly like a job predating any
+        # other one of these fixed artifacts (see archive_artifact_
         # availability's existing legacy-job handling).
-        report, archive_dir = build_and_save_report(dict(resolved_config, xlsx=True), self.folder / job_id / 'archive')
+        report, archive_dir = build_and_save_report(resolved_config, self.folder / job_id / 'archive')
         failed = {name: status for name, status in report['software_stage_status'].items()
                   if status['status'] != 'ok'}
         if failed:

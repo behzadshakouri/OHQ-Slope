@@ -68,6 +68,23 @@ was checked against the delivered report's own text before being used
 gamma 16.17; hs 1.07; the Ks ratio 2.1) and the generated text matches
 character for character.
 
+Per Codex's 390 review, item 4: CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR
+are valid for exactly one archived reference run, and nothing about
+write_numerical_model_section's signature previously stopped it being
+called with a DIFFERENT history_rows while silently stating those
+hardcoded facts as if they belonged to it. write_numerical_model_section
+now calls _require_reference_run_identity (a content hash of
+history_rows itself, independent of any one file's path/bytes) whenever
+either default would actually be used, and raises instead of silently
+mixing a different run's history with this run's original-reference
+parameters/mass-balance. A caller with a genuinely different run/config
+is expected to pass its own explicit parameters=/mass_balance_error=,
+which bypasses the check entirely -- the check exists to stop a silent
+default, never a deliberate, explicit one. write_results_pressure_fit_
+section needs no equivalent guard: every one of its numbers (by_sensor/
+pooled) is already recomputed live from whatever history_rows it is
+given, never a hardcoded original-reference fact.
+
 Section 4 (statistical framework) needed nothing new at all: it is
 entirely static prose and two equations defining bias/MAE/RMSE/NRMSE/
 NSE/R2/KGE and the bootstrap CI/acceptance-criterion text, with no
@@ -111,6 +128,9 @@ materially more data-wiring and is left for a later, separately
 bounded tick, consistent with this project's one-piece-at-a-time
 practice for every other capability-coverage gap closed so far.
 """
+import hashlib
+import json
+
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_period_statistics
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics)
@@ -171,6 +191,46 @@ CALIBRATED_PARAMETERS = {
 # does, with Python's native scientific notation, not the f() helper
 # (the source bypasses its own f() for this one value too).
 MASS_BALANCE_ERROR = {FIT_VARIANT: -1.4374931000729621e-06, CAL_HELD_OUT_VARIANT: -2.637871642979498e-06}
+
+# Per Codex's 390 review, item 4: CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR
+# above are valid for exactly one archived reference run -- Progress/
+# 06_Reference_Integration_2026-12-20/a1_wrapped's own history.csv (3360
+# rows) -- and nothing about write_numerical_model_section's own signature
+# previously stopped it from being called with a DIFFERENT history_rows
+# while still silently stating those hardcoded original-reference facts as
+# if they belonged to it. _history_identity/_REFERENCE_RUN_HISTORY_IDENTITY
+# close that silent-misuse path: computed once directly from that run's own
+# read_history(...) rows (canonical sort_keys JSON, independent of any one
+# file's exact on-disk bytes/formatting -- deliberately NOT sha256(path),
+# since this project's own provenance-path precedent (see the module
+# docstrings this file itself cites) is that a machine-specific absolute
+# path is never baked in; only a hash of the row CONTENT is), then verified
+# stable across two independent reads before being pinned here.
+_REFERENCE_RUN_HISTORY_IDENTITY = '96a61c92045761e3930346426cf59d0ad5b39c741f96e1e5e6dd5dad037444e6'
+
+
+def _history_identity(history_rows):
+    """A deterministic identity for a list of history rows (as read_history
+    returns them), independent of any particular file's on-disk bytes --
+    stable under re-reading the same CSV, sensitive to any change in the
+    rows themselves."""
+    return hashlib.sha256(json.dumps(history_rows, sort_keys=True).encode()).hexdigest()
+
+
+def _require_reference_run_identity(history_rows, caller):
+    """Raises unless history_rows is identifiably the one archived
+    reference run CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR are pinned to --
+    called only when a caller is about to fall back on those hardcoded
+    defaults (never when both are explicitly overridden), so a report built
+    from a different run/config gets a clear refusal instead of silently
+    inheriting original-reference facts that do not describe it."""
+    actual = _history_identity(history_rows)
+    if actual != _REFERENCE_RUN_HISTORY_IDENTITY:
+        raise ValueError(
+            f"{caller}'s default calibrated-parameters/mass-balance-error facts are pinned to one specific "
+            f"archived reference run (Progress/06_Reference_Integration_2026-12-20/a1_wrapped); the given "
+            f"history_rows has a different identity ({actual}) and must not silently inherit those original-"
+            f"reference facts. Pass explicit parameters=/mass_balance_error= for a different run/config.")
 
 
 KEYWORDS = ('variably saturated flow; Richards equation; centrifuge model; '
@@ -273,13 +333,21 @@ def write_numerical_model_section(rep, history_rows, parameters=None, mass_balan
     """Section 3. `parameters`/`mass_balance_error` default to this
     module's own CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR constants
     (read directly from params_A1.json/stats.json -- see their own
-    comments); overriding them is for tests only. FS0 is the one value
-    in this section this project's own pipeline DOES compute (`a1_fs_
-    protocol.fs_period_statistics`'s own `compute_fs0`), read from
+    comments); overriding them is for tests only. Per Codex's 390 review,
+    item 4: whenever either default would actually be used, history_rows'
+    own identity is first checked against the one reference run those
+    constants are pinned to (_require_reference_run_identity) -- a
+    history_rows from a different run/config raises instead of silently
+    inheriting original-reference facts that do not describe it. FS0 is the
+    one value in this section this project's own pipeline DOES compute
+    (`a1_fs_protocol.fs_period_statistics`'s own `compute_fs0`), read from
     `history_rows` rather than hardcoded a second time, since it already
     exists and was already verified bit-for-bit against stats.json in an
-    earlier tick.
+    earlier tick -- correct for ANY given history_rows, so never gated by
+    the same identity check.
     """
+    if parameters is None or mass_balance_error is None:
+        _require_reference_run_identity(history_rows, 'write_numerical_model_section')
     if parameters is None:
         parameters = CALIBRATED_PARAMETERS
     if mass_balance_error is None:

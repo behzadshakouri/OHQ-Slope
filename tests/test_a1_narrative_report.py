@@ -17,8 +17,10 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 pooled_rmse_statistics, sensor_period_statistics)
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
-                                             write_abstract, write_introduction, write_numerical_model_section,
-                                             write_reference_data_section, write_results_pressure_fit_section,
+                                             _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
+                                             _require_reference_run_identity, write_abstract, write_introduction,
+                                             write_numerical_model_section, write_reference_data_section,
+                                             write_results_pressure_fit_section,
                                              write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
 from validation.reference_history import read_history
@@ -478,6 +480,59 @@ class NumericalModelSectionTests(unittest.TestCase):
         self.assertEqual(f'{held_out["psi0"]:.1f}', '18.0')
         self.assertEqual(f'{fit["hp"]:.3f}', '0.413')
         self.assertEqual(f'{held_out["hp"]:.3f}', '0.357')
+
+    def test_real_run_rows_match_the_pinned_identity(self):
+        """The constant this whole binding scheme rests on: the real
+        archive's own rows must actually hash to _REFERENCE_RUN_HISTORY_
+        IDENTITY, and that identity must be stable across an independent
+        re-read of the same file (never trusting a single in-memory copy)."""
+        self.assertEqual(_history_identity(self.rows), _REFERENCE_RUN_HISTORY_IDENTITY)
+        reread = read_history(REAL_RUN / 'history.csv')
+        self.assertEqual(_history_identity(reread), _REFERENCE_RUN_HISTORY_IDENTITY)
+
+    def test_require_reference_run_identity_accepts_the_real_rows(self):
+        _require_reference_run_identity(self.rows, 'test')  # must not raise
+
+    def test_require_reference_run_identity_rejects_different_rows(self):
+        mutated = copy.deepcopy(self.rows)
+        mutated[0]['value'] += 1.0
+        with self.assertRaises(ValueError) as caught:
+            _require_reference_run_identity(mutated, 'test_caller_name')
+        self.assertIn('test_caller_name', str(caught.exception))
+        self.assertIn('history_rows has a different identity', str(caught.exception))
+
+    def test_default_parameters_on_a_different_history_raises_not_silently_wrong(self):
+        """Codex's 390 review, item 4, exercised through the real public
+        function rather than only the private helper directly: a
+        history_rows that is NOT the one CALIBRATED_PARAMETERS/MASS_
+        BALANCE_ERROR are pinned to (here, the real rows with one value
+        perturbed -- still shaped correctly, so fs_period_statistics
+        itself has no reason to reject it; only the identity differs)
+        must raise when the defaults would otherwise be used silently,
+        whether both default or only one does."""
+        mutated = copy.deepcopy(self.rows)
+        mutated[0]['value'] += 1.0
+        rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+        with self.assertRaises(ValueError):
+            write_numerical_model_section(rep, mutated)
+        rep2 = Rep(TITLE, SUBTITLE, '30 December 2026')
+        with self.assertRaises(ValueError):
+            write_numerical_model_section(rep2, mutated, parameters=CALIBRATED_PARAMETERS)
+        rep3 = Rep(TITLE, SUBTITLE, '30 December 2026')
+        with self.assertRaises(ValueError):
+            write_numerical_model_section(rep3, mutated, mass_balance_error=MASS_BALANCE_ERROR)
+
+    def test_explicit_overrides_for_both_bypass_the_identity_check(self):
+        """The escape hatch Codex's own guidance asks for: a caller that
+        explicitly supplies BOTH parameters and mass_balance_error for a
+        genuinely different history_rows is never blocked -- the identity
+        check exists to stop a SILENT default, not a deliberate, explicit
+        one."""
+        mutated = copy.deepcopy(self.rows)
+        mutated[0]['value'] += 1.0
+        rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+        write_numerical_model_section(rep, mutated, parameters=CALIBRATED_PARAMETERS,
+                                       mass_balance_error=MASS_BALANCE_ERROR)  # must not raise
 
 
 class StatisticalFrameworkSectionTests(unittest.TestCase):
