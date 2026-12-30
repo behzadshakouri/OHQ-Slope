@@ -1,8 +1,8 @@
-"""Tests for a1_report_lib.Rep (the docx formatting helper) and the two
+"""Tests for a1_report_lib.Rep (the docx formatting helper) and the
 narrative-report sections built on it so far (a1_narrative_report's
-write_introduction / write_reference_data_section). See
-validation/a1_narrative_report.py's own module docstring for what is
-and is not in scope this tick.
+write_abstract / write_introduction / write_reference_data_section).
+See validation/a1_narrative_report.py's own module docstring for what
+is and is not in scope this tick.
 """
 import math
 import unittest
@@ -13,13 +13,31 @@ from docx import Document
 
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H
 from validation.a1_hydrology_protocol import SENSORS
-from validation.a1_narrative_report import (CASE, SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE,
-                                             TITLE, write_introduction, write_reference_data_section)
+from validation.a1_narrative_report import (CASE, KEYWORDS, SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES,
+                                             SUBTITLE, TITLE, write_abstract, write_introduction,
+                                             write_reference_data_section)
 from validation.a1_report_lib import Rep, f
+from validation.reference_history import read_history
+
+DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
+REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
+DELIVERED_REPORT_TEXT = DROPBOX_ROOT / 'Milad_delivery_2026-12-20/review_text/Final_Report_1_Verification_Test_A1.txt'
 
 
 def _all_text(document):
     return '\n'.join(p.text for p in document.paragraphs)
+
+
+def _build_abstract_document(rows):
+    """write_abstract alone, saved and reopened -- the real docx round
+    trip, not just the raw in-memory text, exactly like
+    FullDocumentAssemblyTests already does for the no-data sections."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_abstract(rep, rows)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'abstract_only.docx'
+        rep.save(path)
+        return Document(str(path))
 
 
 class FormatterTests(unittest.TestCase):
@@ -263,11 +281,71 @@ class ReferenceDataSectionTests(unittest.TestCase):
             self.assertTrue(0.0 <= y <= 5.7)
 
 
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class AbstractSectionTests(unittest.TestCase):
+    """write_abstract against the real archive -- checked against the
+    delivered report's own Abstract paragraph (not merely against this
+    project's own numbers restated), via the real saved/reopened docx."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _abstract_paragraph_text(self, rows=None):
+        document = _build_abstract_document(self.rows if rows is None else rows)
+        return next(p.text for p in document.paragraphs if p.text.startswith('Abstract. '))
+
+    def test_matches_the_delivered_reports_own_abstract_paragraph_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        delivered_line = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()[3].strip()
+        self.assertTrue(delivered_line.startswith('Abstract. '))
+        self.assertEqual(self._abstract_paragraph_text(), delivered_line)
+
+    def test_states_every_headline_number_the_delivered_abstract_gives(self):
+        text = self._abstract_paragraph_text()
+        for expected_number in ('0.88 kPa', '0.87', '0.88', '0.97', '11.0', '11.9', '5.5', '1.1 kPa',
+                                 '23.0 %', '7.8 %', '0.042', '2.74 kPa', '18.9 %'):
+            self.assertIn(expected_number, text)
+
+    def test_keywords_paragraph_matches_the_delivered_reports_own_list(self):
+        document = _build_abstract_document(self.rows)
+        keywords_text = next(p.text for p in document.paragraphs if p.text.startswith('Keywords: '))
+        self.assertEqual(keywords_text, 'Keywords: ' + KEYWORDS)
+
+    def test_the_abstract_label_run_is_bold_in_the_saved_document(self):
+        document = _build_abstract_document(self.rows)
+        abstract_paragraph = next(p for p in document.paragraphs if p.text.startswith('Abstract. '))
+        self.assertTrue(abstract_paragraph.runs[0].bold)
+        self.assertEqual(abstract_paragraph.runs[0].text, 'Abstract. ')
+
+    def test_a_mutated_sensor_value_changes_the_abstract_text(self):
+        """Non-tautological: perturbing the real archive's own P3 model
+        series must change the rendered text, confirming every number is
+        read from history_rows, not accidentally hardcoded. Shifts
+        'full_raw' and then re-derives 'full' as its positive part (never
+        shifting 'full' independently), since sensor_period_statistics
+        itself requires 'full' == max('full_raw', 0) pointwise and would
+        otherwise reject this fixture outright rather than score it."""
+        original = self._abstract_paragraph_text()
+        mutated_rows = [dict(r) for r in self.rows]
+        shifted_raw_by_time = {}
+        for r in mutated_rows:
+            if r['location_id'] == 'P3' and r['variant'] == 'full_raw':
+                r['value'] = r['value'] + 3.0
+                shifted_raw_by_time[r['time_h']] = r['value']
+        for r in mutated_rows:
+            if r['location_id'] == 'P3' and r['variant'] == 'full' and r['time_h'] in shifted_raw_by_time:
+                r['value'] = max(shifted_raw_by_time[r['time_h']], 0.0)
+        mutated = self._abstract_paragraph_text(rows=mutated_rows)
+        self.assertNotEqual(original, mutated)
+
+
 class FullDocumentAssemblyTests(unittest.TestCase):
-    """Both sections together, saved and reopened -- the closest thing
-    to an end-to-end check this tick's scope allows (no abstract, no
-    results sections, no figures or final Rep(...).save(...) entry
-    point exist yet; see the module docstring)."""
+    """The no-data sections together, saved and reopened -- see
+    AbstractSectionTests above for the (real-archive-gated) abstract
+    check; no results sections, figures or final Rep(...).save(...)
+    entry point exist yet (see the module docstring)."""
 
     def test_both_sections_save_and_reopen_cleanly(self):
         rep = Rep(TITLE, SUBTITLE, '30 December 2026')

@@ -1,4 +1,5 @@
-"""Source-compatible A1 narrative report (sections 1-2 only so far).
+"""Source-compatible A1 narrative report (the abstract plus sections 1-2
+so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -24,24 +25,36 @@ without misdescribing its own provenance, so it names this project's
 own pipeline instead. This is a text-equivalence change, not a
 numerical one.
 
-Only the two sections that need no sensor/period statistics table are
-built here: Section 1 (Introduction, no computed values at all) and
-Section 2 (Reference experiment and data: the single failure-time
-constant already defined in a1_fs_protocol.py, plus the sensor
-coordinates read directly from the source's own richards2d.py, the
-same way make_report.py itself sources that one table -- via
-`import richards2d as RD; RD.SENS[k]` -- rather than from stats.json).
+Sections 1 and 2 need no sensor/period statistics table: Section 1
+(Introduction, no computed values at all) and Section 2 (Reference
+experiment and data: the single failure-time constant already defined
+in a1_fs_protocol.py, plus the sensor coordinates read directly from
+the source's own richards2d.py, the same way make_report.py itself
+sources that one table -- via `import richards2d as RD; RD.SENS[k]`
+-- rather than from stats.json).
+
+The Abstract needs one additional statistic that did not exist
+anywhere in this project before this tick: the pooled-across-sensors
+RMSE (validate.py's own `res['pooled']`), now
+a1_hydrology_protocol.pooled_rmse_statistics. Every one of the
+Abstract's other computed values (per-sensor NSE/NRMSE/peak, the
+factor-of-safety fit/hold-out max-relative-error and RMSE) already
+existed from earlier ticks. All nine numbers the Abstract states were
+checked directly against the real archive before writing this
+module's text and match the delivered report to the precision it
+states them at (0.88, 0.87/0.88/0.97, 11.0/11.9/5.5, 1.1, 23.0, 7.8,
+0.042, 2.74, 18.9 -- every one, not a sample).
+
 Sections 3-7 (model/calibration parameters, statistical framework,
 results with their four tables and five figures, discussion,
-conclusions), the abstract, the references and the final
-Rep(...).save(...) assembly are NOT implemented yet; each needs
-materially more data-wiring (a pooled-RMSE-across-sensors helper does
-not exist yet, for one) and is left for a later, separately bounded
-tick, consistent with this project's one-piece-at-a-time practice for
-every other capability-coverage gap closed so far.
+conclusions), the references and the final Rep(...).save(...)
+assembly are NOT implemented yet; each needs materially more data-
+wiring and is left for a later, separately bounded tick, consistent
+with this project's one-piece-at-a-time practice for every other
+capability-coverage gap closed so far.
 """
-from validation.a1_fs_protocol import FS_FAILURE_TIME_H
-from validation.a1_hydrology_protocol import SENSORS
+from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
+from validation.a1_hydrology_protocol import SENSORS, pooled_rmse_statistics, sensor_period_statistics
 from validation.a1_report_lib import f
 
 CASE = 'A1'
@@ -65,6 +78,49 @@ SENSOR_COORDINATES_M = {'P2': (5.35, 2.13), 'P3': (8.35, 3.13),
 SENSOR_POSITION_NOTES = {'P2': 'on the base', 'P3': 'on the base',
                           'P4': '1.5 m above P3',
                           'P5': 'near the right wall, thin soil layer'}
+
+
+KEYWORDS = ('variably saturated flow; Richards equation; centrifuge model; '
+            'rainfall-induced landslide; model verification; factor of safety')
+
+
+def write_abstract(rep, history_rows):
+    """The Abstract. Computes its own by_sensor/pooled/fs_periods directly
+    from history_rows (sensor_period_statistics, pooled_rmse_statistics,
+    fs_period_statistics) rather than sharing a precomputed bundle with
+    the other sections -- source_hydrology_protocol's own schema is an
+    external, already-depended-on contract (the portal/API read it) and
+    is deliberately left untouched here; a shared bundle for every
+    section can be designed once Sections 3-7 exist and their actual
+    needs are known, not guessed at now. Every number quoted is read
+    straight from those three calls, never hardcoded -- see the module
+    docstring for the real-archive cross-check already performed."""
+    by_sensor = sensor_period_statistics(history_rows)
+    pooled = pooled_rmse_statistics(history_rows)
+    _, fs_periods = fs_period_statistics(history_rows)
+    p3f = by_sensor['P3']['periods']['fit']
+    p4f = by_sensor['P4']['periods']['fit']
+    p5f = by_sensor['P5']['periods']['fit']
+    p2f = by_sensor['P2']['periods']['fit']
+    p2_peak = by_sensor['P2']['onset_peak_u26']['peak_meas_kPa']
+    fs_fit, fs_blind = fs_periods['fit_0_26'], fs_periods['blind_20_26']
+    text = (
+        'A two-dimensional Richards-equation model with a limit-equilibrium factor of safety was '
+        f'compared with the pore-water pressures (P2\u2013P5) and the factor of safety measured in '
+        f'centrifuge test {CASE} of Xu et al. (2022), a slope of Masado soil subjected to 30 mm/h '
+        'rainfall without prior shaking. '
+        f'After calibration on the full 26 h record, the pooled pressure RMSE is {f(pooled["fit"]["rmse"])} '
+        f'kPa; P3, P4 and P5 are reproduced with Nash\u2013Sutcliffe efficiencies of {f(p3f["nse"])}, '
+        f'{f(p4f["nse"])} and {f(p5f["nse"])} (NRMSE {f(p3f["nrmse_pct"], 1)}, {f(p4f["nrmse_pct"], 1)} and '
+        f'{f(p5f["nrmse_pct"], 1)} %), '
+        f'whereas the weak P2 signal (peak {f(p2_peak, 1)} kPa) is not reproduced (NRMSE '
+        f'{f(p2f["nrmse_pct"], 1)} %). The factor of safety agrees with the authors\u2019 experimental curve '
+        f'within {f(fs_fit["max_rel_pct"], 1)} % (RMSE {f(fs_fit["rmse"], 3)}). '
+        f'With parameters calibrated on 0\u201320 h only, the 20\u201326 h prediction has a pooled RMSE of '
+        f'{f(pooled["held_out"]["rmse"])} kPa and a factor-of-safety error of up to '
+        f'{f(fs_blind["max_rel_pct"], 1)} %, exceeding the 15 % criterion. The model is therefore a '
+        'calibrated description of the test; its predictive capability is not demonstrated.')
+    rep.abstract(text, KEYWORDS)
 
 
 def write_introduction(rep):

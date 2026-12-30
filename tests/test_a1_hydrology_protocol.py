@@ -10,8 +10,8 @@ import numpy as np
 
 from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_PCT, NSE_DISPLAY_FLOOR,
     SCIPY_UNAVAILABLE_REASON, PERIOD_ORDER, SENSORS, _assert_registered_grid, _block_bootstrap_rmse_ci,
-    _matched_arrays, _onset_time, _pooled_fit_residuals, _raw_signed_diagnostic, _stat,
-    _verify_positive_part_relationship, pooled_fit_residual_normality, main, run_task,
+    _matched_arrays, _onset_time, _pooled_period_residuals, _raw_signed_diagnostic, _stat,
+    _verify_positive_part_relationship, pooled_fit_residual_normality, pooled_rmse_statistics, main, run_task,
     sensor_period_statistics, source_hydrology_protocol, write_metrics_view, write_parity_view,
     write_residual_normality_view, write_sensor_residuals_view, PERIODS)
 from validation.external_cases import A1_CASE
@@ -721,11 +721,102 @@ class ResidualNormalityViewTests(unittest.TestCase):
         cls.rows = read_history(REAL_RUN / 'history.csv')
 
     def test_shares_the_exact_pooled_array_pooled_fit_residual_normality_reports(self):
-        pooled = _pooled_fit_residuals(self.rows)
+        pooled = _pooled_period_residuals(self.rows, 'fit')
         stat = pooled_fit_residual_normality(self.rows)
         self.assertEqual(pooled.size, stat['n'])
         self.assertAlmostEqual(float(pooled.mean()), stat['mean'], places=12)
         self.assertAlmostEqual(float(pooled.std()), stat['sd'], places=12)
+
+
+class PooledRmseStatisticsTests(unittest.TestCase):
+    """pooled_rmse_statistics -- validate.py's own `res['pooled']`, the
+    pooled-across-sensors RMSE the Abstract and Results narrative quote
+    directly. Uses the synthetic _structural_history() fixture, not the
+    real archive, so it always runs: that fixture gives every one of
+    SENSORS the identical observation/model series (see _structural_
+    history's own construction), so pooling four identical copies of one
+    sensor's errors must leave the RMSE exactly unchanged -- a hand-
+    verifiable mathematical property, not a tautology, checked against
+    sensor_period_statistics' independently-computed per-sensor rmse."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = _structural_history()
+        cls.by_sensor = sensor_period_statistics(cls.rows)
+
+    def test_returns_exactly_the_three_canonical_periods(self):
+        pooled = pooled_rmse_statistics(self.rows)
+        self.assertEqual(set(pooled), set(PERIOD_ORDER))
+
+    def test_pooling_four_identical_sensor_copies_leaves_rmse_unchanged(self):
+        pooled = pooled_rmse_statistics(self.rows)
+        for period in PERIOD_ORDER:
+            single_sensor_rmse = self.by_sensor['P2']['periods'][period]['rmse']
+            self.assertAlmostEqual(pooled[period]['rmse'], single_sensor_rmse, places=10,
+                                    msg=f'{period}: pooling 4 identical copies changed the RMSE')
+
+    def test_n_is_four_times_the_single_sensor_sample_count(self):
+        pooled = pooled_rmse_statistics(self.rows)
+        for period in PERIOD_ORDER:
+            single_sensor_n = self.by_sensor['P2']['periods'][period]['n']
+            self.assertEqual(pooled[period]['n'], 4*single_sensor_n)
+
+    def test_a_genuinely_different_sensor_changes_the_pooled_value(self):
+        """Mutation check: if P2's own model series is perturbed, the
+        pooled RMSE must actually move -- confirming the fixture's 'four
+        identical copies' property is not accidentally making this
+        function ignore its sensor argument entirely."""
+        mutated = [dict(r) for r in self.rows]
+        for r in mutated:
+            if r['location_id'] == 'P2' and r['variant'] == 'full':
+                r['value'] = r['value'] + 5.0
+        baseline = pooled_rmse_statistics(self.rows)['fit']['rmse']
+        after = pooled_rmse_statistics(mutated)['fit']['rmse']
+        self.assertNotAlmostEqual(baseline, after, places=6)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class PooledRmseStatisticsRealArchiveTests(unittest.TestCase):
+    """Against the real archive: the two headline numbers the delivered
+    report's Abstract and Section 5 prose actually state ('the pooled
+    pressure RMSE is 0.88 kPa'; 'pooled RMSE rises to 2.74 kPa'), plus a
+    from-scratch independent recomputation that never calls
+    _pooled_period_residuals, so a bug shared between the helper and this
+    function could not hide behind their agreement alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def test_fit_matches_the_delivered_reports_headline_value(self):
+        self.assertAlmostEqual(pooled_rmse_statistics(self.rows)['fit']['rmse'], 0.88, places=2)
+
+    def test_held_out_matches_the_delivered_reports_headline_value(self):
+        self.assertAlmostEqual(pooled_rmse_statistics(self.rows)['held_out']['rmse'], 2.74, places=2)
+
+    def test_every_period_matches_an_independent_from_scratch_recomputation(self):
+        for period in PERIOD_ORDER:
+            spec = PERIODS[period]
+            errors = []
+            for sensor in SENSORS:
+                obs, mod = _matched_arrays(self.rows, spec['variant'], sensor, spec['after_h'], spec['through_h'])
+                errors.append(mod - obs)
+            e = np.concatenate(errors)
+            expected_rmse = float(np.sqrt(np.mean(e**2)))
+            got = pooled_rmse_statistics(self.rows)[period]
+            self.assertEqual(got['n'], e.size)
+            self.assertAlmostEqual(got['rmse'], expected_rmse, places=12)
+
+    def test_fit_rmse_is_consistent_with_the_separately_reported_bias_and_sd(self):
+        """RMSE^2 = bias^2 + sd^2 (population sd, ddof=0) is a plain
+        mathematical identity of the pooled fit-period errors -- checked
+        here across two SEPARATELY called functions (pooled_rmse_
+        statistics and pooled_fit_residual_normality), so it is a genuine
+        cross-check, not restating one function's own arithmetic."""
+        rmse = pooled_rmse_statistics(self.rows)['fit']['rmse']
+        normality = pooled_fit_residual_normality(self.rows)
+        identity = math.sqrt(normality['mean']**2 + normality['sd']**2)
+        self.assertAlmostEqual(rmse, identity, places=10)
 
     def test_writes_a_real_nontrivial_png(self):
         with TemporaryDirectory() as tmp:

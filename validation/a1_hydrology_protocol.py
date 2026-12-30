@@ -438,18 +438,20 @@ def _cross_check(stat_out, cross_entry, sensor, period):
         raise ValueError(f'{sensor}/{period}: internal n/bias/rmse/max_abs disagree with reference_history.compare.')
 
 
-def _pooled_fit_residuals(history_rows):
-    """validate.py's own `rf = pool('full', T<=26)` -- pooled (model -
-    observed) residuals at the fit period, across all four sensors in
-    SENSORS order (matching validate.py's own KEYS traversal, via
-    np.concatenate exactly like its own pool()). The single source of
-    truth shared by pooled_fit_residual_normality and
-    write_residual_normality_view, so the figure can never silently
-    diverge from the reported statistic."""
+def _pooled_period_residuals(history_rows, period):
+    """validate.py's own `pool = lambda mk, s: np.concatenate([M[mk][k][s]
+    - o[k][s] for k in KEYS])` -- pooled (model - observed) residuals at
+    one PERIOD_ORDER period, across all four sensors in SENSORS order
+    (matching validate.py's own KEYS traversal). Generalizes what was
+    originally written as a fit-only helper: validate.py's own `pool` is
+    itself period-parameterized (via its `(s, mk) = S[p]`), and this is
+    the single source of truth now shared by pooled_fit_residual_normality,
+    write_residual_normality_view and pooled_rmse_statistics, so none of
+    them can silently diverge from each other."""
+    spec = PERIODS[period]
     errors = []
-    fit = PERIODS['fit']
     for sensor in SENSORS:
-        obs, mod = _matched_arrays(history_rows, fit['variant'], sensor, fit['after_h'], fit['through_h'])
+        obs, mod = _matched_arrays(history_rows, spec['variant'], sensor, spec['after_h'], spec['through_h'])
         errors.append(mod - obs)
     return np.concatenate(errors)
 
@@ -494,12 +496,31 @@ def pooled_fit_residual_normality(history_rows):
     always reported; only shapiro_p needs scipy, so when it is unavailable
     this returns available=False and shapiro_p=None -- never a fabricated
     p-value -- rather than raising."""
-    pooled = _pooled_fit_residuals(history_rows)
+    pooled = _pooled_period_residuals(history_rows, 'fit')
     base = dict(n=int(pooled.size), mean=float(pooled.mean()), sd=float(pooled.std()))
     stats = _scipy_stats()
     if stats is None:
         return dict(base, available=False, reason=SCIPY_UNAVAILABLE_REASON, shapiro_p=None)
     return dict(base, available=True, shapiro_p=float(stats.shapiro(pooled).pvalue))
+
+
+def pooled_rmse_statistics(history_rows):
+    """validate.py's own `res['pooled'] = {p: float(np.sqrt(np.mean(pool(mk,
+    s)**2))) for p, (s, mk) in S.items()}` -- the pooled-across-sensors RMSE
+    the Abstract and Results narrative quote directly ('the pooled pressure
+    RMSE is 0.88 kPa'; 'pooled RMSE rises to 2.74 kPa'), for every
+    PERIOD_ORDER period. validate.py's own result is a bare float per
+    period with no bias/MAE/CI alongside it (confirmed directly from its
+    source); this reports n and rmse per period, matching that exactly --
+    deliberately not a per-sensor average (RMSE does not average linearly,
+    so this recomputes it from the pooled errors, exactly as the source
+    does via _pooled_period_residuals, never from the by_sensor values).
+    Verified against the real archive: fit 0.8766 kPa, held_out 2.74 kPa,
+    matching the delivered report's '0.88' and '2.74' to the precision it
+    states them at."""
+    return {period: dict(n=int((e := _pooled_period_residuals(history_rows, period)).size),
+                          rmse=float(np.sqrt(np.mean(e**2))))
+            for period in PERIOD_ORDER}
 
 
 def sensor_period_statistics(history_rows, seed=BOOTSTRAP_SEED):
@@ -714,7 +735,7 @@ def write_residual_normality_view(output, history_rows):
     histogram with a normal density overlay, plus a normal Q-Q plot
     (scipy.stats.probplot). Visualizes the SAME pooled array
     pooled_fit_residual_normality reports (via the shared
-    _pooled_fit_residuals helper, so the figure can never silently
+    _pooled_period_residuals helper, so the figure can never silently
     diverge from that already-tested statistic); read-only diagnostic,
     not a pass/fail criterion. Unlike validate.py's own fig_residuals,
     this does not also plot per-sensor fit/held-out residual series --
@@ -730,7 +751,7 @@ def write_residual_normality_view(output, history_rows):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    pooled = _pooled_fit_residuals(history_rows)
+    pooled = _pooled_period_residuals(history_rows, 'fit')
     mean, sd = float(pooled.mean()), float(pooled.std())
     shapiro_p = float(stats.shapiro(pooled).pvalue)
 
