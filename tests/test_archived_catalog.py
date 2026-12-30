@@ -1,0 +1,304 @@
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from backend.archived_catalog import CATALOG_SCHEMA, CatalogError, list_entries, load_catalog, resolve_entry
+from validation.a1_archived_workflow import run_workflow
+from validation.external_cases import A1_CASE
+from validation.reference_history import SCHEMA, row, sha256, write_history, write_json
+
+DROPBOX_ROOT = Path('/home/arash/Dropbox/RSNZ paper (OHQ - Slope)/Slope stability with OHQ')
+REAL_RUN = DROPBOX_ROOT / 'Progress/06_Reference_Integration_2026-12-20/a1_wrapped'
+REAL_CATALOG = DROPBOX_ROOT / 'Progress/323_Worker_Archived_Catalog_Portal_2026-12-30/archive_catalog.json'
+
+
+def _make_run(folder, case_id=A1_CASE, rows=(), backend='test'):
+    folder = Path(folder)
+    folder.mkdir(parents=True)
+    write_history(folder / 'history.csv', list(rows))
+    write_json(folder / 'manifest.json', dict(schema=SCHEMA, case_id=case_id, backend=backend,
+               state='completed', history_sha256=sha256(folder / 'history.csv')))
+    return folder
+
+
+_FIXTURE_ROWS = [row(0, 'pore_pressure', 'P4', 'observations', 1.0), row(1, 'pore_pressure', 'P4', 'observations', 1.0)]
+
+
+def _workflow_config(case_id=A1_CASE):
+    return dict(case_id=case_id,
+                calibration_stages=dict(full_26h=dict(model_variant='full_raw', through_h_inclusive=26,
+                                                        candidate_u=[0.5] * 8),
+                                         split_20h=dict(model_variant='split_raw', through_h_inclusive=20,
+                                                         candidate_u=[0.5] * 8)))
+
+
+def _entry(case_id, run_id, run_dir, expected_history_sha256=None, workflow_config=None, **overrides):
+    entry = dict(case_id=case_id, run_id=run_id, label=f'{case_id}/{run_id} test entry', run=str(run_dir),
+                 expected_history_sha256=expected_history_sha256 or sha256(Path(run_dir) / 'history.csv'),
+                 workflow_config=workflow_config or _workflow_config())
+    entry.update(overrides)
+    return entry
+
+
+def _catalog_file(path, *entries):
+    write_json(path, dict(schema=CATALOG_SCHEMA, cases=list(entries)))
+    return path
+
+
+class LoadCatalogTests(unittest.TestCase):
+    def test_well_formed_single_entry_loads(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            self.assertEqual(catalog['schema'], CATALOG_SCHEMA)
+            self.assertEqual(list(catalog['entries']), [('case_a', 'run_a')])
+
+    def test_missing_file_raises_catalog_error(self):
+        with TemporaryDirectory() as temp:
+            with self.assertRaises(CatalogError):
+                load_catalog(Path(temp) / 'does_not_exist.json')
+
+    def test_invalid_json_raises_catalog_error(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'catalog.json'
+            path.write_text('{not valid json')
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_wrong_schema_rejected(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'catalog.json'
+            write_json(path, dict(schema='some.other.schema', cases=[]))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_unsupported_top_level_key_rejected(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'catalog.json'
+            write_json(path, dict(schema=CATALOG_SCHEMA, cases=[], extra_key='nope'))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_cases_not_a_list_rejected(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'catalog.json'
+            write_json(path, dict(schema=CATALOG_SCHEMA, cases={'case_a': 'run_a'}))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_entry_missing_required_key_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            entry = _entry('case_a', 'run_a', run_dir)
+            del entry['label']
+            path = _catalog_file(Path(temp) / 'catalog.json', entry)
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_entry_unexpected_key_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            entry = _entry('case_a', 'run_a', run_dir, solver_command='rm -rf /')
+            path = _catalog_file(Path(temp) / 'catalog.json', entry)
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_empty_case_id_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_duplicate_case_run_id_pair_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir), _entry('case_a', 'run_a', run_dir))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_two_distinct_entries_both_load(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir), _entry('case_a', 'run_b', run_dir))
+            catalog = load_catalog(path)
+            self.assertEqual(sorted(catalog['entries']), [('case_a', 'run_a'), ('case_a', 'run_b')])
+
+    def test_workflow_config_must_not_declare_its_own_run(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            bad_config = dict(_workflow_config(), run=str(run_dir))
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=bad_config))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_workflow_config_must_declare_explicit_case_id(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            bad_config = _workflow_config()
+            del bad_config['case_id']
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=bad_config))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+    def test_malformed_entry_not_an_object_rejected(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'catalog.json'
+            write_json(path, dict(schema=CATALOG_SCHEMA, cases=['not an object']))
+            with self.assertRaises(CatalogError):
+                load_catalog(path)
+
+
+class ResolveEntryTests(unittest.TestCase):
+    def test_resolves_a_valid_registered_entry(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            config, label, manifest = resolve_entry(catalog, 'case_a', 'run_a')
+            self.assertEqual(config['run'], str(run_dir))
+            self.assertEqual(config['case_id'], A1_CASE)
+            self.assertEqual(label, 'case_a/run_a test entry')
+            self.assertEqual(manifest['case_id'], A1_CASE)
+
+    def test_unknown_case_id_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'unregistered_case', 'run_a')
+
+    def test_unknown_run_id_for_a_known_case_id_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'unregistered_run')
+
+    def test_deleted_run_directory_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            import shutil
+            shutil.rmtree(run_dir)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_changed_history_since_registration_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            # Mutate the run's history + manifest AFTER the catalog recorded its hash --
+            # simulates a run directory silently replaced since registration.
+            new_rows = _FIXTURE_ROWS + [row(2, 'pore_pressure', 'P4', 'observations', 2.0)]
+            write_history(run_dir / 'history.csv', new_rows)
+            write_json(run_dir / 'manifest.json', dict(schema=SCHEMA, case_id=A1_CASE, backend='test',
+                       state='completed', history_sha256=sha256(run_dir / 'history.csv')))
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_manifest_case_id_mismatch_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', case_id='some_other_case', rows=_FIXTURE_ROWS)
+            # workflow_config declares A1_CASE (the default _workflow_config()), but the
+            # run's own manifest says 'some_other_case' -- must be refused, not silently used.
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_incomplete_run_state_rejected(self):
+        with TemporaryDirectory() as temp:
+            run_dir = Path(temp) / 'run'
+            run_dir.mkdir()
+            write_history(run_dir / 'history.csv', _FIXTURE_ROWS)
+            write_json(run_dir / 'manifest.json', dict(schema=SCHEMA, case_id=A1_CASE, backend='test',
+                       state='running', history_sha256=sha256(run_dir / 'history.csv')))
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            with self.assertRaises(CatalogError):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_resolved_config_is_directly_usable_by_run_workflow(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            config, _, _ = resolve_entry(catalog, 'case_a', 'run_a')
+            report = run_workflow(config)
+            self.assertEqual(report['case_id'], A1_CASE)
+            self.assertEqual(report['run'], str(run_dir.resolve()))
+
+
+class ListEntriesTests(unittest.TestCase):
+    def test_lists_available_entry_without_raw_path_or_config(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            listing = list_entries(catalog)
+            self.assertEqual(listing, [dict(case_id='case_a', run_id='run_a',
+                                             label='case_a/run_a test entry', available=True, detail=None)])
+            dumped = json.dumps(listing)
+            self.assertNotIn(str(run_dir), dumped)
+
+    def test_lists_unavailable_entry_with_a_concise_detail_not_a_crash(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json', _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            import shutil
+            shutil.rmtree(run_dir)
+            [listed] = list_entries(catalog)
+            self.assertFalse(listed['available'])
+            self.assertIsInstance(listed['detail'], str)
+            self.assertTrue(listed['detail'])
+
+    def test_sorted_by_case_then_run_id(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_b', 'run_a', run_dir), _entry('case_a', 'run_b', run_dir),
+                                  _entry('case_a', 'run_a', run_dir))
+            catalog = load_catalog(path)
+            ordering = [(e['case_id'], e['run_id']) for e in list_entries(catalog)]
+            self.assertEqual(ordering, [('case_a', 'run_a'), ('case_a', 'run_b'), ('case_b', 'run_a')])
+
+
+@unittest.skipUnless(REAL_CATALOG.is_file() and REAL_RUN.is_dir(), 'Real archived catalog/run not present on this host.')
+class RealCatalogReproductionTests(unittest.TestCase):
+    """Exercises the ACTUAL operator catalog (Dropbox Progress/323) against the ACTUAL
+    completed a1_wrapped archive -- not a synthetic fixture -- proving the real registered
+    entry resolves and that its resolved config reproduces the same 12/12-criteria, five-
+    known-failures result Codex A18/322 and Progress/313/314/315 already established."""
+
+    def test_real_entry_resolves_and_matches_the_registered_archive(self):
+        catalog = load_catalog(REAL_CATALOG)
+        config, label, manifest = resolve_entry(catalog, 'a1_reference', 'seed7')
+        self.assertEqual(Path(config['run']), REAL_RUN.resolve())
+        self.assertEqual(manifest['case_id'], A1_CASE)
+        self.assertTrue(label)
+
+    def test_real_entry_reproduces_the_known_312_313_criteria_count(self):
+        catalog = load_catalog(REAL_CATALOG)
+        config, _, _ = resolve_entry(catalog, 'a1_reference', 'seed7')
+        report = run_workflow(config)
+        summary = report['scientific_summary']
+        self.assertEqual(summary['criteria_evaluated_count'], 12)
+        self.assertEqual(summary['coverage_gaps'], [])
+        self.assertFalse(summary['all_known_source_criteria_pass'])
+        self.assertEqual({s['status'] for s in report['software_stage_status'].values()}, {'ok'})
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,28 @@
+{
+  "schema": "ohq-slope.archived-case-catalog.v1",
+  "cases": [
+    {
+      "case_id": "REPLACE_WITH_A_STABLE_SELECTOR_ID",
+      "run_id": "REPLACE_WITH_A_RUN_VARIANT_ID",
+      "label": "REPLACE_WITH_A_SHORT_HUMAN_LABEL",
+      "run": "/absolute/path/to/a/completed/validation.reference_history/validation.case_report run folder (manifest.json + history.csv)",
+      "expected_history_sha256": "REPLACE_WITH_THE_RUN_MANIFEST_history_sha256_AT_REGISTRATION_TIME",
+      "workflow_config": {
+        "case_id": "REPLACE_WITH_THE_RUN_MANIFEST_case_id_e.g._xu2022_a1_rainfall",
+        "bootstrap_seed": 7,
+        "calibration_stages": {
+          "full_26h": {
+            "model_variant": "full_raw",
+            "through_h_inclusive": 26,
+            "candidate_u": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+          },
+          "split_20h": {
+            "model_variant": "split_raw",
+            "through_h_inclusive": 20,
+            "candidate_u": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+          }
+        }
+      }
+    }
+  ]
+}
