@@ -1,10 +1,13 @@
 import contextlib
 import io
 import json
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
+
+import openpyxl
 
 from validation.a1_archived_workflow import (CALIBRATION_STAGE_NAMES, EXPECTED_CRITERIA_COUNT,
     EXPECTED_FS_PERIODS, EXPECTED_HYDROLOGY_SENSORS, _run_stage, _scientific_summary,
@@ -506,6 +509,27 @@ class ConfigValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"split_20h.*split_raw"):
                 run_workflow(config)
 
+    def test_xlsx_is_an_accepted_optional_root_key(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            validate_config(dict(_workflow_config(run_dir), xlsx=True))  # must not raise
+            validate_config(dict(_workflow_config(run_dir), xlsx=False))  # must not raise
+            validate_config(_workflow_config(run_dir))  # absent entirely: must not raise
+
+    def test_xlsx_must_be_an_exact_bool_not_merely_truthy_or_falsy(self):
+        # Codex's 386 review: a bare `if xlsx` on an unvalidated value
+        # would accept the STRING 'false' (truthy!) as a request to
+        # export, and an empty list/dict as a silent no-export -- every
+        # one of these must be rejected here, before any stage runs.
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            for bad in ('false', 0, 1, [], {}, 'true', None):
+                config = dict(_workflow_config(run_dir), xlsx=bad)
+                with self.assertRaisesRegex(ValueError, 'xlsx must be a plain boolean', msg=repr(bad)):
+                    validate_config(config)
+                with self.assertRaisesRegex(ValueError, 'xlsx must be a plain boolean', msg=repr(bad)):
+                    run_workflow(config)
+
 
 class SeedAndExportConsistencyTests(unittest.TestCase):
     """Codex 310: with a non-default bootstrap_seed, the consolidated
@@ -898,6 +922,48 @@ class RealArchivedWorkflowTests(unittest.TestCase):
             exported = json.loads((output/'hydrology_protocol'/'report.json').read_text())
             self.assertEqual(exported['protocol']['bootstrap_seed'], 7)
             self.assertEqual(exported, report['stage_reports']['hydrology_protocol'])
+
+    def _real_workflow_config(self, **extra):
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
+        return dict(case_id=A1_CASE, run=full_cfg['run'],
+                    calibration_stages=dict(
+                        full_26h=dict(model_variant=full_cfg['model_variant'],
+                                      through_h_inclusive=full_cfg['through_h_inclusive'],
+                                      candidate_u=full_cfg['candidate_u']),
+                        split_20h=dict(model_variant=split_cfg['model_variant'],
+                                       through_h_inclusive=split_cfg['through_h_inclusive'],
+                                       candidate_u=split_cfg['candidate_u'])), **extra)
+
+    def test_xlsx_is_opt_in_and_adds_the_one_nine_sheet_workbook(self):
+        with TemporaryDirectory() as tmp:
+            _, without = build_and_save_report(self._real_workflow_config(), Path(tmp)/'without')
+            self.assertFalse((without/'validation_data.xlsx').exists())
+            self.assertNotIn('workbook', json.loads((without/'workflow_report.json').read_text())['export_status'])
+
+            report, with_xlsx = build_and_save_report(self._real_workflow_config(xlsx=True), Path(tmp)/'with')
+            workbook_path = with_xlsx/'validation_data.xlsx'
+            self.assertTrue(workbook_path.is_file())
+            self.assertEqual(report['artifact_locations']['workbook'], 'validation_data.xlsx')
+            self.assertEqual(report['export_status']['workbook'], 'exported')
+            wb = openpyxl.load_workbook(workbook_path)
+            self.assertEqual(set(wb.sheetnames),
+                              {'Info', 'Parameters', 'Pressure_timeseries', 'Pressure_statistics',
+                               'Criterion_15pct', 'Onset_peak_final', 'FS_timeseries', 'FS_statistics', 'Charts'})
+            self.assertEqual(len(wb['Charts']._charts), 5)
+
+    def test_missing_openpyxl_blocks_only_the_requested_workbook_before_output_created(self):
+        with TemporaryDirectory() as tmp:
+            with mock.patch.dict(sys.modules, {'openpyxl': None}):
+                default_out = Path(tmp)/'out_default'
+                _, output = build_and_save_report(self._real_workflow_config(), default_out)  # xlsx not requested
+                self.assertTrue((output/'workflow_report.json').is_file())
+                self.assertFalse((output/'validation_data.xlsx').exists())
+
+                xlsx_out = Path(tmp)/'out_xlsx'
+                with self.assertRaisesRegex(ValueError, 'openpyxl'):
+                    build_and_save_report(self._real_workflow_config(xlsx=True), xlsx_out)
+                self.assertFalse(xlsx_out.exists())  # nothing created on the readiness failure
 
 
 if __name__ == '__main__':

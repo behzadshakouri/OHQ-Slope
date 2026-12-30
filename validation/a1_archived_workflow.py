@@ -42,7 +42,8 @@ from pathlib import Path
 from validation import a1_calibration_objective as calib
 from validation import a1_fs_protocol as fsprot
 from validation import a1_hydrology_protocol as hydro
-from validation.case_report import load_run
+from validation.a1_workbook import FILENAME as WORKBOOK_FILENAME, write_validation_workbook
+from validation.case_report import _load_openpyxl, load_run
 from validation.external_cases import A1_CASE, new_output
 from validation.reference_history import write_json
 
@@ -50,7 +51,7 @@ SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
 _TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv',
-                          'analytical_csv_expected_sha256', 'supplemental_reference'}
+                          'analytical_csv_expected_sha256', 'supplemental_reference', 'xlsx'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -86,6 +87,13 @@ def validate_config(config):
     seismic_load) is caught and reported unavailable before a job is ever
     queued, not only when the workflow finally runs."""
     _reject_unsupported_keys(config, _TOP_LEVEL_CONFIG_KEYS, 'Workflow config')
+    if type(config.get('xlsx', False)) is not bool:
+        # Codex's 386 review: a bare `if xlsx` on an unvalidated value accepts
+        # the STRING 'false' (truthy!) as a request to export, and an empty
+        # list/dict as a silent no-export -- exact bool, checked here before
+        # any stage runs, closes that off for both the CLI (JSON config) and
+        # any other caller.
+        raise ValueError(f"xlsx must be a plain boolean (true/false), not {config['xlsx']!r}.")
     fsprot.check_analytical_identity_shape(config.get('analytical_csv'), config.get('analytical_csv_expected_sha256'),
                                             config.get('supplemental_reference'), 'Workflow config')
     declared = config.get('calibration_stages', {})
@@ -158,7 +166,15 @@ def run_workflow(config):
     exclusive with analytical_csv, see a1_fs_protocol.source_fs_protocol
     and validation.analytical_reference) -- reused by both the standalone
     and shared routes so they bind the same source case/units/purpose/
-    hash. No other key is accepted
+    hash. Also optionally xlsx (a plain bool, default False; any other
+    type is rejected here, not silently truthiness-tested): when True,
+    build_and_save_report also writes the one nine-sheet A1 source-
+    comparison workbook (validation.a1_workbook.write_validation_
+    workbook). openpyxl is an optional dependency (case_report.py's own
+    --xlsx pattern): a baseline run (xlsx not requested) must keep
+    working with it uninstalled, and a requested-but-unavailable export
+    fails loudly before any output is created, never silently finishing
+    without the requested file. No other key is accepted
     (see validate_config): a seismic or any other unsupported request is
     rejected here, before any stage runs.
 
@@ -431,8 +447,23 @@ def build_and_save_report(config, output):
     already-computed report" entrypoint of their own) -- using the
     IDENTICAL resolved stage_configs this function's own run_workflow
     call already used, and the result is verified byte-for-byte identical
-    to the already-computed consolidated report before being trusted."""
+    to the already-computed consolidated report before being trusted.
+
+    config's xlsx (validated strictly boolean by validate_config, via
+    run_workflow below) additionally writes the one nine-sheet A1 source-
+    comparison workbook (validation.a1_workbook.write_validation_
+    workbook) into the root output folder. openpyxl is probed for
+    readiness immediately when requested, before new_output creates
+    anything, so a missing optional dependency leaves nothing behind
+    (case_report.py's own --xlsx pattern); the workbook itself is then
+    written before workflow_report.json (the terminal completed
+    manifest), so a later failure there can never leave behind a
+    manifest claiming a requested export that was not actually
+    produced."""
     report = run_workflow(config)
+    xlsx = config.get('xlsx', False)  # already strictly bool-checked by validate_config, inside run_workflow above
+    if xlsx:
+        _load_openpyxl()  # readiness before any output exists: fail now, create nothing (case_report.py's own pattern)
     run_dir = Path(config['run']).resolve()
     output = new_output(output, source=run_dir)
     stage_configs = report['stage_configs']
@@ -457,6 +488,10 @@ def build_and_save_report(config, output):
             raise ValueError(f'Internal consistency failure: the {stage} subfolder export does not match the '
                               f'already-computed consolidated report for the identical resolved config.')
         artifact_locations[stage], export_status[stage] = f'{stage}/', 'exported'
+
+    if xlsx:
+        write_validation_workbook(output, report)
+        artifact_locations['workbook'], export_status['workbook'] = WORKBOOK_FILENAME, 'exported'
 
     final_report = dict(report, artifact_locations=artifact_locations, export_status=export_status)
     write_json(output/'effective_config.json', dict(input_config=config, resolved_stage_configs=stage_configs))
