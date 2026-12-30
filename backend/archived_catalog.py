@@ -42,6 +42,16 @@ Three kinds of trust are kept separate on purpose:
     the same function when a job actually runs; this is deliberate redundancy
     (preflight at listing/resolution time, enforcement again at execution
     time), not a second, different check.
+  - CANDIDATE-VECTOR shape, also at every `resolve_entry`, via the already-
+    public `a1_calibration_objective.decode_parameters` (pure: length/
+    finiteness only, no backend/run access) on each declared stage's
+    candidate_u. Per Codex's 326 review: a config with a wrong-length or
+    non-finite candidate vector must not be advertised as usable merely
+    because its keys are shaped correctly. OPTIONAL declared parameter_
+    provenance/candidate_parameters cross-checks (`_check_declared_
+    provenance`) need the run's actual bound backend snapshot, so they are
+    NOT duplicated here -- `calib.run_task` already performs that check
+    every time a stage actually runs, exactly as today.
 
 The catalog's own `case_id`/`run_id` are OPERATOR-CHOSEN SELECTOR keys (what
 a browser will eventually name), independent of `workflow_config['case_id']`,
@@ -57,6 +67,7 @@ import re
 from pathlib import Path
 
 from validation.a1_archived_workflow import validate_config
+from validation.a1_calibration_objective import decode_parameters
 from validation.case_report import load_run
 
 CATALOG_SCHEMA = 'ohq-slope.archived-case-catalog.v1'
@@ -198,6 +209,12 @@ def resolve_entry(catalog, case_id, run_id):
     except ValueError as exc:
         raise CatalogError(f'Registered entry for {key!r} has an invalid workflow_config, caught by preflight '
                             f'before any job could be queued: {exc}') from exc
+    for stage_name, stage in resolved_config.get('calibration_stages', {}).items():
+        try:
+            decode_parameters(stage['candidate_u'])
+        except ValueError as exc:
+            raise CatalogError(f"Registered entry for {key!r} has an invalid calibration_stages[{stage_name!r}]"
+                                f".candidate_u, caught by preflight before any job could be queued: {exc}") from exc
     return resolved_config, entry['label'], manifest
 
 

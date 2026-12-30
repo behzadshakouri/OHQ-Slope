@@ -338,6 +338,35 @@ class ResolveEntryTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 resolve_entry(catalog, 'case_a', 'run_a')
 
+    def test_codex_326_wrong_length_candidate_u_rejected_before_queueing(self):
+        """Per Codex's 326 review: a config with a wrong candidate vector
+        must not be advertised as usable merely because its keys are shaped
+        correctly -- decode_parameters's own pure length/finiteness check now
+        runs at resolve_entry, before any job could be queued."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            config['calibration_stages']['full_26h']['candidate_u'] = [0.5] * 6  # wrong length
+            path = _catalog_file(Path(temp) / 'catalog.json',
+                                  _entry('case_a', 'run_a', run_dir, workflow_config=config))
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'candidate_u'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
+    def test_codex_326_non_finite_candidate_u_rejected_before_queueing(self):
+        # JSON itself cannot carry NaN/Infinity (write_json uses allow_nan=False,
+        # same as production), so this constructs the already-loaded catalog
+        # structure directly rather than round-tripping through a file --
+        # resolve_entry's own check does not care how the dict was built.
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
+            config = _workflow_config()
+            config['calibration_stages']['split_20h']['candidate_u'] = [0.5] * 7 + [float('nan')]
+            entry = _entry('case_a', 'run_a', run_dir, workflow_config=config)
+            catalog = {'schema': CATALOG_SCHEMA, 'entries': {('case_a', 'run_a'): entry}}
+            with self.assertRaisesRegex(CatalogError, 'candidate_u'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+
     def test_resolved_config_is_directly_usable_by_run_workflow(self):
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp) / 'run', rows=_FIXTURE_ROWS)
