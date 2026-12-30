@@ -471,27 +471,25 @@ class FsReportFigureTests(unittest.TestCase):
                 self.assertEqual(len(line.get_xdata()), 105)
 
     def test_residual_values_are_signed_model_minus_paper(self):
+        """Exact cross-check against fs_from_pressure itself (the real
+        Eq. 7 code path, not a reconstructed formula): the plotted
+        residual arrays must equal fs_from_pressure(P4_variant, FS0) -
+        paper_fs elementwise, confirming higher PWP after t=20h (the
+        fixture's own _P4_SPLIT *3.0+5.0 divergence) correctly reads
+        as LOWER FS (negative residual), never mistaken for higher."""
         rows = _structural_history()
         protocol = source_fs_protocol(rows)
         with self._figure(rows, protocol=protocol) as figure:
             ax2 = figure.axes[2]
             fit_line = next(l for l in _labeled_lines(ax2) if l.get_label() == 'fit')
             split_line = next(l for l in _labeled_lines(ax2) if l.get_label() == '0-20 h cal. / hold-out')
-            t = fit_line.get_xdata()
-            # Before t=20h the fixture's split series is a close fit (like
-            # the full series, residual near zero); after t=20h its much
-            # higher pressure (_P4_SPLIT's own *3.0+5.0) drives FS well
-            # below the paper curve, so the residual turns clearly
-            # negative there (computed directly, not guessed: roughly
-            # -0.6 to -0.55 on this fixture).
-            before20 = t <= 20.0
-            after20 = t > 20.0
-            self.assertTrue(np.all(np.abs(split_line.get_ydata()[before20]) < 0.2))
-            self.assertTrue(np.all(split_line.get_ydata()[after20] < -0.5))
-            # The fit series (_P4_FULL = 1.02x throughout) stays a close
-            # fit everywhere, unlike split -- confirming the two lines
-            # are genuinely independent series, not the same data twice.
-            self.assertTrue(np.all(np.abs(fit_line.get_ydata()) < 0.5))
+            paper = np.array(_PAPER_FS)
+            expected_fit = fs_from_pressure(np.array(_P4_FULL), _FS0) - paper
+            expected_split = fs_from_pressure(np.array(_P4_SPLIT), _FS0) - paper
+            np.testing.assert_allclose(fit_line.get_ydata(), expected_fit)
+            np.testing.assert_allclose(split_line.get_ydata(), expected_split)
+            held = np.array(_TIMES) > 20.0
+            self.assertTrue(np.all(expected_split[held] < -0.5))
 
     def test_parity_title_shows_the_fit_periods_own_r2(self):
         rows = _structural_history()
@@ -519,6 +517,23 @@ class FsReportFigureTests(unittest.TestCase):
             held = fit_line.get_xdata() > 20.0
             self.assertAlmostEqual(float(np.mean(split_line.get_ydata()[held])),
                                     protocol['by_period']['blind_20_26']['bias'], places=12)
+
+    def test_supplied_protocol_does_not_bypass_the_series_grid_check(self):
+        """protocol and history_rows are two separate arguments: a
+        protocol computed from a correctly-gridded run must not mask
+        history_rows having since drifted off that same grid."""
+        from validation.a1_fs_protocol import write_fs_report_figure
+        rows = _structural_history()
+        protocol = source_fs_protocol(rows)
+        broken = [dict(r) for r in rows]
+        target = next(r for r in broken if r['quantity'] == 'factor_of_safety'
+                      and r['variant'] == 'full' and r['time_h'] == 26.0)
+        target['time_h'] = 26.1
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'new'
+            with self.assertRaisesRegex(ValueError, 'not exactly the source'):
+                write_fs_report_figure(out, broken, protocol)
+            self.assertFalse(out.exists())
 
 
 def _supplemental_reference(path, case_id, expected_sha256=None):

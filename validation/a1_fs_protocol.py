@@ -733,10 +733,13 @@ def write_fs_report_figure(output, history_rows, protocol):
     update for Codex's own call on which convention the eventual
     shared figure service should standardise on.
 
-    The three series share one registered quarter-hour grid (fs_period_
-    statistics' own _assert_registered_grid, already checked by whatever
-    computed `protocol`), so elementwise arithmetic between them (the
-    residual panel) never needs its own re-matching."""
+    The three series share one registered quarter-hour grid; this is
+    re-checked here even though whatever computed `protocol` already
+    checked it, because `protocol` and `history_rows` are two separate
+    arguments and nothing stops a caller passing a mismatched pair --
+    a cheap grid check, not a scorer or forward-model rerun."""
+    for variant in (OBSERVATION_VARIANT, FIT_VARIANT, CAL_HELD_OUT_VARIANT):
+        _assert_registered_grid(history_rows, QUANTITY, LOCATION, variant)
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
