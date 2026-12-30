@@ -371,6 +371,10 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertEqual(provenance['archive_catalog_source']['sha256'], catalog['source']['sha256'])
                 self.assertIn('validation/a1_archived_workflow.py', provenance['source_sha256'])
                 self.assertIn('backend/archived_catalog.py', provenance['source_sha256'])
+                # Codex 372: a1_fs_protocol.py parses and hash-verifies curves through
+                # validation/analytical_reference.py's load_reference, so that module's
+                # own identity belongs in the declared code-source hashes too.
+                self.assertIn('validation/analytical_reference.py', provenance['source_sha256'])
                 # Codex 328 item 2: the accepted export writers actually ran, into this
                 # job's own contained archive/ subfolder -- every fixed artifact ID maps
                 # to a real file, not merely a key build_and_save_report happened to name.
@@ -464,6 +468,12 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/fs_plot")
         self.assertEqual(code, 200)
         self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')  # PNG magic bytes -- a real image, not a stub.
+        # Codex 372: the four hydrology-protocol figures newly added to
+        # ARCHIVE_ARTIFACTS are served over HTTP exactly like the original two.
+        for artifact_id in ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot'):
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/{artifact_id}")
+            self.assertEqual(code, 200, artifact_id)
+            self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n', artifact_id)
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_csv")
         self.assertEqual(code, 200)
         self.assertIn(b',', body)
@@ -476,6 +486,25 @@ class ArchivedCasesHTTPTests(unittest.TestCase):
         # never be interpreted as a real filesystem path even if it happened to exist.
         code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/../../../etc/passwd")
         self.assertEqual(code, 404)
+
+        # Codex 372 item 4: simulate a "legacy" job that completed before this
+        # tick's four new figures existed, by removing them from this already-
+        # completed job's own archive/ folder after the fact. The new artifact
+        # IDs must 404 cleanly (never a crash, never stale/wrong content), and
+        # an untouched existing artifact from the SAME job must still serve
+        # fine -- confirming do_GET's own is_file() gate (never a client-
+        # supplied availability flag) is what actually protects a real legacy
+        # job, not merely something this test fabricates in isolation.
+        new_artifact_ids = ('residual_normality_plot', 'sensor_residuals_plot', 'metrics_plot', 'parity_plot')
+        for artifact_id in new_artifact_ids:
+            relative, _mime = ARCHIVE_ARTIFACTS[artifact_id]
+            (self.jobs.folder / job['id'] / 'archive' / relative).unlink()
+        for artifact_id in new_artifact_ids:
+            code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/{artifact_id}")
+            self.assertEqual(code, 404, artifact_id)
+        code, body = self.request('GET', f"/api/jobs/{job['id']}/archive/pressure_plot")
+        self.assertEqual(code, 200)
+        self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')
 
     def test_archive_artifact_unavailable_before_completion_and_after_cancel(self):
         """Required test category from A21/328 item 2: cancel/not-completed

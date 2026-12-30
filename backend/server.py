@@ -38,6 +38,18 @@ ARCHIVE_ARTIFACTS = {
     'fs_plot': ('fs_protocol/fs_period_view.png', 'image/png'),
     'pressure_csv': ('hydrology_protocol/sensor_period_statistics.csv', 'text/csv; charset=utf-8'),
     'fs_csv': ('fs_protocol/fs_period_statistics.csv', 'text/csv; charset=utf-8'),
+    # Added per Codex's 372 review, same fixed-ID/no-client-path discipline as
+    # the entries above. residual_normality_plot is the one entry that can be
+    # legitimately absent on an otherwise-completed job (scipy unavailable on
+    # this host) -- never a false 200/broken image, since the is_file() check
+    # below already 404s a genuinely-missing artifact; a per-job availability
+    # manifest the frontend can consult ahead of fetching (so it shows an
+    # explicit "unavailable, scipy missing" message rather than a dead link)
+    # is a separate, not-yet-built piece of this same portal-delivery task.
+    'residual_normality_plot': ('hydrology_protocol/residual_normality_view.png', 'image/png'),
+    'sensor_residuals_plot': ('hydrology_protocol/sensor_residuals_view.png', 'image/png'),
+    'metrics_plot': ('hydrology_protocol/metrics_view.png', 'image/png'),
+    'parity_plot': ('hydrology_protocol/parity_view.png', 'image/png'),
 }
 
 
@@ -158,8 +170,8 @@ class Jobs:
                         for name in ('backend/server.py', 'backend/workflow.py', 'backend/archived_catalog.py',
                                      'validation/a1_archived_workflow.py', 'validation/a1_calibration_objective.py',
                                      'validation/a1_fs_protocol.py', 'validation/a1_hydrology_protocol.py',
-                                     'validation/case_report.py', 'validation/external_cases.py',
-                                     'validation/reference_history.py')},
+                                     'validation/analytical_reference.py', 'validation/case_report.py',
+                                     'validation/external_cases.py', 'validation/reference_history.py')},
                     'ohq_hydrology_requested': False,
                 })
             else:
