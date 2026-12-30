@@ -464,10 +464,18 @@ def _scipy_stats():
     module-level `from scipy import stats` made `import backend.server`
     fail outright on a host without a working scipy). Returns None, not
     an exception, when scipy is missing or ABI-incompatible, so callers
-    degrade this one diagnostic explicitly rather than crash."""
+    degrade this one diagnostic explicitly rather than crash. Catches
+    ValueError as well as ImportError, scoped ONLY to this import line
+    (Codex's 366 review): the real ABI failure this worker diagnosed
+    earlier -- numpy/scipy binary incompatibility -- raises ValueError
+    ("numpy.dtype size changed..."), not ImportError; an ImportError-only
+    catch would have let that exact original failure mode still escape
+    uncaught. Never wraps anything beyond the import itself, so a
+    genuine ValueError from later scoring/statistics code is not
+    swallowed here."""
     try:
         from scipy import stats
-    except ImportError:
+    except (ImportError, ValueError):
         return None
     return stats
 

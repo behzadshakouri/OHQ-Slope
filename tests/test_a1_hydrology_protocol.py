@@ -822,6 +822,48 @@ class ParityViewTests(unittest.TestCase):
         self.assertEqual(len(self.rows), before)
 
 
+class _BlockSciPyWithValueError:
+    """Simulates scipy's own real numpy-ABI-incompatibility failure mode
+    (`ValueError: numpy.dtype size changed...`) -- the exact mechanism
+    this worker originally diagnosed on this very host before upgrading
+    scipy, and which Codex's 366 review confirmed the first draft of
+    `_scipy_stats` (ImportError-only) let escape uncaught. A meta_path
+    hook, not an installed-package change -- the real scipy package is
+    never touched."""
+
+    def find_module(self, name, path=None):
+        if name == 'scipy' or name.startswith('scipy.'):
+            return self
+        return None
+
+    def load_module(self, name):
+        raise ValueError('numpy.dtype size changed, may indicate binary incompatibility. '
+                          'Expected 96 from C header, got 88 from PyObject')
+
+    def __enter__(self):
+        # sys.modules is consulted BEFORE sys.meta_path: if scipy (or
+        # scipy.stats) is already cached from an earlier, successful
+        # import elsewhere in this same test process, the finder below
+        # is never even consulted and the real cached module comes back
+        # (confirmed: without this purge/restore, the test this guards
+        # passed even with the bug this class exists to reproduce still
+        # present). Purge, then restore on exit, so this can't affect
+        # any other test.
+        self._saved = {name: mod for name, mod in sys.modules.items()
+                        if name == 'scipy' or name.startswith('scipy.')}
+        for name in self._saved:
+            del sys.modules[name]
+        sys.meta_path.insert(0, self)
+        return self
+
+    def __exit__(self, *exc_info):
+        sys.meta_path.remove(self)
+        for name in list(sys.modules):
+            if name == 'scipy' or name.startswith('scipy.'):
+                del sys.modules[name]
+        sys.modules.update(self._saved)
+
+
 class ScipyPortabilityTests(unittest.TestCase):
     """Codex's 362 review: a module-level `from scipy import stats` here
     made `import backend.server` fail outright on a host without a
@@ -832,7 +874,11 @@ class ScipyPortabilityTests(unittest.TestCase):
     `import backend.server`); these tests mock scipy absent the same way
     test_case_report.py already mocks openpyxl absent
     (sys.modules['name']=None forces ImportError, no real package
-    touched) and confirm the whole chain now degrades gracefully instead."""
+    touched) and confirm the whole chain now degrades gracefully instead.
+    Codex's follow-up 366 review then found the first draft only caught
+    ImportError, while the real ABI failure mode is ValueError -- the
+    _BlockSciPyWithValueError-based tests below cover that second,
+    independently-confirmed gap."""
 
     @classmethod
     def setUpClass(cls):
@@ -891,6 +937,18 @@ class ScipyPortabilityTests(unittest.TestCase):
             self.assertTrue((output/'metrics_view.png').is_file())
             self.assertTrue((output/'parity_view.png').is_file())
             self.assertFalse((output/'residual_normality_view.png').exists())
+
+    def test_scipy_stats_returns_none_not_valueerror_on_abi_incompatibility(self):
+        from validation.a1_hydrology_protocol import _scipy_stats
+        with _BlockSciPyWithValueError():
+            self.assertIsNone(_scipy_stats())
+
+    def test_pooled_fit_residual_normality_also_degrades_on_abi_valueerror(self):
+        with _BlockSciPyWithValueError():
+            result = pooled_fit_residual_normality(self.rows)
+        self.assertFalse(result['available'])
+        self.assertIsNone(result['shapiro_p'])
+        self.assertEqual(result['reason'], SCIPY_UNAVAILABLE_REASON)
 
 
 if __name__ == '__main__':
