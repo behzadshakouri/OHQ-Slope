@@ -274,6 +274,34 @@ class PaperAnalyticalStatisticsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'expected header'):
                 _load_analytical_csv(path)
 
+    def test_load_analytical_csv_rejects_fewer_than_two_rows(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'one.csv'
+            _write_analytical_csv(path, [(1.0, 1.0)])
+            with self.assertRaisesRegex(ValueError, 'at least 2 data rows'):
+                _load_analytical_csv(path)
+
+    def test_load_analytical_csv_rejects_non_finite_values(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'nonfinite.csv'
+            path.write_text('time_h,FS\n1.0,1.0\n2.0,nan\n3.0,1.1\n')
+            with self.assertRaisesRegex(ValueError, 'must all be finite'):
+                _load_analytical_csv(path)
+
+    def test_load_analytical_csv_rejects_duplicate_times(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'dup.csv'
+            _write_analytical_csv(path, [(1.0, 1.0), (1.0, 1.1), (2.0, 1.2)])
+            with self.assertRaisesRegex(ValueError, 'strictly increasing'):
+                _load_analytical_csv(path)
+
+    def test_load_analytical_csv_rejects_out_of_order_times_without_silently_sorting(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'unsorted.csv'
+            _write_analytical_csv(path, [(2.0, 1.0), (1.0, 1.1)])  # descending, not a duplicate
+            with self.assertRaisesRegex(ValueError, 'strictly increasing'):
+                _load_analytical_csv(path)
+
     def test_paper_analytical_statistics_interpolates_holds_endpoints_and_windows_correctly(self):
         rows = _structural_history()
         with TemporaryDirectory() as tmp:

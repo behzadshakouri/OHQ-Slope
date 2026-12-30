@@ -304,19 +304,29 @@ def fs_period_statistics(history_rows):
 
 def _load_analytical_csv(path):
     """Reads a two-column (time_h, FS) CSV -- the shape of the delivered
-    Fig15_A1_analytical.csv (29 points) -- with no interpolation/sorting
-    assumed of the source file itself; returns (times, values, sha256)."""
+    Fig15_A1_analytical.csv (29 points) -- in FILE order, never silently
+    re-sorted: strictly increasing, unique, finite times/values and >=2
+    rows are enforced (Codex 342's own validation spec for this loader),
+    so a malformed or corrupted supplemental file is rejected outright
+    rather than silently reordered or coerced. Returns (times, values,
+    sha256)."""
     path = Path(path)
     with path.open(newline='') as stream:
         reader = csv.reader(stream)
         header = [h.strip() for h in next(reader)]
         if header != ['time_h', 'FS']:
             raise ValueError(f"{path}: expected header ['time_h', 'FS'], got {header!r}.")
-        pairs = sorted((float(t), float(fs_val)) for t, fs_val in reader)
-    if not pairs:
-        raise ValueError(f'{path}: no data rows.')
-    times, values = zip(*pairs)
-    return np.array(times), np.array(values), sha256(path)
+        pairs = [(float(t), float(fs_val)) for t, fs_val in reader]
+    if len(pairs) < 2:
+        raise ValueError(f'{path}: at least 2 data rows are required for interpolation, got {len(pairs)}.')
+    times = np.array([t for t, _ in pairs])
+    values = np.array([v for _, v in pairs])
+    if not (np.all(np.isfinite(times)) and np.all(np.isfinite(values))):
+        raise ValueError(f'{path}: time_h and FS values must all be finite.')
+    if np.any(np.diff(times) <= 0):
+        raise ValueError(f'{path}: time_h values must be strictly increasing with no duplicates '
+                          '(in file order -- not silently sorted).')
+    return times, values, sha256(path)
 
 
 def paper_analytical_statistics(history_rows, analytical_csv):
