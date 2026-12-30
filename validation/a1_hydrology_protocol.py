@@ -746,6 +746,66 @@ def write_metrics_view(output, history_rows, protocol=None):
     return path
 
 
+def write_parity_view(output, history_rows, protocol=None):
+    """validate.py's own fig_parity -- model versus measured pore-water
+    pressure. Black dashed: 1:1 line. Orange circles + solid line: fit
+    (0-26h) points and their already-computed regression of model on
+    observed (by_sensor[...]['periods']['fit']['slope'/'intercept'],
+    never refit here). Blue triangles: held-out points (20-26h, 0-20h
+    parameters) -- no regression line, matching the source (only the fit
+    gets one). A sensor whose fit slope/intercept is None (zero-variance
+    model series, e.g. P2) draws no regression line and says so, rather
+    than fabricating one. Timing errors appear as loops around the 1:1
+    line."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    if protocol is None:
+        protocol = source_hydrology_protocol(history_rows)
+    by_sensor = protocol['by_sensor']
+
+    fig, axes = plt.subplots(2, 2, figsize=(8, 8))
+    for ax, sensor in zip(axes.ravel(), SENSORS):
+        fit, held_out = PERIODS['fit'], PERIODS['held_out']
+        o_fit, m_fit = _matched_arrays(history_rows, fit['variant'], sensor, fit['after_h'], fit['through_h'])
+        o_ho, m_ho = _matched_arrays(history_rows, held_out['variant'], sensor,
+                                      held_out['after_h'], held_out['through_h'])
+        ax.scatter(o_fit, m_fit, s=14, color='#d55e00', label='fit (0-26h)', zorder=3)
+        ax.scatter(o_ho, m_ho, s=18, marker='^', facecolors='none', edgecolors='#0072b2',
+                   label='held-out (20-26h)', zorder=3)
+
+        all_vals = np.concatenate([o_fit, m_fit, o_ho, m_ho])
+        lo, hi = float(all_vals.min()), float(all_vals.max())
+        pad = 0.05*(hi-lo) if hi > lo else 1.0
+        lo, hi = lo-pad, hi+pad
+        ax.plot([lo, hi], [lo, hi], color='black', lw=1.0, ls='--', label='1:1', zorder=2)
+
+        slope = by_sensor[sensor]['periods']['fit']['slope']
+        intercept = by_sensor[sensor]['periods']['fit']['intercept']
+        if slope is not None:
+            xs = np.array([lo, hi])
+            ax.plot(xs, slope*xs + intercept, color='#d55e00', lw=1.2,
+                     label=f'fit regression (slope={slope:.2g})', zorder=2)
+        else:
+            ax.text(0.03, 0.95, 'fit regression undefined\n(zero-variance series)',
+                    transform=ax.transAxes, fontsize=6.5, va='top', color='#555555')
+
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect('equal', adjustable='box')
+        ax.set_title(sensor, fontsize=9, loc='left')
+        ax.set_xlabel('Measured (kPa)')
+        ax.set_ylabel('Model (kPa)')
+    axes.ravel()[0].legend(fontsize=6, frameon=False, loc='lower right')
+    fig.suptitle('Source-protocol archive replay (not physical validation); model vs. measured, '
+                 'per sensor', fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    path = output/'parity_view.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def _assert_disjoint_from_config(output, config_path):
     """Mirrors external_cases.new_output's / case_report._assert_disjoint's
     / a1_calibration_objective._assert_disjoint_from_config's own
@@ -769,6 +829,7 @@ def build_and_save_report(config, output):
     write_pressure_period_view(output, history_rows)
     write_residual_normality_view(output, history_rows)
     write_metrics_view(output, history_rows, protocol=report['protocol'])
+    write_parity_view(output, history_rows, protocol=report['protocol'])
     return report, output
 
 

@@ -10,7 +10,7 @@ from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_
     PERIOD_ORDER, SENSORS, _assert_registered_grid, _block_bootstrap_rmse_ci, _matched_arrays, _onset_time,
     _pooled_fit_residuals, _raw_signed_diagnostic, _stat, _verify_positive_part_relationship,
     pooled_fit_residual_normality, main, run_task, sensor_period_statistics, source_hydrology_protocol,
-    write_metrics_view, write_residual_normality_view)
+    write_metrics_view, write_parity_view, write_residual_normality_view)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -497,6 +497,7 @@ class RunTaskAndCliTests(unittest.TestCase):
             self.assertTrue((output / 'pressure_period_view.png').is_file())
             self.assertTrue((output / 'residual_normality_view.png').is_file())
             self.assertTrue((output / 'metrics_view.png').is_file())
+            self.assertTrue((output / 'parity_view.png').is_file())
             effective = json.loads((output / 'effective_config.json').read_text())
             self.assertEqual(effective['run'], str(run))
             self.assertEqual(effective['case_id'], A1_CASE)
@@ -774,6 +775,48 @@ class MetricsViewTests(unittest.TestCase):
     def test_thresholds_are_the_already_established_constants_not_new_ones(self):
         self.assertEqual(NRMSE_PASS_PCT, 15.0)
         self.assertEqual(NSE_DISPLAY_FLOOR, -4.0)
+
+
+class ParityViewTests(unittest.TestCase):
+    """write_parity_view (fig_parity): model-vs-measured scatter, the
+    already-computed fit regression line (never refit here), and the
+    real archive's own P2 zero-variance case (no fabricated regression)."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+        cls.protocol = source_hydrology_protocol(cls.rows)
+
+    def test_writes_a_real_nontrivial_png(self):
+        with TemporaryDirectory() as tmp:
+            path = write_parity_view(Path(tmp), self.rows)
+            self.assertEqual(path, Path(tmp) / 'parity_view.png')
+            self.assertTrue(path.is_file())
+            self.assertGreater(path.stat().st_size, 5000)
+
+    def test_the_real_archive_genuinely_exercises_the_undefined_regression_path(self):
+        # P2's fit model series is all-zero on the real archive (the
+        # original report's own text: "no positive pressure is computed")
+        # -- confirms the None-slope branch is actually hit, not merely
+        # present in code.
+        self.assertIsNone(self.protocol['by_sensor']['P2']['periods']['fit']['slope'])
+        self.assertIsNotNone(self.protocol['by_sensor']['P3']['periods']['fit']['slope'])
+
+    def test_passing_a_precomputed_protocol_matches_computing_it_internally(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / 'a').mkdir()
+            (Path(tmp) / 'b').mkdir()
+            with_protocol = write_parity_view(Path(tmp) / 'a', self.rows, protocol=self.protocol)
+            without = write_parity_view(Path(tmp) / 'b', self.rows)
+            self.assertEqual(with_protocol.read_bytes(), without.read_bytes())
+
+    def test_does_not_mutate_the_history_rows_it_is_given(self):
+        before = len(self.rows)
+        with TemporaryDirectory() as tmp:
+            write_parity_view(Path(tmp), self.rows)
+        self.assertEqual(len(self.rows), before)
 
 
 if __name__ == '__main__':
