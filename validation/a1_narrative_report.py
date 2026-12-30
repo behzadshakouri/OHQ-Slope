@@ -910,6 +910,16 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
     Per Codex's review: a standalone public entry point must enforce
     this itself, not rely on a caller to have already checked it.
 
+    A given `source` is resolved (`Path(source).resolve()`) HERE, before
+    `new_output` ever sees it -- `new_output` itself only resolves
+    `output`, so an unresolved relative `source` (or a bare string,
+    which lacks `.parents`) previously could pass its disjointness
+    check without ever matching, or raise an unrelated AttributeError,
+    rather than being correctly compared. Per Codex's review: fixed at
+    this call site only (every other `new_output` caller already passes
+    an already-resolved path), not inside `new_output` itself, which
+    stays shared, unrefactored foundation code for unrelated callers.
+
     `protocol`/`pooled`/`fs_protocol` each default to one fresh call
     (source_hydrology_protocol/pooled_rmse_statistics/
     source_fs_protocol) and are then shared, UNCHANGED, with every
@@ -980,6 +990,8 @@ def build_report(history_rows, output_dir, source=None, date=None, protocol=None
         date = _date.today().strftime('%-d %B %Y')
     by_sensor = protocol['by_sensor']
 
+    if source is not None:
+        source = Path(source).resolve()
     output_dir = new_output(output_dir, source=source)
 
     rep = Rep(TITLE, SUBTITLE, date)

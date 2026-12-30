@@ -6,6 +6,7 @@ own module docstring for what is and is not in scope this tick.
 """
 import copy
 import math
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -1146,6 +1147,57 @@ class BuildReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_report(self.rows, inside, source=source, date='30 December 2026')
             self.assertFalse(inside.exists())
+
+    def test_source_overlap_is_rejected_for_a_relative_source_path(self):
+        """Per Codex's own 2026-12-30 13:30 UTC review: new_output itself
+        only resolves `output`, not `source`, so an unresolved relative
+        source path previously bypassed the disjointness check entirely
+        (reproduced directly against new_output before this fix:
+        new_output('archive/x', source=Path('archive')) created the
+        output with no ValueError). build_report must resolve `source`
+        itself before delegating to new_output."""
+        with TemporaryDirectory() as tmp:
+            real_tmp = Path(tmp).resolve()
+            source_abs = real_tmp / 'archive'
+            source_abs.mkdir()
+            inside = source_abs / 'narrative_report'
+            cwd = Path.cwd()
+            try:
+                os.chdir(real_tmp)
+                with self.assertRaises(ValueError):
+                    build_report(self.rows, inside, source=Path('archive'), date='30 December 2026')
+            finally:
+                os.chdir(cwd)
+            self.assertFalse(inside.exists())
+
+    def test_source_overlap_is_rejected_for_a_bare_string_source(self):
+        """Per Codex's review: a bare string source previously raised an
+        unrelated AttributeError ('str' object has no attribute
+        'parents') instead of the intended ValueError; build_report's
+        own Path(source).resolve() now accepts a string just as readily
+        as a Path."""
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'archive'
+            source.mkdir()
+            inside = source / 'narrative_report'
+            with self.assertRaises(ValueError):
+                build_report(self.rows, inside, source=str(source), date='30 December 2026')
+            self.assertFalse(inside.exists())
+
+    def test_source_overlap_is_rejected_for_a_symlinked_source_alias(self):
+        """Per Codex's review: a symlink alias of the real source tree
+        must resolve to the same identity and still be rejected, rather
+        than being compared by its own unresolved path."""
+        with TemporaryDirectory() as tmp:
+            real_tmp = Path(tmp).resolve()
+            source_abs = real_tmp / 'archive'
+            source_abs.mkdir()
+            alias = real_tmp / 'archive_alias'
+            alias.symlink_to(source_abs, target_is_directory=True)
+            inside = alias / 'narrative_report'
+            with self.assertRaises(ValueError):
+                build_report(self.rows, inside, source=alias, date='30 December 2026')
+            self.assertFalse((source_abs / 'narrative_report').exists())
 
     def test_provided_stats_are_reused_without_calling_the_scorer_again(self):
         """Non-tautological: with protocol/pooled/fs_protocol/fs0/
