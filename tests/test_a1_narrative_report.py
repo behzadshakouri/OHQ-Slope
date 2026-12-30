@@ -13,11 +13,13 @@ from tempfile import TemporaryDirectory
 from docx import Document
 
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
-from validation.a1_hydrology_protocol import CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS
+from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
+                                                pooled_rmse_statistics, sensor_period_statistics)
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              write_abstract, write_introduction, write_numerical_model_section,
-                                             write_reference_data_section, write_statistical_framework_section)
+                                             write_reference_data_section, write_results_pressure_fit_section,
+                                             write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
 from validation.reference_history import read_history
 
@@ -48,6 +50,16 @@ def _build_numerical_model_document(rows, parameters=None, mass_balance_error=No
     write_numerical_model_section(rep, rows, parameters=parameters, mass_balance_error=mass_balance_error)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'section3_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_pressure_fit_document(rows, by_sensor=None):
+    """write_results_pressure_fit_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_results_pressure_fit_section(rep, rows, by_sensor=by_sensor)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section5_1_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -502,6 +514,113 @@ class StatisticalFrameworkSectionTests(unittest.TestCase):
         paragraphs = [p.text for p in self.rep.d.paragraphs if p.text.strip()][3:]
         expected = [lines[i].strip() for i in (25, 26, 27, 28, 29)]
         self.assertEqual(paragraphs, expected)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class ResultsPressureFitSectionTests(unittest.TestCase):
+    """write_results_pressure_fit_section (Section 5 heading + 5.1) --
+    the three goodness-of-fit tables and the closing summary paragraph,
+    checked against the delivered report's own Tables 3-5 and text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _closing_paragraph(self, rows=None, by_sensor=None):
+        document = _build_pressure_fit_document(self.rows if rows is None else rows, by_sensor=by_sensor)
+        return next(p.text for p in document.paragraphs
+                     if p.text.startswith('With the parameters calibrated on the entire record'))
+
+    def test_headings_present(self):
+        document = _build_pressure_fit_document(self.rows)
+        text = '\n'.join(p.text for p in document.paragraphs)
+        self.assertIn('5. Results', text)
+        self.assertIn('5.1 Pore-water pressure: time histories', text)
+
+    def test_matches_the_delivered_reports_own_tables_3_4_5_exactly(self):
+        document = _build_pressure_fit_document(self.rows)
+        expected = {
+            'fit': [['P2', '0.26 (0.04\u20130.34)', '\u22120.10', '0.13', '\u2013', '\u2013', '\u22120.16',
+                     '\u2013', '23.0', 'Fail'],
+                    ['P3', '1.06 (0.49\u20131.51)', '\u22120.24', '0.62', '0.91', '1.10', '0.87', '0.80',
+                     '11.0', 'Pass'],
+                    ['P4', '1.26 (0.47\u20131.65)', '\u22120.04', '0.71', '0.90', '0.74', '0.88', '0.78',
+                     '11.9', 'Pass'],
+                    ['P5', '0.54 (0.37\u20130.75)', '\u22120.19', '0.43', '0.98', '1.03', '0.97', '0.95',
+                     '5.5', 'Pass']],
+            'cal': [['P2', '0.04 (0.02\u20130.04)', '+0.01', '0.03', '\u2013', '\u2013', '\u22120.18',
+                     '\u2013', '3.4', 'Pass'],
+                    ['P3', '0.52 (0.02\u20130.72)', '\u22120.09', '0.25', '0.75', '1.10', '0.57', '0.62',
+                     '5.4', 'Pass'],
+                    ['P4', '0.40 (0.02\u20130.49)', '\u22120.02', '0.17', '0.87', '0.63', '0.80', '0.66',
+                     '3.8', 'Pass'],
+                    ['P5', '0.56 (0.36\u20130.72)', '\u22120.16', '0.44', '0.97', '0.99', '0.97', '0.97',
+                     '5.7', 'Pass']],
+            'held_out': [['P2', '0.54 (0.31\u20130.66)', '\u22120.47', '0.47', '\u2013', '\u2013',
+                          '\u22123.58', '\u2013', '47.7', 'Fail'],
+                         ['P3', '1.87 (1.58\u20132.16)', '+1.84', '1.84', '0.99', '0.87', '0.12', '0.70',
+                          '19.4', 'Fail'],
+                         ['P4', '4.94 (3.75\u20136.04)', '\u22124.73', '4.73', '0.98', '0.29', '\u22125.28',
+                          '0.09', '46.8', 'Fail'],
+                         ['P5', '1.37 (1.33\u20131.50)', '\u22121.36', '1.36', '0.32', '0.12', '\u221266.88',
+                          '0.10', '13.9', 'Pass']],
+        }
+        for table, period in zip(document.tables[-3:], ('fit', 'cal', 'held_out')):
+            rows = [[cell.text for cell in row.cells] for row in table.rows[1:]]
+            self.assertEqual(rows, expected[period], f'table for period {period!r}')
+
+    def test_matches_the_delivered_reports_own_closing_paragraph_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        expected = next(l.strip() for l in lines if l.startswith('With the parameters calibrated'))
+        # The delivered text's own cross-references are to its Tables 3/5; this
+        # section alone (no sections 1-4 composed first) produces Tables 1/3,
+        # so rewrite only those two literal references before comparing.
+        expected_standalone = expected.replace('(Table 3)', '(Table 1)').replace('(Table 5)', '(Table 3)')
+        self.assertEqual(self._closing_paragraph(), expected_standalone)
+
+    def test_table_cross_references_are_correct_once_composed_after_earlier_sections(self):
+        rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+        write_reference_data_section(rep)
+        write_numerical_model_section(rep, self.rows)
+        write_results_pressure_fit_section(rep, self.rows)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'composed.docx'
+            rep.save(path)
+            document = Document(str(path))
+        closing = next(p.text for p in document.paragraphs
+                        if p.text.startswith('With the parameters calibrated on the entire record'))
+        self.assertIn('(Table 3)', closing)
+        self.assertIn('(Table 5)', closing)
+
+    def test_a_mutated_sensor_statistic_changes_the_table_and_prose(self):
+        """Non-tautological: perturbing one already-computed by_sensor
+        value (not re-deriving it) must change both the rendered table
+        and the closing paragraph, confirming both are read from
+        by_sensor rather than a second hardcoded copy."""
+        original_by_sensor = sensor_period_statistics(self.rows)
+        original_table = [[cell.text for cell in row.cells]
+                           for row in _build_pressure_fit_document(self.rows, original_by_sensor).tables[-3].rows]
+        mutated_by_sensor = copy.deepcopy(original_by_sensor)
+        mutated_by_sensor['P3']['periods']['fit']['nse'] = 0.5
+        mutated_table = [[cell.text for cell in row.cells]
+                          for row in _build_pressure_fit_document(self.rows, mutated_by_sensor).tables[-3].rows]
+        self.assertNotEqual(original_table, mutated_table)
+        self.assertIn('0.50', mutated_table[2])
+        original_closing = self._closing_paragraph(by_sensor=original_by_sensor)
+        mutated_closing = self._closing_paragraph(by_sensor=mutated_by_sensor)
+        self.assertNotEqual(original_closing, mutated_closing)
+        self.assertIn('0.50', mutated_closing)
+
+    def test_pooled_rmse_in_the_prose_matches_an_independently_called_pooled_rmse_statistics(self):
+        """Cross-check against a SEPARATE call to pooled_rmse_statistics
+        (not the one write_results_pressure_fit_section makes
+        internally), confirming the two can never silently diverge."""
+        pooled = pooled_rmse_statistics(self.rows)
+        closing = self._closing_paragraph()
+        self.assertIn(f'{f(pooled["fit"]["rmse"])} kPa', closing)
+        self.assertIn(f'{f(pooled["held_out"]["rmse"])} kPa', closing)
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):

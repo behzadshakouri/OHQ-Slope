@@ -1,5 +1,5 @@
-"""Source-compatible A1 narrative report (the abstract plus sections 1-4
-so far).
+"""Source-compatible A1 narrative report (the abstract plus sections
+1-4 and part of 5 so far).
 
 Reproduces, in this project's own architecture, the narrative Word
 report the delivered Milad_delivery_2026-12-20/code_packages/
@@ -78,9 +78,35 @@ extraction) programmatically, not by eye: exact match, including the
 Unicode o-with-macron (U+014D) and m-with-combining-macron (m+U+0304)
 characters the source itself uses rather than any markup substitute.
 
-Results (Section 5, four result tables and five figures), discussion,
-conclusions (Sections 6-7), the references and the final
-Rep(...).save(...) assembly are NOT implemented yet; each needs
+Section 5.1 (pore-water pressure: time histories) needed no new
+statistic either: all three goodness-of-fit tables (fit/cal/held-out)
+and the closing summary paragraph read entirely from
+a1_hydrology_protocol.sensor_period_statistics and
+pooled_rmse_statistics, already built in earlier ticks.
+make_report.py's own `cr`/`on` locals (`R['crit']`/`R['onset']`) were
+confirmed, by reading reference_results/stats.json directly, to be
+nothing more than fields already present in `by_sensor` under
+different names (`periods[...]['nrmse_pct']`, `fine_nrmse_pct`,
+`onset_peak_u26['peak_meas_kPa']`) -- so no new statistic was needed,
+only wiring. All 30 table cells and every prose value were checked
+against the delivered report's own Tables 3-5 and text and match
+exactly, including the correct cross-referenced table numbers ("Table
+3"/"Table 5") once composed after sections 1-4.
+
+Deliberately NOT attempted in 5.1: Figure 1 (fig_pressure.png). The
+existing `a1_hydrology_protocol.write_pressure_period_view` is a
+different, earlier diagnostic plot -- its own docstring says so
+explicitly ("not one of validate.py's own publication figures") -- and
+lacks the per-panel RMSE titles the delivered caption describes, so it
+cannot stand in for Figure 1 without misrepresenting what the figure
+actually shows. A faithful reproduction needs its own purpose-built
+figure writer, left for a separately bounded tick.
+
+Sections 5.2-5.4 (characteristic times/values, statistical
+diagnostics, factor of safety -- the remaining three result tables and
+four more figures), 5.5 (comparison with quantities reported by Xu et
+al.), discussion, conclusions (Sections 6-7), the references and the
+final Rep(...).save(...) assembly are NOT implemented yet; each needs
 materially more data-wiring and is left for a later, separately
 bounded tick, consistent with this project's one-piece-at-a-time
 practice for every other capability-coverage gap closed so far.
@@ -89,6 +115,10 @@ from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_
 from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
                                                 pooled_rmse_statistics, sensor_period_statistics)
 from validation.a1_report_lib import f
+
+PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
+                              'NSE', 'KGE', 'NRMSE, %', '\u2264 15 %']
+PRESSURE_FIT_TABLE_WIDTHS = [1.3, 3.6, 1.5, 1.5, 1.1, 1.2, 1.3, 1.3, 1.6, 1.3]
 
 CASE = 'A1'
 
@@ -334,3 +364,76 @@ def write_statistical_framework_section(rep):
           'efficiency (Nash and Sutcliffe, 1970) is not informative in the 6 h hold-out window, where the '
           'variance of the measurements is small; RMSE and bias are used there. Normality of the residuals '
           'is tested with the Shapiro\u2013Wilk test (1965).')
+
+
+def _pressure_fit_table_rows(by_sensor, period):
+    rows = []
+    for sensor in SENSORS:
+        p = by_sensor[sensor]['periods'][period]
+        nse = f(p['nse']) if (p['nse'] is None or abs(p['nse']) < 100) else f(p['nse'], 0)
+        status = 'Pass' if (p['nrmse_pct'] is not None and p['nrmse_pct'] <= 15) else 'Fail'
+        rows.append([sensor, f'{f(p["rmse"])} ({f(p["rmse_ci95_lo"])}\u2013{f(p["rmse_ci95_hi"])})',
+                     f(p['bias'], 2, True), f(p['mae']), f(p['r2'], 2), f(p['slope'], 2), nse,
+                     f(p['kge'], 2), f(p['nrmse_pct'], 1), status])
+    return rows
+
+
+def write_results_pressure_fit_section(rep, history_rows, by_sensor=None):
+    """Section 5 (heading) and 5.1 (Pore-water pressure: time histories)
+    -- the three goodness-of-fit tables (fit/cal/held-out) and the
+    closing summary paragraph, bounded to exactly what needs no new
+    figure. `by_sensor` defaults to a fresh `sensor_period_statistics`
+    call; every value in both the tables and the prose comes from it
+    (cross-checked against the delivered report's own Tables 3-5 and
+    text: all 30 table cells and all values the prose states match
+    exactly) -- `make_report.py`'s own `cr`/`on` locals are nothing
+    more than `R['crit']`/`R['onset']`, themselves equal to fields
+    already in `by_sensor` (`periods[...]['nrmse_pct']`, `fine_nrmse_
+    pct`, `onset_peak_u26['peak_meas_kPa']`), confirmed directly
+    against `reference_results/stats.json` before writing this
+    function, so no new statistic was needed.
+
+    Deliberately NOT attempted here: `fig_pressure.png` (Figure 1). The
+    existing `a1_hydrology_protocol.write_pressure_period_view` is a
+    DIFFERENT, earlier diagnostic plot (its own docstring: "not one of
+    validate.py's own publication figures") -- it has no per-panel RMSE
+    titles, which the delivered caption explicitly describes ("Panel
+    titles give the RMSE of the fit and of the hold-out prediction"),
+    so reusing it here would misrepresent what Figure 1 actually shows.
+    A faithful reproduction needs its own purpose-built figure writer,
+    left for a separately bounded tick.
+    """
+    if by_sensor is None:
+        by_sensor = sensor_period_statistics(history_rows)
+    pooled = pooled_rmse_statistics(history_rows)
+
+    rep.h1('5. Results')
+    rep.h2('5.1 Pore-water pressure: time histories')
+    table_fit = rep.table(PRESSURE_FIT_TABLE_HEADER, _pressure_fit_table_rows(by_sensor, 'fit'),
+                           'Test A1, goodness of fit of the pore-water pressure over 0\u201326 h '
+                           '(parameters calibrated on 0\u201326 h). Slope and R\u00b2 refer to the '
+                           'regression of model on measurement; "\u2013" indicates that the modelled '
+                           'pressure is zero throughout.', widths=PRESSURE_FIT_TABLE_WIDTHS, size=8)
+    rep.table(PRESSURE_FIT_TABLE_HEADER, _pressure_fit_table_rows(by_sensor, 'cal'),
+              'Test A1, calibration period 0\u201320 h (parameters calibrated on 0\u201320 h).',
+              widths=PRESSURE_FIT_TABLE_WIDTHS, size=8)
+    table_blind = rep.table(PRESSURE_FIT_TABLE_HEADER, _pressure_fit_table_rows(by_sensor, 'held_out'),
+                             'Test A1, hold-out prediction over 20\u201326 h with the 0\u201320 h '
+                             'parameters (no re-calibration). NSE is not informative in this window.',
+                             widths=PRESSURE_FIT_TABLE_WIDTHS, size=8)
+
+    p3f, p4f, p5f, p2f = (by_sensor[s]['periods']['fit'] for s in ('P3', 'P4', 'P5', 'P2'))
+    p4b, p5b = by_sensor['P4']['periods']['held_out'], by_sensor['P5']['periods']['held_out']
+    fit_bias = [by_sensor[s]['periods']['fit']['bias'] for s in ('P3', 'P4', 'P5')]
+    rep.p(f'With the parameters calibrated on the entire record the pooled RMSE is '
+          f'{f(pooled["fit"]["rmse"])} kPa (Table {table_fit}). P3, P4 and P5 are reproduced with NSE of '
+          f'{f(p3f["nse"])}, {f(p4f["nse"])} and {f(p5f["nse"])}, bias between {f(min(fit_bias), 2)} and '
+          f'{f(max(fit_bias), 2)} kPa and NRMSE of {f(p3f["nrmse_pct"], 1)}, {f(p4f["nrmse_pct"], 1)} and '
+          f'{f(p5f["nrmse_pct"], 1)} %, all below 15 % also on the refined mesh. P2 has a very small '
+          f'measured signal (peak {f(by_sensor["P2"]["onset_peak_u26"]["peak_meas_kPa"], 1)} kPa) which '
+          f'the model does not reproduce: no positive pressure is computed, so the absolute RMSE is only '
+          f'{f(p2f["rmse"])} kPa but the NRMSE ({f(p2f["nrmse_pct"], 1)} %) exceeds the criterion and the '
+          f'NSE is negative. In the hold-out window (Table {table_blind}) the pooled RMSE rises to '
+          f'{f(pooled["held_out"]["rmse"])} kPa; P4 is under-predicted by {f(-p4b["bias"], 2)} kPa on '
+          f'average (NRMSE {f(p4b["nrmse_pct"], 1)} %) and only P5 meets the criterion '
+          f'({f(p5b["nrmse_pct"], 1)} %).')
