@@ -1,4 +1,4 @@
-"""Source-compatible A1 narrative report (the abstract plus sections 1-3
+"""Source-compatible A1 narrative report (the abstract plus sections 1-4
 so far).
 
 Reproduces, in this project's own architecture, the narrative Word
@@ -68,9 +68,19 @@ was checked against the delivered report's own text before being used
 gamma 16.17; hs 1.07; the Ks ratio 2.1) and the generated text matches
 character for character.
 
-Sections 4-7 (statistical framework, results with their four tables
-and five figures, discussion, conclusions), the references and the
-final Rep(...).save(...) assembly are NOT implemented yet; each needs
+Section 4 (statistical framework) needed nothing new at all: it is
+entirely static prose and two equations defining bias/MAE/RMSE/NRMSE/
+NSE/R2/KGE and the bootstrap CI/acceptance-criterion text, with no
+computed value and no history_rows argument -- the same reason
+write_introduction takes none either. Checked character for character
+against the delivered report's own text (lines 25-29 of the text
+extraction) programmatically, not by eye: exact match, including the
+Unicode o-with-macron (U+014D) and m-with-combining-macron (m+U+0304)
+characters the source itself uses rather than any markup substitute.
+
+Results (Section 5, four result tables and five figures), discussion,
+conclusions (Sections 6-7), the references and the final
+Rep(...).save(...) assembly are NOT implemented yet; each needs
 materially more data-wiring and is left for a later, separately
 bounded tick, consistent with this project's one-piece-at-a-time
 practice for every other capability-coverage gap closed so far.
@@ -298,3 +308,29 @@ def write_numerical_model_section(rep, history_rows, parameters=None, mass_balan
           '2a; the two parameter sets also differ by a factor of '
           f'{f(fit["Ks"]/held_out["Ks"], 1)}, which shows that the hydraulic parameters are not uniquely '
           'identifiable from the available records.')
+
+
+def write_statistical_framework_section(rep):
+    """Section 4. Entirely static prose/equations -- no computed value,
+    no history_rows argument -- the same reason write_introduction
+    takes none either."""
+    rep.h1('4. Statistical framework')
+    rep.p('For each sensor and period the residual is e~i~ = m~i~ \u2212 o~i~ (model minus measurement), '
+          'computed on the 0.25 h grid (n = 105 samples for 0\u201326 h, 81 for 0\u201320 h and 24 for '
+          '20\u201326 h). The following measures are reported:')
+    rep.eq('bias = (1/n) \u03a3 e~i~ ,   MAE = (1/n) \u03a3 |e~i~| ,   RMSE = [ (1/n) \u03a3 e~i~\u00b2 '
+           ']^1/2^ ,   NRMSE = 100 \u00b7 RMSE / o~max~')
+    rep.eq('NSE = 1 \u2212 \u03a3 e~i~\u00b2 / \u03a3 (o~i~ \u2212 \u014d)\u00b2 ,   R\u00b2 = r\u00b2 '
+           '(Pearson) ,   KGE = 1 \u2212 [ (r \u2212 1)\u00b2 + (\u03c3~m~/\u03c3~o~ \u2212 1)\u00b2 + '
+           '(m\u0304/\u014d \u2212 1)\u00b2 ]^1/2^')
+    rep.p('Here o~max~ is the maximum of the measured record of the sensor over 0\u201326 h (the same '
+          'normaliser is used for every period, so that NRMSE is defined also for windows in which the '
+          'sensor reads close to zero), \u014d the mean of the measurements, r the Pearson correlation '
+          'coefficient and \u03c3 the standard deviation. The 95 % confidence interval of the RMSE is '
+          'obtained with a moving-block bootstrap (K\u00fcnsch, 1989; blocks of 8 samples = 2 h, 1000 '
+          'resamples), which respects the serial correlation of the records. The acceptance criterion '
+          'adopted in this study (it is not taken from the source paper) is NRMSE \u2264 15 % at every '
+          'sensor and a maximum relative factor-of-safety error \u2264 15 %. The Nash\u2013Sutcliffe '
+          'efficiency (Nash and Sutcliffe, 1970) is not informative in the 6 h hold-out window, where the '
+          'variance of the measurements is small; RMSE and bias are used there. Normality of the residuals '
+          'is tested with the Shapiro\u2013Wilk test (1965).')

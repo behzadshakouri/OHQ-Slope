@@ -17,7 +17,7 @@ from validation.a1_hydrology_protocol import CAL_HELD_OUT_VARIANT, FIT_VARIANT, 
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              write_abstract, write_introduction, write_numerical_model_section,
-                                             write_reference_data_section)
+                                             write_reference_data_section, write_statistical_framework_section)
 from validation.a1_report_lib import Rep, f
 from validation.reference_history import read_history
 
@@ -466,6 +466,42 @@ class NumericalModelSectionTests(unittest.TestCase):
         self.assertEqual(f'{held_out["psi0"]:.1f}', '18.0')
         self.assertEqual(f'{fit["hp"]:.3f}', '0.413')
         self.assertEqual(f'{held_out["hp"]:.3f}', '0.357')
+
+
+class StatisticalFrameworkSectionTests(unittest.TestCase):
+    """write_statistical_framework_section (Section 4): entirely static,
+    no history_rows -- same shape as IntroductionSectionTests above."""
+
+    def setUp(self):
+        self.rep = Rep(TITLE, SUBTITLE, '1 January 2027')
+        write_statistical_framework_section(self.rep)
+        self.text = _all_text(self.rep.d)
+
+    def test_heading_present(self):
+        self.assertIn('4. Statistical framework', self.text)
+
+    def test_only_one_section_4_heading(self):
+        headings = [p for p in self.rep.d.paragraphs if p.style.name == 'Heading 1']
+        self.assertEqual(len(headings), 1)
+
+    def test_every_defined_measure_is_named(self):
+        for measure in ('bias', 'MAE', 'RMSE', 'NRMSE', 'NSE', 'KGE'):
+            self.assertIn(measure, self.text)
+
+    def test_acceptance_criterion_and_methods_cited(self):
+        self.assertIn('NRMSE \u2264 15 %', self.text)
+        self.assertIn('maximum relative factor-of-safety error \u2264 15 %', self.text)
+        self.assertIn('K\u00fcnsch, 1989', self.text)
+        self.assertIn('Shapiro\u2013Wilk test (1965)', self.text)
+        self.assertIn('Nash and Sutcliffe, 1970', self.text)
+
+    def test_matches_the_delivered_reports_own_text_exactly(self):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        lines = DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()
+        paragraphs = [p.text for p in self.rep.d.paragraphs if p.text.strip()][3:]
+        expected = [lines[i].strip() for i in (25, 26, 27, 28, 29)]
+        self.assertEqual(paragraphs, expected)
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):
