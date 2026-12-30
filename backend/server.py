@@ -106,8 +106,8 @@ TRACE_ARTIFACTS = {
 TRACE_DOCX_ARTIFACTS = {'trial_tables', 'score_companion_json', 'score_companion_csv'}
 
 
-def trace_artifact_availability(trace_dir):
-    """Per-job artifact availability for TRACE_ARTIFACTS (Codex's 448/450
+def trace_artifact_availability(trace_dir, docx_requested):
+    """Per-job artifact availability for TRACE_ARTIFACTS (Codex's 448/450/452
     reviews' own item 4): the three TRACE_DOCX_ARTIFACTS entries are written
     only when that job's resolved config requested docx -- a job that never
     requested it, or predates these three artifacts entirely, legitimately
@@ -116,17 +116,29 @@ def trace_artifact_availability(trace_dir):
     from the SAME no_symlink_path/is_file() pair do_GET's own trace-serving
     route already checks per request -- never a second, independently-
     maintained notion of "available"; this is what callers may show ahead of
-    fetching, not what gates fetching itself."""
+    fetching, not what gates fetching itself.
+
+    `docx_requested` is that job's own already-recorded provenance.json
+    trace_resolved_config['docx'] (an execute()-time caller already has
+    trace_config['docx'] directly, the identical value) -- Codex's 452
+    review: a missing optional entry must read differently depending on
+    whether it was ever asked for at all (the ordinary legacy/default case)
+    versus requested but still absent (which build_and_save_trace_report's
+    own all-or-nothing docx block makes unreachable today, but the
+    distinction is kept honest rather than collapsed into one reason that
+    would misreport a genuine anomaly as a normal legacy job)."""
     availability = {}
     for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
         parts = Path(relative).parts
         available = no_symlink_path(trace_dir, *parts) and (trace_dir / relative).is_file()
         if available:
             reason = None
-        elif artifact_id in TRACE_DOCX_ARTIFACTS:
-            reason = 'This job did not request docx (or predates this optional export).'
-        else:
+        elif artifact_id not in TRACE_DOCX_ARTIFACTS:
             reason = 'Not present in this job\'s export.'
+        elif docx_requested:
+            reason = 'This job requested docx, but its export does not include this artifact.'
+        else:
+            reason = 'This job did not request docx (or predates this optional export).'
         availability[artifact_id] = dict(available=available, reason=reason)
     return availability
 
@@ -538,7 +550,8 @@ class Jobs:
                     progress=.3)
         trace_dir = self.folder / job_id / 'trace'
         package, _output = build_and_save_trace_report(trace_config, trace_dir)
-        return dict(package, trace_artifact_availability=trace_artifact_availability(trace_dir))
+        return dict(package, trace_artifact_availability=
+                    trace_artifact_availability(trace_dir, trace_config.get('docx', False)))
 
     def cancel(self, job_id):
         with self.lock:
@@ -649,11 +662,16 @@ def handler_for(jobs):
                             # job's saved result.json necessarily predates trace_artifact_
                             # availability entirely, since this field did not exist before
                             # now. A non-trace job never has a trace/ subfolder, so this is
-                            # a no-op for it.
+                            # a no-op for it. docx_requested comes from this job's own
+                            # already-written provenance.json (recorded at submit time,
+                            # before execute ever runs) -- never re-resolved from the live
+                            # catalog, which could have changed since this job ran.
                             trace_dir = jobs.folder / parts[2] / 'trace'
                             if trace_dir.is_dir():
+                                provenance = json.loads((jobs.folder / parts[2] / 'provenance.json').read_text())
+                                docx_requested = provenance.get('trace_resolved_config', {}).get('docx', False)
                                 data = dict(data, trace_artifact_availability=
-                                            trace_artifact_availability(trace_dir))
+                                            trace_artifact_availability(trace_dir, docx_requested))
                         return self.send(200, data)
                     if len(parts) == 5 and parts[3] == 'archive':
                         # Fixed, curated artifact IDs only (ARCHIVE_ARTIFACTS) -- never a

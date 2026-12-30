@@ -23,7 +23,7 @@ from unittest import mock
 from backend import calibration_trace_catalog
 from backend.calibration_trace_catalog import (REPORT_REFERENCE_DOCX_FILES, REPORT_SCRIPT_FILES,
     SOURCE_SCRIPT_FILES)
-from backend.server import Jobs, TRACE_ARTIFACTS, TRACE_DOCX_ARTIFACTS, handler_for
+from backend.server import Jobs, TRACE_ARTIFACTS, TRACE_DOCX_ARTIFACTS, handler_for, trace_artifact_availability
 from validation.calibration_trace import REQUIRED_FILES
 from validation.reference_history import sha256, write_json
 
@@ -102,6 +102,43 @@ def _wait(jobs, job_id, timeout=30):
     while time.monotonic() < deadline and jobs.get(job_id)['state'] in ('queued', 'running'):
         time.sleep(.01)
     return jobs.get(job_id)
+
+
+class TraceArtifactAvailabilityTests(unittest.TestCase):
+    """Direct tests of trace_artifact_availability's own docx_requested-
+    aware reason text (Codex's 452 review): the 'requested docx but still
+    missing' branch is unreachable through a real build_and_save_trace_
+    report call (that function's own all-or-nothing docx block means a job
+    either has all three optional artifacts or none), so it is exercised
+    here directly, against a synthetic trace_dir, rather than left untested
+    because the ordinary end-to-end path can never hit it."""
+
+    def test_never_requested_and_requested_but_missing_report_differently(self):
+        with tempfile.TemporaryDirectory() as temp:
+            trace_dir = Path(temp)
+            for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+                if artifact_id not in TRACE_DOCX_ARTIFACTS:
+                    (trace_dir / relative).write_text('x')
+            never_requested = trace_artifact_availability(trace_dir, False)
+            requested_but_missing = trace_artifact_availability(trace_dir, True)
+            for artifact_id in TRACE_DOCX_ARTIFACTS:
+                self.assertFalse(never_requested[artifact_id]['available'])
+                self.assertFalse(requested_but_missing[artifact_id]['available'])
+                self.assertIn('did not request docx', never_requested[artifact_id]['reason'])
+                self.assertIn('requested docx', requested_but_missing[artifact_id]['reason'])
+                self.assertNotEqual(never_requested[artifact_id]['reason'],
+                                     requested_but_missing[artifact_id]['reason'])
+            for artifact_id in set(TRACE_ARTIFACTS) - TRACE_DOCX_ARTIFACTS:
+                self.assertTrue(never_requested[artifact_id]['available'])
+                self.assertTrue(requested_but_missing[artifact_id]['available'])
+
+    def test_available_entries_read_the_same_regardless_of_docx_requested(self):
+        with tempfile.TemporaryDirectory() as temp:
+            trace_dir = Path(temp)
+            for artifact_id, (relative, _mime) in TRACE_ARTIFACTS.items():
+                (trace_dir / relative).write_text('x')
+            self.assertEqual(trace_artifact_availability(trace_dir, False),
+                              trace_artifact_availability(trace_dir, True))
 
 
 class SubmitDispatchTests(unittest.TestCase):
@@ -203,6 +240,33 @@ class SubmitDispatchTests(unittest.TestCase):
                 self.assertTrue(companion)
                 self.assertEqual({row['view'] for row in companion},
                                   {'cal12_log.json', 'calfs_log.json', 'calfs2_log.json'})
+            finally:
+                jobs.close()
+
+    def test_trace_artifact_availability_is_strictly_additive_metadata(self):
+        """Codex's 452 review: trace_artifact_availability must be shown to be
+        pure ADDED metadata, not merely asserted so by the shape of
+        dict(package, trace_artifact_availability=...) -- every scientific
+        key build_and_save_trace_report's own `package` already carried
+        (total_trials, max_J_formula_difference, files, lowest_recorded_*,
+        etc.) must appear in the job's stored result.json completely
+        unchanged, with trace_artifact_availability the only key added."""
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = _catalog_with_fixture(Path(temp) / 'cat.json', Path(temp) / 'pkg', docx=True)
+            jobs = Jobs(Path(temp) / 'jobs', trace_catalog=catalog)
+            try:
+                job = jobs.submit(dict(analysis='archived_calibration_trace', trace_id='fixture'))
+                item = _wait(jobs, job['id'])
+                self.assertEqual(item['state'], 'completed', item.get('message'))
+                stored = json.loads((jobs.folder / job['id'] / 'result.json').read_text())
+                from backend.calibration_trace_catalog import resolve_entry
+                from validation.calibration_trace import build_and_save_trace_report
+                trace_config, _label, _pkg, *_ = resolve_entry(catalog, 'fixture')
+                independent_package, _output = build_and_save_trace_report(
+                    trace_config, Path(temp) / 'independent_trace')
+                self.assertEqual(set(stored) - set(independent_package), {'trace_artifact_availability'})
+                for key in independent_package:
+                    self.assertEqual(stored[key], independent_package[key], key)
             finally:
                 jobs.close()
 
@@ -394,6 +458,53 @@ class CalibrationTraceHTTPTests(unittest.TestCase):
                                   {'cal12_log.json', 'calfs_log.json', 'calfs2_log.json'})
             elif artifact_id == 'score_companion_csv':
                 self.assertIn(b'view,source_file,trial_index,score,score_formula,selected', body.splitlines()[0])
+
+    def test_stale_trace_artifact_availability_missing_entirely_is_hydrated_honestly(self):
+        """Mirrors test_server_archived_jobs.py's own 378-hydration regression
+        test exactly, for this capability's three new entries (Codex's 452
+        review): a job's saved result.json is missing trace_artifact_
+        availability entirely (every completed trace job predates this field,
+        since it did not exist before this tick) -- GET .../result must
+        hydrate it at serve time from that job's own actual trace/ files and
+        its own recorded provenance.json docx setting, never claim a docx-
+        requesting job's optional artifacts are available when its export
+        does not have them, and never rewrite the job's own stored
+        result.json on disk."""
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg', docx=True)
+        self._start(trace_catalog=catalog)
+        job_id = self._run_to_completion()
+        result_path = self.jobs.folder / job_id / 'result.json'
+        stored = json.loads(result_path.read_text())
+        self.assertIn('trace_artifact_availability', stored)  # genuinely present before the edit
+        del stored['trace_artifact_availability']
+        result_path.write_text(json.dumps(stored))
+        code, hydrated = self.request('GET', f'/api/jobs/{job_id}/result')
+        self.assertEqual(code, 200)
+        availability = hydrated['trace_artifact_availability']
+        for artifact_id in TRACE_ARTIFACTS:
+            self.assertTrue(availability[artifact_id]['available'], artifact_id)
+        # The hydration must never rewrite the job's own stored result.json.
+        self.assertNotIn('trace_artifact_availability', json.loads(result_path.read_text()))
+
+    def test_stale_trace_artifact_availability_for_a_non_docx_job_is_hydrated_as_unavailable(self):
+        """Same hydration path, for a job whose registered entry never
+        requested docx -- the hydrated manifest must say the three optional
+        entries are unavailable (reading provenance.json's own recorded
+        docx=False), never silently claim them available just because the
+        manifest itself needed rebuilding."""
+        catalog = _catalog_with_fixture(Path(self.temp.name) / 'cat.json', Path(self.temp.name) / 'pkg')
+        self._start(trace_catalog=catalog)
+        job_id = self._run_to_completion()
+        result_path = self.jobs.folder / job_id / 'result.json'
+        stored = json.loads(result_path.read_text())
+        del stored['trace_artifact_availability']
+        result_path.write_text(json.dumps(stored))
+        code, hydrated = self.request('GET', f'/api/jobs/{job_id}/result')
+        self.assertEqual(code, 200)
+        availability = hydrated['trace_artifact_availability']
+        for artifact_id in TRACE_DOCX_ARTIFACTS:
+            self.assertFalse(availability[artifact_id]['available'], artifact_id)
+            self.assertIn('did not request docx', availability[artifact_id]['reason'])
 
     def test_trace_artifact_unavailable_before_completion_and_after_cancel(self):
         """Occupies the single worker with a blocking gate (test_server.py's
