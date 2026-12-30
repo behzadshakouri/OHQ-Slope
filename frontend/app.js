@@ -1,5 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
+function setHidden(element, hide) {
+  // element.hidden=... does not reflect to the attribute on an <svg> element in
+  // at least one real engine (verified directly): the CSS [hidden] rule never
+  // applies and the element stays visible. Toggling the attribute directly
+  // works on both SVG and HTML elements, so #slope is always hidden/shown
+  // through this helper instead of the .hidden property.
+  if (hide) element.setAttribute('hidden',''); else element.removeAttribute('hidden');
+}
 const definitions = [
   ['cohesion_kpa', 'Effective cohesion', 'kPa', 5, 3, 7, 0, 1000],
   ['friction_deg', 'Friction angle', 'degrees', 30, 27, 33, .01, 89],
@@ -82,39 +90,84 @@ const sectionAnalyses = {
 const selectedAnalysis = () => $('analysis').value;
 const isSection = () => Object.hasOwn(sectionAnalyses,selectedAnalysis());
 const isMcmc = () => selectedAnalysis() === 'seepage_2d_mcmc';
+const ARCHIVED_ANALYSIS = 'archived_a1_audit';
+const ARCHIVED_RESULT_SCHEMA = 'ohq-slope.a1-archived-workflow.v1';
+const isArchived = () => selectedAnalysis() === ARCHIVED_ANALYSIS;
 let mcmcAvailable = false;
 let sectionExample = null;
 let sectionSeries = null;
 let sectionResultAnalysis;
+let archiveCatalogConfigured = false;
+let archiveCases = [];
 
+function populateArchiveCases() {
+  const select = $('archive-case');
+  select.replaceChildren();
+  const status = $('archive-catalog-status');
+  if (!archiveCatalogConfigured) {
+    status.textContent = 'No archived-case catalog is configured on this server.';
+    select.disabled = true;
+    return;
+  }
+  if (!archiveCases.length) {
+    status.textContent = 'The configured catalog has no archived cases.';
+    select.disabled = true;
+    return;
+  }
+  const available = archiveCases.filter(entry => entry.available);
+  status.textContent = available.length ?
+    `${available.length} of ${archiveCases.length} catalog ${archiveCases.length===1?'entry is':'entries are'} available.` :
+    'Every catalog entry is currently unavailable; see each option for detail.';
+  select.disabled = false;
+  for (const entry of archiveCases) {
+    const option = document.createElement('option');
+    option.value = JSON.stringify({case_id: entry.case_id, run_id: entry.run_id});
+    option.textContent = entry.available ? entry.label : `${entry.label} (unavailable)`;
+    option.disabled = !entry.available;
+    if (entry.detail) option.title = entry.detail;
+    select.append(option);
+  }
+  const first = Array.from(select.options).find(option => !option.disabled);
+  if (first) select.value = first.value;
+}
+function archiveSelectionValid() {
+  const option = $('archive-case').selectedOptions[0];
+  return Boolean(option) && !option.disabled;
+}
 function driverChanged() {
   const section = isSection();
-  $('stability-inputs').hidden = $('stability-inputs').disabled = section;
+  const archived = isArchived();
+  $('stability-inputs').hidden = $('stability-inputs').disabled = section || archived;
   $('section-inputs').hidden = !section;
+  $('archive-inputs').hidden = !archived;
   const uq = selectedAnalysis() === 'seepage_2d_uncertainty';
   $('section-uq-inputs').hidden = $('section-uq-inputs').disabled = !uq;
   $('section-mcmc-inputs').hidden = $('section-mcmc-inputs').disabled = !isMcmc();
   if (!section) for (const [id] of sectionDimensions) $(id).disabled = true;
   if (!currentJob) {
-    $('result-heading').textContent = section ? sectionAnalyses[selectedAnalysis()] : 'Factor of safety';
-    $('empty-prompt').textContent = section ? 'Run a scenario to see its pressure and water balance.' :
+    $('result-heading').textContent = archived ? 'A1 archived-history audit' : section ? sectionAnalyses[selectedAnalysis()] : 'Factor of safety';
+    $('empty-prompt').textContent = archived ? 'Choose an archived case and run it to see its software audit.' :
+      section ? 'Run a scenario to see its pressure and water balance.' :
       'Run a scenario to see its stability response.';
-    $('empty-help').hidden = section;
+    $('empty-help').hidden = section || archived;
   }
   const hydro=$('pressure-source').value==='ohq_column';
   $('column-inputs').hidden=!hydro;$('prescribed-inputs').hidden=hydro;
   document.querySelectorAll('#column-inputs input,#column-inputs select,#column-inputs textarea').forEach(node=>{node.disabled=!hydro;});
   $('pressure').disabled=hydro;
-  $('driver-title').textContent=isMcmc()?'Native OHQ-MCMC':uq?'Native OHQ uncertainty':section?'Native OHQ 2D seepage':hydro?'OHQ rainfall column':'Reference calculation';
-  $('driver-note').textContent=isMcmc()?'Fit one material’s saturated conductivity to pressure-head observations.':
+  $('driver-title').textContent=archived?'Archived-history audit':isMcmc()?'Native OHQ-MCMC':uq?'Native OHQ uncertainty':section?'Native OHQ 2D seepage':hydro?'OHQ rainfall column':'Reference calculation';
+  $('driver-note').textContent=archived?'Re-checks a stored run\'s software stages against its own saved pressure history. Not a new simulation or forward prediction.':isMcmc()?'Fit one material’s saturated conductivity to pressure-head observations.':
     uq?'Repeat the section solve with sampled hydraulic parameters.':
     section?'Run a configured soil section and inspect its pressure response and water balance.':hydro?'Prototype column: one OHQ run supplies pressure. Hydraulic inputs and failure depth are fixed; transient grid sensitivity remains.':'Pressure is supplied by you; no hydrologic simulation is used.';
-  $('engine-status').textContent=engineAvailable?'OHQ console built and available.': 'OHQ is not built. Use Python reference with prescribed pressure, or build the console; see the README.';
+  $('engine-status').textContent=archived?'Archived audits replay stored data; native OHQ is not required or used.':engineAvailable?'OHQ console built and available.': 'OHQ is not built. Use Python reference with prescribed pressure, or build the console; see the README.';
   if (isMcmc() && !mcmcAvailable) $('engine-status').textContent = 'Native OHQ-MCMC unavailable. Build it and set OHQ_MCMC_BINARY before starting the dashboard.';
-  $('submit').disabled=((section||hydro||$('stability-engine').value==='ohq_json')&&!engineAvailable) ||
-    (isMcmc()&&!mcmcAvailable);
+  $('submit').disabled = archived ? !archiveSelectionValid() :
+    (((section||hydro||$('stability-engine').value==='ohq_json')&&!engineAvailable) || (isMcmc()&&!mcmcAvailable));
   rainfallChanged();
-  if (!section) modeChanged();
+  if (archived) {
+    setHidden($('slope'), true); $('slope-dimensions').textContent = ''; $('slope-legend').replaceChildren();
+    $('slope-note').textContent = 'Not applicable to an archived audit.'; $('slope-mode').textContent = 'Archived audit';
+  } else if (!section) modeChanged();
   else updateSlopePreview();
 }
 
@@ -161,6 +214,10 @@ function reset() {
   $('samples').value = '2000'; $('seed').value = '42';formulationChanged(); driverChanged(); $('form-error').textContent = '';
 }
 function scenario() {
+  if (isArchived()) {
+    if (!archiveSelectionValid()) throw new Error('Choose an available archived case and run.');
+    return {analysis: ARCHIVED_ANALYSIS, ...JSON.parse($('archive-case').value)};
+  }
   if (isSection()) {
     const analysis = selectedAnalysis();
     const request = {analysis,section:JSON.parse($('section-json').value)};
@@ -345,7 +402,7 @@ function updateSlopePreview(activeDimension) {
       preview = drawStabilityPreview(drawing,angle,depth,columnDepth);
     }
   }
-  $('slope').hidden = !preview;
+  setHidden($('slope'), !preview);
   $('slope-description').textContent = preview ? 'Slope section. '+preview.dimensions : 'Slope preview unavailable';
   $('slope-dimensions').textContent = preview?.dimensions ?? '';
   $('slope-note').textContent = preview?.note ?? message;
@@ -577,11 +634,77 @@ function showSectionResult(data) {
   drawSectionResultChart();
 }
 
+const ARCHIVE_STAGE_LABELS = {
+  calibration_objective_full_26h: 'Calibration objective · full 26 h',
+  calibration_objective_split_20h: 'Calibration objective · split 20 h',
+  hydrology_protocol: 'Hydrology protocol',
+  fs_protocol: 'FS protocol',
+};
+const ARCHIVE_ARTIFACTS_META = [
+  ['summary', 'Summary (Markdown)', false],
+  ['report', 'Full report (JSON)', false],
+  ['pressure_plot', 'Pressure-period plot (PNG)', true],
+  ['fs_plot', 'FS-period plot (PNG)', true],
+  ['pressure_csv', 'Pressure-period statistics (CSV)', false],
+  ['fs_csv', 'FS-period statistics (CSV)', false],
+];
+function showArchiveResult(data) {
+  const summary = data.scientific_summary;
+  $('archive-execution').textContent = `Case ${data.case_id} · run backend ${data.run_backend} · history ${data.history_sha256.slice(0,12)}\u2026. ` +
+    (summary.all_stages_completed ? 'All software stages completed.' : 'One or more software stages did not complete -- see the table below.');
+  const passText = summary.all_known_source_criteria_pass === true ? 'All known source criteria pass.' :
+    summary.all_known_source_criteria_pass === false ? 'One or more known source criteria FAIL.' :
+    'Source-criteria coverage is incomplete; pass/fail is not fully known.';
+  $('archive-scientific').textContent = `${passText} ${summary.criteria_evaluated_count} of ${summary.expected_criteria_count} expected criteria evaluated.`;
+  const gaps = $('archive-gaps');
+  gaps.replaceChildren();
+  const gapEntries = [
+    ...summary.known_failing_source_criteria.map(name => ['Failing: ' + name, '#a4482c']),
+    ...summary.undefined_source_criteria.map(name => ['Undefined: ' + name, '#8a8a4a']),
+    ...summary.coverage_gaps.map(text => ['Gap: ' + text, '#8a8a4a']),
+  ];
+  for (const [text, color] of gapEntries) {
+    const li = document.createElement('li');
+    const swatch = document.createElement('span'); swatch.style.backgroundColor = color;
+    li.append(swatch, text); gaps.append(li);
+  }
+  const stages = $('archive-stages');
+  stages.replaceChildren();
+  for (const [name, entry] of Object.entries(data.software_stage_status)) {
+    const row = document.createElement('tr');
+    for (const text of [ARCHIVE_STAGE_LABELS[name] ?? name, entry.status, entry.error ?? '']) {
+      const td = document.createElement('td'); td.textContent = text; row.append(td);
+    }
+    stages.append(row);
+  }
+  const downloads = $('archive-downloads');
+  downloads.replaceChildren();
+  for (const [id, label, isImage] of ARCHIVE_ARTIFACTS_META) {
+    const li = document.createElement('li');
+    const url = `/api/jobs/${currentJob}/archive/${id}`;
+    const link = document.createElement('a');
+    link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener';
+    li.append(link);
+    if (isImage) {
+      const img = document.createElement('img');
+      img.src = url; img.alt = label; img.className = 'archive-plot';
+      li.append(document.createElement('br'), img);
+    }
+    downloads.append(li);
+  }
+}
 function showResult(data) {
   pauseAnimation();
-  const section = Object.hasOwn(sectionAnalyses,data.analysis);
-  $('result-heading').textContent = section ? sectionAnalyses[data.analysis] : 'Factor of safety';
+  const archived = data.schema === ARCHIVED_RESULT_SCHEMA;
+  const section = !archived && Object.hasOwn(sectionAnalyses,data.analysis);
+  $('result-heading').textContent = archived ? 'A1 archived-history audit' : section ? sectionAnalyses[data.analysis] : 'Factor of safety';
   $('section-result').hidden = !section;
+  $('archive-result').hidden = !archived;
+  if (archived) {
+    $('empty').hidden = $('result').hidden = true;
+    showArchiveResult(data);
+    return;
+  }
   if (section) {
     $('empty').hidden = $('result').hidden = true;
     showSectionResult(data);
@@ -624,7 +747,7 @@ async function history() {
   if(!data.jobs.length) {const li=document.createElement('li');li.textContent='No runs yet.';$('jobs').append(li);}
   for(const job of data.jobs.slice(0,8)) {
     const li=document.createElement('li');const button=document.createElement('button');button.className='text-button';
-    button.textContent=`${sectionAnalyses[job.mode] ?? (job.mode==='ensemble'?'Ensemble':'Deterministic')} · ${new Date(job.created_utc).toLocaleTimeString()}`;
+    button.textContent=`${job.mode===ARCHIVED_ANALYSIS?'Archived audit':sectionAnalyses[job.mode] ?? (job.mode==='ensemble'?'Ensemble':'Deterministic')} · ${new Date(job.created_utc).toLocaleTimeString()}`;
     button.onclick=()=>openJob(job.id);const state=document.createElement('span');state.textContent=job.state;
     li.append(button,state);$('jobs').append(li);
   }
@@ -640,8 +763,9 @@ async function poll(id, version) {
   try {
     const job=await api(`/api/jobs/${id}`);
     if(version!==viewVersion)return;
-    $('result-heading').textContent = sectionAnalyses[job.mode] ?? 'Factor of safety';
-    $('empty-help').hidden = Object.hasOwn(sectionAnalyses,job.mode);
+    const archivedJob = job.mode === ARCHIVED_ANALYSIS;
+    $('result-heading').textContent = archivedJob ? 'A1 archived-history audit' : sectionAnalyses[job.mode] ?? 'Factor of safety';
+    $('empty-help').hidden = archivedJob || Object.hasOwn(sectionAnalyses,job.mode);
     $('state').textContent=job.state;$('progress').value=job.progress;$('status').textContent=job.message;
     $('cancel').hidden=!['queued','running'].includes(job.state);
     if(job.state==='completed') {
@@ -667,6 +791,7 @@ $('rain-mode').onchange=rainfallChanged;
 $('stability-engine').onchange=()=>{stabilityEngineSelected=true;driverChanged();};
 $('mode').onchange=modeChanged;$('reset').onclick=reset;
 $('analysis').onchange=driverChanged;
+$('archive-case').onchange=()=>{$('submit').disabled=!archiveSelectionValid();};
 $('scenario').addEventListener('input', ({target}) => {
   if (/^(slope_deg-|failure_depth_m-|column-depth_m$|section-json$)/.test(target.id)) updateSlopePreview();
 });
@@ -703,4 +828,10 @@ api('/api/health').then(health=>{
   if(!stabilityEngineSelected) $('stability-engine').value=defaultStabilityEngine();
   driverChanged();
 }).catch(error=>{$('engine-status').textContent=error.message;});
+api('/api/archived-cases').then(data=>{
+  archiveCatalogConfigured = data.configured;
+  archiveCases = data.cases;
+  populateArchiveCases();
+  if (isArchived()) driverChanged();
+}).catch(error=>{$('archive-catalog-status').textContent=error.message;});
 history().catch(error=>{$('status').textContent=`Server unavailable: ${error.message}`;});

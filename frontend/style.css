@@ -39,3 +39,8 @@
 .stability-playback{padding-bottom:8px}
 #section-uq-inputs,#section-mcmc-inputs{min-inline-size:0;margin:18px 0 0;padding:0;border:0}
 #section-uq-inputs legend,#section-mcmc-inputs legend{font-weight:650}
+
+.archive-downloads{list-style:none;padding:0;margin:14px 0}
+.archive-downloads li{border-top:1px solid var(--line);padding:10px 0}
+.archive-plot{display:block;max-width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px}
+#archive-stages td:first-child{min-width:160px}
