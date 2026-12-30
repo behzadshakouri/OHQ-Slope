@@ -12,6 +12,7 @@ Start with `python3 -m backend.server`. The API and front end share the same loo
 | `GET /api/jobs/<id>/request` | Stored normalized scenario |
 | `GET /api/jobs/<id>/provenance` | Engine pin, calculation mode, and source SHA-256 hashes |
 | `GET /api/jobs/<id>/result` | Completed result; 409 until available |
+| `GET /api/jobs/<id>/archive/<artifact_id>` | One of six fixed archived-audit export artifacts (see below); 404 for an unknown `artifact_id`, 409 until the job is `completed` |
 | `DELETE /api/jobs/<id>` | Cancel queued or running work; terminal jobs return 409 |
 
 Requests must use `Content-Type: application/json` and be at most 256 KiB. See `models/prescribed_pressure_example.json` for a complete request. Modes are `deterministic` and `ensemble`. Each mechanical parameter provides `value`, `min`, and `max`; deterministic mode uses `value`. The history contains strictly increasing nonnegative `time_h` and finite `head_m` values. All mechanical ranges must contain their nominal value.
@@ -60,9 +61,10 @@ rejected with 400). `GET /api/archived-cases` lists every registered
 short `detail`) -- never the underlying run path or `workflow_config`.
 
 This replays one already-completed, already-accepted archived run through
-`validation.a1_archived_workflow.run_workflow` -- it starts no native solve, no
-calibration search, and no live simulation, regardless of `ohq_hydrology_available`.
-The result is the workflow's own report: `scientific_summary` (criteria
+`validation.a1_archived_workflow.build_and_save_report` (which itself calls
+`run_workflow` once, then exports -- never a second scoring pass) -- it starts
+no native solve, no calibration search, and no live simulation, regardless of
+`ohq_hydrology_available`. The result is the workflow's own report: `scientific_summary` (criteria
 evaluated/passing, coverage gaps, per-stage diagnostics) and `software_stage_status`
 per stage. A genuine stage/software failure (`software_stage_status[stage].status
 != 'ok'`) fails the job; `all_known_source_criteria_pass: false` alone is a
@@ -81,7 +83,24 @@ resolve to the IDENTICAL configuration recorded in this job's own
 provenance; if the registered entry was changed (re-pointed at a different
 run, or edited) after submit but before execute, the job fails rather than
 silently completing against a configuration its own provenance does not
-describe. See
+describe.
+
+A completed job also exports the accepted report/plot/table artifact set into
+its own `archive/` subfolder (one export per job, written by the same accepted
+writers `build_and_save_report` already composes -- no duplicate scoring, no
+new exporter). `GET /api/jobs/<id>/archive/<artifact_id>` serves one of six
+FIXED artifact IDs -- `summary` (markdown), `report` (the full `workflow_
+report.json`, as JSON), `pressure_plot`/`fs_plot` (PNG), `pressure_csv`/
+`fs_csv` (CSV) -- never an arbitrary path: an unknown `artifact_id` is 404, and
+the resolved file is independently checked to stay inside that job's own
+`archive/` directory before being served. Returns 409 until the job's own
+state is `completed` (a failed, cancelled, or still-running job never serves
+an artifact, even if some partial export happens to exist on disk) -- a
+genuine export-step failure (as opposed to a stage/software failure, which the
+export still records before the job fails) also fails the job rather than
+leaving a job marked `completed` with no `archive/` to serve from. No raw
+source-run file (the original run's own `history.csv`/`manifest.json`/
+`params_A1.json`) is ever reachable through this route. See
 [the catalog module](../backend/archived_catalog.py) and
 [the workflow module](../validation/a1_archived_workflow.py) for the full
 validation chain.
