@@ -1,9 +1,10 @@
 """Tests for a1_report_lib.Rep (the docx formatting helper) and the
 narrative-report sections built on it so far (a1_narrative_report's
-write_abstract / write_introduction / write_reference_data_section).
-See validation/a1_narrative_report.py's own module docstring for what
-is and is not in scope this tick.
+write_abstract / write_introduction / write_reference_data_section /
+write_numerical_model_section). See validation/a1_narrative_report.py's
+own module docstring for what is and is not in scope this tick.
 """
+import copy
 import math
 import unittest
 from pathlib import Path
@@ -11,10 +12,11 @@ from tempfile import TemporaryDirectory
 
 from docx import Document
 
-from validation.a1_fs_protocol import FS_FAILURE_TIME_H
-from validation.a1_hydrology_protocol import SENSORS
-from validation.a1_narrative_report import (CASE, KEYWORDS, SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES,
-                                             SUBTITLE, TITLE, write_abstract, write_introduction,
+from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
+from validation.a1_hydrology_protocol import CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS
+from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
+                                             SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
+                                             write_abstract, write_introduction, write_numerical_model_section,
                                              write_reference_data_section)
 from validation.a1_report_lib import Rep, f
 from validation.reference_history import read_history
@@ -36,6 +38,16 @@ def _build_abstract_document(rows):
     write_abstract(rep, rows)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'abstract_only.docx'
+        rep.save(path)
+        return Document(str(path))
+
+
+def _build_numerical_model_document(rows, parameters=None, mass_balance_error=None):
+    """write_numerical_model_section alone, saved and reopened."""
+    rep = Rep(TITLE, SUBTITLE, '30 December 2026')
+    write_numerical_model_section(rep, rows, parameters=parameters, mass_balance_error=mass_balance_error)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'section3_only.docx'
         rep.save(path)
         return Document(str(path))
 
@@ -339,6 +351,121 @@ class AbstractSectionTests(unittest.TestCase):
                 r['value'] = max(shifted_raw_by_time[r['time_h']], 0.0)
         mutated = self._abstract_paragraph_text(rows=mutated_rows)
         self.assertNotEqual(original, mutated)
+
+
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class NumericalModelSectionTests(unittest.TestCase):
+    """write_numerical_model_section (Section 3) against the real
+    archive -- checked against the delivered report's own Section 3
+    text and Table 2, not merely against this project's own numbers
+    restated."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def _paragraphs(self, rows=None, parameters=None, mass_balance_error=None):
+        document = _build_numerical_model_document(self.rows if rows is None else rows,
+                                                     parameters=parameters,
+                                                     mass_balance_error=mass_balance_error)
+        return [p.text for p in document.paragraphs if p.text.strip()]
+
+    def _delivered_line(self, index):
+        if not DELIVERED_REPORT_TEXT.is_file():
+            raise unittest.SkipTest('Delivered report text extraction is not available.')
+        return DELIVERED_REPORT_TEXT.read_text(encoding='utf-8').splitlines()[index].strip()
+
+    def test_matches_the_delivered_reports_own_section_3_1_prose_exactly(self):
+        paragraphs = self._paragraphs()
+        # Title paragraphs (title/subtitle/date) come first; section text follows.
+        body = paragraphs[3:]
+        self.assertEqual(body[0], '3. Numerical model and calibration')
+        self.assertEqual(body[1], '3.1 Governing equations and discretisation')
+        self.assertEqual(body[2], self._delivered_line(16))
+        self.assertEqual(body[3], self._delivered_line(17))
+        self.assertEqual(body[4], self._delivered_line(18))
+        self.assertEqual(body[5], self._delivered_line(19))
+
+    def test_matches_the_delivered_reports_own_section_3_2_prose_exactly(self):
+        body = self._paragraphs()[3:]
+        self.assertEqual(body[6], '3.2 Factor of safety and seismic module')
+        self.assertEqual(body[7], self._delivered_line(21))
+
+    def test_matches_the_delivered_reports_own_closing_cmaes_paragraph_exactly(self):
+        body = self._paragraphs()[3:]
+        self.assertEqual(body[8], '3.3 Calibrated parameters')
+        self.assertEqual(body[10], self._delivered_line(24))
+
+    def test_matches_the_delivered_reports_own_table_2_exactly(self):
+        document = _build_numerical_model_document(self.rows)
+        table = document.tables[0]
+        rows = [[cell.text for cell in row.cells] for row in table.rows]
+        self.assertEqual(rows, [
+            ['Parameter', 'Fit (calibrated 0\u201326 h)', 'Hold-out calibration (0\u201320 h)'],
+            ['Saturated conductivity Ks (mm/h)', '50.0', '23.5'],
+            ['Anisotropy Ka = Kx/Ky', '3.89', '3.02'],
+            ['Effective porosity', '0.443', '0.388'],
+            ['Initial suction \u03c80 (kPa)', '17.9', '18.0'],
+            ['K multipliers of horizontal layers (y < 2.5, 2.5\u20133.9, 3.9\u20135.0 m)',
+             '0.44 / 0.19 / 1.18', '0.90 / 1.13 / 1.72'],
+            ['Crest ponding head hp (m)', '0.413', '0.357'],
+        ])
+
+    def test_fs0_matches_this_projects_own_live_fs_period_statistics_computation(self):
+        """Non-tautological cross-check: FS0 in the rendered text must
+        agree with an INDEPENDENT direct call to fs_period_statistics,
+        confirming Section 3.2 reads the live computation rather than a
+        second, potentially drifting hardcoded copy."""
+        fs0, _ = fs_period_statistics(self.rows)
+        body = self._paragraphs()[3:]
+        self.assertIn(f'FS0 = {f(fs0, 3)}', body[7])
+
+    def test_a_different_fit_parameter_set_changes_the_table_and_prose(self):
+        """Non-tautological: overriding CALIBRATED_PARAMETERS must change
+        both the rendered table and the CMA-ES paragraph's own restated
+        Ks/ratio figures, confirming they are read from the parameters
+        argument, not hardcoded a second time in the prose."""
+        original_rows = [[cell.text for cell in row.cells]
+                          for row in _build_numerical_model_document(self.rows).tables[0].rows]
+        mutated_parameters = copy.deepcopy(CALIBRATED_PARAMETERS)
+        mutated_parameters[FIT_VARIANT]['Ks'] = 0.08
+        mutated_rows = [[cell.text for cell in row.cells]
+                         for row in _build_numerical_model_document(
+                             self.rows, parameters=mutated_parameters).tables[0].rows]
+        self.assertNotEqual(original_rows, mutated_rows)
+        self.assertEqual(mutated_rows[1][1], '80.0')
+        original_prose = self._paragraphs()[3:][10]
+        mutated_prose = self._paragraphs(parameters=mutated_parameters)[3:][10]
+        self.assertNotEqual(original_prose, mutated_prose)
+        self.assertIn('80 mm/h', mutated_prose)
+
+    def test_a_different_mass_balance_error_changes_the_3_1_closing_sentence(self):
+        """Non-tautological: overriding MASS_BALANCE_ERROR must change
+        the rendered 3.1 text, confirming it is read from the
+        mass_balance_error argument, not hardcoded directly in the
+        prose string."""
+        original = self._paragraphs()[3:][5]
+        mutated = self._paragraphs(
+            mass_balance_error={FIT_VARIANT: -9.9e-05, CAL_HELD_OUT_VARIANT: -2.637871642979498e-06})[3:][5]
+        self.assertNotEqual(original, mutated)
+        self.assertIn('9.9e-05', mutated)
+
+    def test_table_numbers_round_trip_params_a1_json_values_to_stated_precision(self):
+        """Independent recomputation: format CALIBRATED_PARAMETERS with
+        a bare f-string (not this module's own f() helper) and confirm
+        it reproduces the delivered report's own Table 2 numbers, so the
+        test does not just restate a1_report_lib.f()'s own output."""
+        fit, held_out = CALIBRATED_PARAMETERS[FIT_VARIANT], CALIBRATED_PARAMETERS[CAL_HELD_OUT_VARIANT]
+        self.assertEqual(f'{fit["Ks"]*1000:.1f}', '50.0')
+        self.assertEqual(f'{held_out["Ks"]*1000:.1f}', '23.5')
+        self.assertEqual(f'{fit["Ka"]:.2f}', '3.89')
+        self.assertEqual(f'{held_out["Ka"]:.2f}', '3.02')
+        self.assertEqual(f'{fit["por"]:.3f}', '0.443')
+        self.assertEqual(f'{held_out["por"]:.3f}', '0.388')
+        self.assertEqual(f'{fit["psi0"]:.1f}', '17.9')
+        self.assertEqual(f'{held_out["psi0"]:.1f}', '18.0')
+        self.assertEqual(f'{fit["hp"]:.3f}', '0.413')
+        self.assertEqual(f'{held_out["hp"]:.3f}', '0.357')
 
 
 class FullDocumentAssemblyTests(unittest.TestCase):

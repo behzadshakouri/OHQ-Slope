@@ -1,4 +1,4 @@
-"""Source-compatible A1 narrative report (the abstract plus sections 1-2
+"""Source-compatible A1 narrative report (the abstract plus sections 1-3
 so far).
 
 Reproduces, in this project's own architecture, the narrative Word
@@ -45,16 +45,39 @@ module's text and match the delivered report to the precision it
 states them at (0.88, 0.87/0.88/0.97, 11.0/11.9/5.5, 1.1, 23.0, 7.8,
 0.042, 2.74, 18.9 -- every one, not a sample).
 
-Sections 3-7 (model/calibration parameters, statistical framework,
-results with their four tables and five figures, discussion,
-conclusions), the references and the final Rep(...).save(...)
-assembly are NOT implemented yet; each needs materially more data-
-wiring and is left for a later, separately bounded tick, consistent
-with this project's one-piece-at-a-time practice for every other
-capability-coverage gap closed so far.
+Section 3 (model and calibration) needed two kinds of value nothing in
+this project had used before: the archived reference solve's own
+relative mass-balance error, and the two calibrated parameter sets
+themselves (saturated conductivity, anisotropy, porosity, initial
+suction, layer K multipliers, ponding head) -- neither is a statistic
+this project's own pipeline computes (they are static inputs/outputs
+of the ORIGINAL reference solve, not something re-derived from the
+already-archived history), so both are read directly from
+params_A1.json/reference_results/stats.json and kept as named,
+documented constants (CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR),
+exactly the same provenance pattern SENSOR_COORDINATES_M and
+FS_FAILURE_TIME_H already use -- not a live runtime dependency on the
+Dropbox delivery folder, consistent with this project's own established
+avoidance of machine-specific absolute paths at runtime (see
+a1_calibration_objective.py's own `_SUPPORTED_PROVENANCE_KEYS` comment).
+FS0, by contrast, IS already computed by this project's own
+a1_fs_protocol.fs_period_statistics, so Section 3.2 reads it from
+there rather than hardcoding a third copy. Every number in Section 3
+was checked against the delivered report's own text before being used
+(mass-balance 1.4e-06/2.6e-06; all twelve Table 2 values; FS0 1.537;
+gamma 16.17; hs 1.07; the Ks ratio 2.1) and the generated text matches
+character for character.
+
+Sections 4-7 (statistical framework, results with their four tables
+and five figures, discussion, conclusions), the references and the
+final Rep(...).save(...) assembly are NOT implemented yet; each needs
+materially more data-wiring and is left for a later, separately
+bounded tick, consistent with this project's one-piece-at-a-time
+practice for every other capability-coverage gap closed so far.
 """
-from validation.a1_fs_protocol import FS_FAILURE_TIME_H, fs_period_statistics
-from validation.a1_hydrology_protocol import SENSORS, pooled_rmse_statistics, sensor_period_statistics
+from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_period_statistics
+from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT, SENSORS,
+                                                pooled_rmse_statistics, sensor_period_statistics)
 from validation.a1_report_lib import f
 
 CASE = 'A1'
@@ -78,6 +101,36 @@ SENSOR_COORDINATES_M = {'P2': (5.35, 2.13), 'P3': (8.35, 3.13),
 SENSOR_POSITION_NOTES = {'P2': 'on the base', 'P3': 'on the base',
                           'P4': '1.5 m above P3',
                           'P5': 'near the right wall, thin soil layer'}
+
+# params_A1.json's own 'full'/'split' dicts (Milad_delivery_2026-12-20/.../
+# A1_validated_code/params_A1.json), read directly and verified against
+# the delivered report's own Table 2 (every one of the 12 formatted values
+# matches exactly: 50.0/23.5, 3.89/3.02, 0.443/0.388, 17.9/18.0,
+# 0.44/0.19/1.18 and 0.90/1.13/1.72, 0.413/0.357). A static calibration
+# input, not a statistic this project's own pipeline computes -- same
+# provenance pattern as SENSOR_COORDINATES_M above and FS_FAILURE_TIME_H
+# in a1_fs_protocol.py. Keyed by this project's own FIT_VARIANT='full'/
+# CAL_HELD_OUT_VARIANT='split', matching params_A1.json's own key names.
+CALIBRATED_PARAMETERS = {
+    FIT_VARIANT: dict(Ks=0.04998298350407372, Ka=3.890540793295508, por=0.4425375308116255,
+                       psi0=17.925767978671047,
+                       layers=(0.4414818549645471, 0.191179144068684, 1.1849037065665544),
+                       hp=0.41349086059899126),
+    CAL_HELD_OUT_VARIANT: dict(Ks=0.023526505532194115, Ka=3.018119603975413, por=0.38817287860833616,
+                                psi0=18.016025726712108,
+                                layers=(0.8973169422057885, 1.1325806728947225, 1.7184264194008199),
+                                hp=0.3566916214567423),
+}
+
+# reference_results/stats.json's own mass_err (the archived reference
+# solve's own relative mass-balance residual): a property of that solve
+# itself, which this project's own statistics pipeline (built on the
+# already-archived history, not a live solve) never recomputes. Verified
+# against the delivered report's own text ("1.4e-06 (fit) and 2.6e-06
+# (hold-out calibration)") -- formatted the same way the source itself
+# does, with Python's native scientific notation, not the f() helper
+# (the source bypasses its own f() for this one value too).
+MASS_BALANCE_ERROR = {FIT_VARIANT: -1.4374931000729621e-06, CAL_HELD_OUT_VARIANT: -2.637871642979498e-06}
 
 
 KEYWORDS = ('variably saturated flow; Richards equation; centrifuge model; '
@@ -174,3 +227,74 @@ def write_reference_data_section(rep, failure_time_h=FS_FAILURE_TIME_H, sensors=
                'Transducer coordinates (prototype scale, origin at the toe) read from Fig. 3a of Xu '
                'et al. (2022).',
                widths=[2, 2, 2, 8], align=['left', 'center', 'center', 'left'])
+
+
+def write_numerical_model_section(rep, history_rows, parameters=None, mass_balance_error=None):
+    """Section 3. `parameters`/`mass_balance_error` default to this
+    module's own CALIBRATED_PARAMETERS/MASS_BALANCE_ERROR constants
+    (read directly from params_A1.json/stats.json -- see their own
+    comments); overriding them is for tests only. FS0 is the one value
+    in this section this project's own pipeline DOES compute (`a1_fs_
+    protocol.fs_period_statistics`'s own `compute_fs0`), read from
+    `history_rows` rather than hardcoded a second time, since it already
+    exists and was already verified bit-for-bit against stats.json in an
+    earlier tick.
+    """
+    if parameters is None:
+        parameters = CALIBRATED_PARAMETERS
+    if mass_balance_error is None:
+        mass_balance_error = MASS_BALANCE_ERROR
+    fs0, _ = fs_period_statistics(history_rows)
+
+    rep.h1('3. Numerical model and calibration')
+    rep.h2('3.1 Governing equations and discretisation')
+    rep.p('Variably saturated flow is described by the Richards equation in pressure-head form,')
+    rep.eq('\u2202\u03b8/\u2202t = \u2207\u00b7[ K(\u03c8) ( K~a~ \u2202\u03c8/\u2202x  e~x~ + \u2202\u03c8/\u2202z '
+           'e~z~ + e~z~ ) ] ,', 1)
+    rep.p('where \u03b8 is the volumetric water content, \u03c8 the pressure head, K(\u03c8) the hydraulic '
+          'conductivity and K~a~ the horizontal-to-vertical conductivity ratio. Retention follows van '
+          'Genuchten (1980) with \u03b1 = 0.24 kPa^\u22121^, n = 2.7 and m = 0.63, a residual saturation of '
+          '0.25 and a maximum saturation of 0.92; conductivity follows the Mualem-type expression K = K~s~ '
+          'S~e~^\u03be^[1 \u2212 (1 \u2212 S~e~^1/m^)^m^]\u00b2 with \u03be = 0.5 (parameters as implemented '
+          'in richards2d.py). The equation is discretised with linear (P1) triangular finite elements, '
+          'lumped storage and a mixed-form modified Picard iteration (Celia et al., 1990) with adaptive '
+          'time steps; the banded linear system is solved directly.')
+    rep.p('The domain follows Figs. 1 and 3a of the source paper (toe at the origin, shoulder at (7.0, '
+          '5.7) m, flat crest to x = 16.9 m, impermeable base inclined at 19\u00b0, closed right wall). '
+          'Rainfall of 30 mm/h acts on the flat crest only; the slope face and the toe are seepage faces; '
+          'ponding on the crest is limited by a threshold head h~p~ (a calibrated parameter). The baseline '
+          'mesh has 40 \u00d7 12 elements per column; a refined mesh (72 \u00d7 20, time step \u2264 0.2 h) '
+          'is used to check mesh dependence. The relative mass-balance error is '
+          f'{abs(mass_balance_error[FIT_VARIANT]):.1e} (fit) and '
+          f'{abs(mass_balance_error[CAL_HELD_OUT_VARIANT]):.1e} (hold-out calibration).')
+
+    rep.h2('3.2 Factor of safety and seismic module')
+    rep.p('The factor of safety follows Eq. 7 of the source paper for a planar slip surface parallel to '
+          'the 29\u00b0 base plane with c\u2032 = 0, which reduces to FS = FS~0~(1 \u2212 r~u~), with '
+          'r~u~ = u/(\u03b3 h~s~) averaged over the sensors that are used (P4 only, because P1 was '
+          f'faulty), \u03b3 = {f(GAMMA_KN_M3, 2)} kN/m\u00b3 and FS~0~ = {f(fs0, 3)} (the mean of the '
+          'digitised experimental curve in t < 8 h). The slip depths h~s~ are not given in the paper; '
+          f'they are taken from the geometry of Figs. 3a and 14 (h~s~ = {f(HS4_M, 2)} m at P4). The '
+          'sensitivity of the result to these depths is discussed in Section 5.4.')
+
+    rep.h2('3.3 Calibrated parameters')
+    fit, held_out = parameters[FIT_VARIANT], parameters[CAL_HELD_OUT_VARIANT]
+    rows = [
+        ['Saturated conductivity K~s~ (mm/h)', f(fit['Ks']*1000, 1), f(held_out['Ks']*1000, 1)],
+        ['Anisotropy K~a~ = K~x~/K~y~', f(fit['Ka'], 2), f(held_out['Ka'], 2)],
+        ['Effective porosity', f(fit['por'], 3), f(held_out['por'], 3)],
+        ['Initial suction \u03c8~0~ (kPa)', f(fit['psi0'], 1), f(held_out['psi0'], 1)],
+        ['K multipliers of horizontal layers (y < 2.5, 2.5\u20133.9, 3.9\u20135.0 m)',
+         ' / '.join(f(v, 2) for v in fit['layers']), ' / '.join(f(v, 2) for v in held_out['layers'])],
+        ['Crest ponding head h~p~ (m)', f(fit['hp'], 3), f(held_out['hp'], 3)],
+    ]
+    rep.table(['Parameter', 'Fit (calibrated 0\u201326 h)', 'Hold-out calibration (0\u201320 h)'], rows,
+               'Calibrated parameters of the two parameter sets (units as implemented: m, h, kPa).',
+               widths=[8.5, 3.6, 3.9], align=['left', 'center', 'center'])
+    rep.p('Parameters were found with the covariance-matrix-adaptation evolution strategy (CMA-ES; '
+          'Hansen and Ostermeier, 2001): the pooled RMSE over P2\u2013P5 was minimised. The calibrated '
+          f'saturated conductivity ({f(fit["Ks"]*1000, 0)} mm/h for the fit) is far above the value of '
+          'about 4.4 mm/h in the text of the source paper, which is itself inconsistent with its Fig. '
+          '2a; the two parameter sets also differ by a factor of '
+          f'{f(fit["Ks"]/held_out["Ks"], 1)}, which shows that the hydraulic parameters are not uniquely '
+          'identifiable from the available records.')
