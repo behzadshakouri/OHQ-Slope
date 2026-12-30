@@ -49,7 +49,8 @@ from validation.reference_history import write_json
 SCHEMA = 'ohq-slope.a1-archived-workflow.v1'
 CALIBRATION_STAGE_NAMES = ('full_26h', 'split_20h')
 _CALIBRATION_STAGE_BINDING = {'full_26h': ('full_raw', 26), 'split_20h': ('split_raw', 20)}
-_TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv'}
+_TOP_LEVEL_CONFIG_KEYS = {'case_id', 'run', 'calibration_stages', 'bootstrap_seed', 'analytical_csv',
+                          'analytical_csv_expected_sha256'}
 _CALIBRATION_ENTRY_KEYS = {'model_variant', 'through_h_inclusive', 'candidate_u',
                            'parameter_provenance', 'candidate_parameters'}
 # The fixed, named set of source criteria this workflow knows how to check -- read from
@@ -138,7 +139,14 @@ def run_workflow(config):
     already-published reference data, never this workflow's own
     candidate series, and deliberately kept out of the 12-criterion
     all_known_source_criteria_pass baseline -- see _scientific_summary's
-    own separate paper_analytical_0_26 field). No other key is accepted
+    own separate paper_analytical_0_26 field) and, when analytical_csv is
+    configured by a caller that already pinned an expected hash (e.g.
+    archived_catalog.resolve_entry), optionally analytical_csv_expected_
+    sha256 -- cross-verified below against what fs_protocol actually
+    computed, so a file substituted after that caller's own identity
+    snapshot was taken (Codex 350 finding 2) fails loudly here too,
+    never only relying on that caller's own separate bookkeeping. No
+    other key is accepted
     (see validate_config): a seismic or any other unsupported request is
     rejected here, before any stage runs.
 
@@ -174,6 +182,20 @@ def run_workflow(config):
     if mismatches:
         raise ValueError(f'Internal consistency failure: stage(s) {mismatches} reported a case_id/history_sha256 '
                           f'that does not match the independently loaded run {run_dir!r}.')
+
+    expected_analytical_sha256 = config.get('analytical_csv_expected_sha256')
+    if expected_analytical_sha256 is not None:
+        fs_stage = next(s for s in stages if s['stage'] == 'fs_protocol')
+        if fs_stage['status'] == 'ok':
+            computed = fs_stage['report']['protocol'].get('paper_analytical_0_26')
+            actual_sha256 = computed['source_sha256'] if computed is not None else None
+            if actual_sha256 != expected_analytical_sha256:
+                raise ValueError(
+                    f'Internal consistency failure: fs_protocol computed paper_analytical_0_26 against a '
+                    f'source whose sha256 is {actual_sha256!r}, but this config pinned '
+                    f'analytical_csv_expected_sha256={expected_analytical_sha256!r}. Refusing to silently '
+                    f'score against a file whose content no longer matches what was pinned when this job '
+                    f'was queued; re-resolve/re-submit if this change is expected.')
 
     return dict(schema=SCHEMA, mode='archived_history_workflow_audit_not_candidate_simulation',
                 case_id=case_id, run=run_dir, run_backend=manifest['backend'], history_sha256=expected_hash,

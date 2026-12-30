@@ -90,6 +90,8 @@ from pathlib import Path
 from validation.a1_archived_workflow import validate_config
 from validation.a1_calibration_objective import (
     ArchivedHistoryBackend, check_candidate_u_matches_bound_parameters, check_declared_provenance)
+from validation.analytical_reference import (
+    SCHEMA as _ANALYTICAL_REFERENCE_SCHEMA, load_reference, validate_reference_descriptor)
 from validation.case_report import load_run
 from validation.reference_history import sha256
 
@@ -102,12 +104,10 @@ _ENTRY_KEYS = {'case_id', 'run_id', 'label', 'run', 'expected_history_sha256', '
 # never a second run/history/candidate. Existing entries that omit it
 # resolve exactly as before -- see resolve_entry.
 _OPTIONAL_ENTRY_KEYS = {'supplemental_reference'}
-SUPPLEMENTAL_REFERENCE_SCHEMA = 'ohq-slope.a1-supplemental-reference.v1'
-_SUPPORTED_SUPPLEMENTAL_PURPOSES = {'paper_analytical_0_26'}
-_SUPPLEMENTAL_REFERENCE_KEYS = {'schema', 'purpose', 'case_id', 'source_path', 'expected_sha256', 'units', 'label'}
-# Fixed today (Codex 342: "units hours/dimensionless FS") -- not yet a
-# per-purpose registry, since only one purpose is supported.
-_SUPPLEMENTAL_UNITS = {'time': 'hours', 'value': 'dimensionless_fs'}
+# Re-exported from the shared module (never a second literal copy that
+# could drift from it -- Codex 350/356): kept as a public name here since
+# existing callers/tests import SUPPLEMENTAL_REFERENCE_SCHEMA from this module.
+SUPPLEMENTAL_REFERENCE_SCHEMA = _ANALYTICAL_REFERENCE_SCHEMA
 # Codex 324: a documented, bounded selector grammar -- alphanumeric first
 # character, then alphanumeric/underscore/hyphen/dot, 1-64 characters total.
 # No slash (path-shaped), no whitespace/control character, no leading dot/
@@ -201,56 +201,35 @@ def load_catalog(path):
         if 'run' in workflow_config:
             raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): workflow_config must not declare its "
                                 f"own 'run' -- the entry's own run field is the only source of that path.")
-        if 'analytical_csv' in workflow_config:
+        if 'analytical_csv' in workflow_config or 'analytical_csv_expected_sha256' in workflow_config:
             raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): workflow_config must not declare its "
-                                f"own 'analytical_csv' -- the entry's own supplemental_reference, once resolved, "
-                                f"is the only source of that path.")
+                                f"own 'analytical_csv'/'analytical_csv_expected_sha256' -- the entry's own "
+                                f"supplemental_reference, once resolved, is the only source of those fields.")
         if not isinstance(workflow_config.get('case_id'), str) or not workflow_config['case_id']:
             raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): workflow_config must explicitly '
                                 f'declare a nonempty case_id (never relies on an implicit default).')
         supplemental = entry.get('supplemental_reference')
         if supplemental is not None:
-            _validate_supplemental_reference_shape(supplemental, case_id, key, index)
+            _validate_supplemental_reference_shape(supplemental, workflow_config['case_id'], key, index)
         entries[key] = entry
     return {'schema': CATALOG_SCHEMA, 'entries': entries,
             'source': {'path': str(path.resolve()), 'sha256': sha256(path)}}
 
 
-def _validate_supplemental_reference_shape(supplemental, case_id, key, index):
-    """Structural-only (mirrors the rest of load_catalog): schema/purpose/
-    case_id/units are fixed literals, source_path/label are nonempty
-    strings, expected_sha256 is a real digest shape -- never touches the
-    filesystem (whether the file still matches is resolve_entry's job,
-    exactly like expected_history_sha256 above)."""
-    if not isinstance(supplemental, dict):
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference must be an object.')
-    missing = sorted(_SUPPLEMENTAL_REFERENCE_KEYS - set(supplemental))
-    extra = sorted(set(supplemental) - _SUPPLEMENTAL_REFERENCE_KEYS)
-    if missing or extra:
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference missing {missing}, '
-                            f'unexpected {extra}; needs exactly {sorted(_SUPPLEMENTAL_REFERENCE_KEYS)}.')
-    if supplemental['schema'] != SUPPLEMENTAL_REFERENCE_SCHEMA:
-        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference schema must be "
-                            f"{SUPPLEMENTAL_REFERENCE_SCHEMA!r}; got {supplemental['schema']!r}.")
-    if supplemental['purpose'] not in _SUPPORTED_SUPPLEMENTAL_PURPOSES:
-        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference purpose must be one "
-                            f"of {sorted(_SUPPORTED_SUPPLEMENTAL_PURPOSES)}; got {supplemental['purpose']!r}.")
-    if supplemental['case_id'] != case_id:
-        raise CatalogError(f"Archive catalog cases[{index}] ({key!r}): supplemental_reference case_id "
-                            f"{supplemental['case_id']!r} must match the entry's own case_id {case_id!r}.")
-    if not isinstance(supplemental['source_path'], str) or not supplemental['source_path']:
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference source_path must be '
-                            f'a nonempty string path.')
-    if not isinstance(supplemental['expected_sha256'], str) or not _HEX64_PATTERN.fullmatch(
-            supplemental['expected_sha256']):
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference expected_sha256 '
-                            f'must be a real 64-character lowercase-hex sha256 digest.')
-    if supplemental['units'] != _SUPPLEMENTAL_UNITS:
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference units must be '
-                            f'exactly {_SUPPLEMENTAL_UNITS!r}; got {supplemental["units"]!r}.')
-    if not isinstance(supplemental['label'], str) or not supplemental['label']:
-        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): supplemental_reference label must be a '
-                            f'nonempty string.')
+def _validate_supplemental_reference_shape(supplemental, scientific_case_id, key, index):
+    """Structural-only (mirrors the rest of load_catalog): delegates to the
+    shared validation.analytical_reference.validate_reference_descriptor,
+    never a second hand-rolled copy of its schema/purpose/units/field
+    checks (Codex 350/356). Bound to the run's own *scientific* case_id
+    (workflow_config['case_id']/manifest identity) -- never this entry's
+    own top-level case_id, which is only an operator-chosen selector and
+    may legitimately differ (e.g. selector 'a1_reference' over scientific
+    case 'xu2022_a1_rainfall') -- never touches the filesystem (whether
+    the file still matches/parses is resolve_entry's job, below)."""
+    try:
+        validate_reference_descriptor(supplemental, scientific_case_id)
+    except ValueError as exc:
+        raise CatalogError(f'Archive catalog cases[{index}] ({key!r}): {exc}') from exc
 
 
 def resolve_entry(catalog, case_id, run_id):
@@ -268,16 +247,22 @@ def resolve_entry(catalog, case_id, run_id):
     (missing a calibration stage, an unsupported key such as seismic_load,
     or a wrong model_variant/window binding) -- so a structurally-broken
     entry is never reported available, even though no stage has run; or
-    (Codex 342/346) a registered supplemental_reference whose source_path's
-    current bytes no longer hash to its pinned expected_sha256.
+    (Codex 342/346/350) a registered supplemental_reference whose
+    source_path's current bytes no longer hash to its pinned
+    expected_sha256, or no longer parse as a valid curve (nonfinite,
+    duplicate/reversed time, fewer than 2 points).
 
     On success, returns (workflow_config, label, manifest): workflow_config
     is ready to pass to `a1_archived_workflow.run_workflow` unchanged (it
-    still carries its own case_id and now also `run`, and `analytical_csv`
-    when a supplemental_reference was registered and just re-verified);
-    run_workflow performs its own independent load_run/hash check and its
-    own call to the same validate_config again at execution time --
-    deliberate redundancy, not a second different check."""
+    still carries its own case_id and now also `run`, and, when a
+    supplemental_reference was registered and just re-verified,
+    `analytical_csv` and `analytical_csv_expected_sha256` -- the latter
+    carried through so a caller's own submit-vs-execute identity snapshot
+    of this whole dict detects a later hash-pin change even though the
+    path string itself did not change); run_workflow performs its own
+    independent load_run/hash check and its own call to the same
+    validate_config again at execution time -- deliberate redundancy, not
+    a second different check."""
     key = (case_id, run_id)
     entry = catalog['entries'].get(key)
     if entry is None:
@@ -299,21 +284,25 @@ def resolve_entry(catalog, case_id, run_id):
     resolved_config = dict(entry['workflow_config'], run=entry['run'])
     supplemental = entry.get('supplemental_reference')
     if supplemental is not None:
-        # Re-verify the SAME immutable bytes the catalog pinned at registration --
-        # mirrors expected_history_sha256 above: a changed file is refused, never
-        # silently re-read as a different reference (Codex 342/346).
+        # Re-verify the SAME immutable bytes the catalog pinned at registration,
+        # AND that they still actually parse as a valid curve (never just a hash
+        # comparison -- a pinned-but-NaN-poisoned file was previously listed
+        # available=True, Codex 350 finding 3) -- one shared loader, never a
+        # second hand-rolled check (Codex 350/356).
         try:
-            actual_sha256 = sha256(Path(supplemental['source_path']))
-        except OSError as exc:
-            raise CatalogError(f"Registered entry for {key!r} has a supplemental_reference source_path that "
-                                f"failed independent verification: {exc}") from exc
-        if actual_sha256 != supplemental['expected_sha256']:
-            raise CatalogError(
-                f"Registered entry for {key!r} has a supplemental_reference that has changed since it was "
-                f"catalogued: catalog expects sha256 {supplemental['expected_sha256']!r}, the file now has "
-                f"{actual_sha256!r}. Refusing to silently use a different file; re-register deliberately if "
-                f"this change is expected.")
-        resolved_config['analytical_csv'] = supplemental['source_path']
+            descriptor, _curve = load_reference(supplemental, declared_case_id)
+        except (ValueError, OSError) as exc:
+            raise CatalogError(f"Registered entry for {key!r} has a supplemental_reference that failed "
+                                f"independent verification: {exc}") from exc
+        resolved_config['analytical_csv'] = descriptor['source_path']
+        # Carried into resolved_config (not just the bare path) so that
+        # backend.server's existing submit-vs-execute identity comparison --
+        # a generic deep-equality over this whole dict -- automatically
+        # detects a registered hash-pin change between those two points,
+        # even when the file's own path string stays the same (Codex 350
+        # finding 2: a rewritten file with a consistently-updated catalog
+        # pin previously produced an IDENTICAL resolved_config before/after).
+        resolved_config['analytical_csv_expected_sha256'] = descriptor['expected_sha256']
     try:
         validate_config(resolved_config)
     except ValueError as exc:

@@ -263,7 +263,7 @@ def _write_analytical_csv(path, rows=((1.0, 1.0), (24.0, 1.3))):
     return path
 
 
-def _supplemental_reference(path, case_id='case_a', **overrides):
+def _supplemental_reference(path, case_id=A1_CASE, **overrides):
     ref = dict(schema=SUPPLEMENTAL_REFERENCE_SCHEMA, purpose='paper_analytical_0_26', case_id=case_id,
                source_path=str(path), expected_sha256=sha256(path),
                units={'time': 'hours', 'value': 'dimensionless_fs'}, label='Xu et al. analytical FS curve')
@@ -314,7 +314,7 @@ class SupplementalReferenceTests(unittest.TestCase):
             entry = _entry('case_a', 'run_a', run_dir,
                             supplemental_reference=_supplemental_reference(csv_path, schema='wrong.v0'))
             path = _catalog_file(Path(temp)/'catalog.json', entry)
-            with self.assertRaisesRegex(CatalogError, 'schema must be'):
+            with self.assertRaisesRegex(CatalogError, 'requires schema'):
                 load_catalog(path)
 
     def test_rejects_unsupported_purpose(self):
@@ -324,18 +324,33 @@ class SupplementalReferenceTests(unittest.TestCase):
             entry = _entry('case_a', 'run_a', run_dir,
                             supplemental_reference=_supplemental_reference(csv_path, purpose='seismic_load'))
             path = _catalog_file(Path(temp)/'catalog.json', entry)
-            with self.assertRaisesRegex(CatalogError, 'purpose must be one of'):
+            with self.assertRaisesRegex(CatalogError, 'requires schema'):
                 load_catalog(path)
 
-    def test_rejects_case_id_mismatch_with_the_entrys_own_case_id(self):
+    def test_rejects_case_id_mismatch_with_the_scientific_case_identity(self):
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
             csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
             entry = _entry('case_a', 'run_a', run_dir,
                             supplemental_reference=_supplemental_reference(csv_path, case_id='some_other_case'))
             path = _catalog_file(Path(temp)/'catalog.json', entry)
-            with self.assertRaisesRegex(CatalogError, 'must match the entry'):
+            with self.assertRaisesRegex(CatalogError, 'scientific case identity'):
                 load_catalog(path)
+
+    def test_supplement_case_id_binds_to_workflow_config_not_the_entrys_own_selector(self):
+        """Codex 350 finding 3: an entry's top-level case_id is only an
+        operator-chosen selector; a selector that differs from the
+        scientific identity (workflow_config['case_id']) must not by
+        itself reject an otherwise-correct supplement."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('a1_reference', 'run_a', run_dir,
+                            supplemental_reference=_supplemental_reference(csv_path, case_id=A1_CASE))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            resolved_config, _, _ = resolve_entry(catalog, 'a1_reference', 'run_a')  # must not raise
+            self.assertEqual(resolved_config['analytical_csv'], str(csv_path))
 
     def test_rejects_malformed_expected_sha256(self):
         with TemporaryDirectory() as temp:
@@ -367,6 +382,50 @@ class SupplementalReferenceTests(unittest.TestCase):
             with self.assertRaisesRegex(CatalogError, "own 'analytical_csv'"):
                 load_catalog(path)
 
+    def test_workflow_config_cannot_declare_its_own_analytical_csv_expected_sha256(self):
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            cfg = dict(_workflow_config(), analytical_csv_expected_sha256='a'*64)
+            entry = _entry('case_a', 'run_a', run_dir, workflow_config=cfg)
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            with self.assertRaisesRegex(CatalogError, "own 'analytical_csv'"):
+                load_catalog(path)
+
+    def test_resolved_config_carries_expected_sha256_so_a_registered_hash_pin_change_is_detectable(self):
+        """Codex 350 finding 2: rewriting the file AND consistently updating
+        the catalog's own pinned expected_sha256 must not leave resolved_
+        config identical before/after -- a caller's submit-vs-execute
+        identity snapshot (backend.server's own deep-copied dict compare)
+        must see this as a different configuration."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            csv_path = _write_analytical_csv(Path(temp)/'fig15.csv')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(csv_path))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            before, _, _ = resolve_entry(catalog, 'case_a', 'run_a')
+            _write_analytical_csv(csv_path, rows=((1.0, 2.0), (24.0, 2.3)))
+            catalog['entries'][('case_a', 'run_a')]['supplemental_reference']['expected_sha256'] = sha256(csv_path)
+            after, _, _ = resolve_entry(catalog, 'case_a', 'run_a')
+            self.assertEqual(before['analytical_csv'], after['analytical_csv'])  # same path string
+            self.assertNotEqual(before['analytical_csv_expected_sha256'], after['analytical_csv_expected_sha256'])
+            self.assertNotEqual(before, after)  # the whole resolved_config now differs
+
+    def test_resolve_rejects_a_pinned_but_nan_poisoned_supplemental_file(self):
+        """Codex 350 finding 3: a file that hash-matches its pin but does
+        not actually parse as a valid curve must not be listed available --
+        a bare hash comparison alone cannot catch this."""
+        with TemporaryDirectory() as temp:
+            run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
+            nan_csv = Path(temp)/'nan_fig15.csv'
+            nan_csv.write_text('time_h,FS\n1.0,nan\n24.0,1.3\n')
+            entry = _entry('case_a', 'run_a', run_dir, supplemental_reference=_supplemental_reference(nan_csv))
+            path = _catalog_file(Path(temp)/'catalog.json', entry)
+            catalog = load_catalog(path)
+            with self.assertRaisesRegex(CatalogError, 'finite'):
+                resolve_entry(catalog, 'case_a', 'run_a')
+            self.assertFalse(list_entries(catalog)[0]['available'])
+
     def test_resolve_rejects_a_supplemental_file_whose_bytes_changed_since_registration(self):
         with TemporaryDirectory() as temp:
             run_dir = _make_run(Path(temp)/'run', rows=_FIXTURE_ROWS)
@@ -375,7 +434,7 @@ class SupplementalReferenceTests(unittest.TestCase):
             path = _catalog_file(Path(temp)/'catalog.json', entry)
             catalog = load_catalog(path)
             _write_analytical_csv(csv_path, rows=((1.0, 1.0), (24.0, 9.9)))  # bytes changed post-registration
-            with self.assertRaisesRegex(CatalogError, 'has changed since it was catalogued'):
+            with self.assertRaisesRegex(CatalogError, 'failed independent verification'):
                 resolve_entry(catalog, 'case_a', 'run_a')
 
     def test_resolve_rejects_a_missing_supplemental_file(self):
@@ -411,7 +470,7 @@ class SupplementalReferenceTests(unittest.TestCase):
             results = list_entries(catalog)
             self.assertEqual(len(results), 1)
             self.assertFalse(results[0]['available'])
-            self.assertIn('changed since it was catalogued', results[0]['detail'])
+            self.assertIn('hash mismatch', results[0]['detail'])
 
     def test_resolved_config_with_supplement_still_passes_validate_config(self):
         # End-to-end confidence: the resolved config (now carrying

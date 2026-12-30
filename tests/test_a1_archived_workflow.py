@@ -410,6 +410,12 @@ class ConfigValidationTests(unittest.TestCase):
             config = dict(_workflow_config(run_dir), analytical_csv='/some/fig15.csv')
             validate_config(config)  # must not raise
 
+    def test_analytical_csv_expected_sha256_is_an_accepted_optional_root_key(self):
+        with TemporaryDirectory() as tmp:
+            run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
+            config = dict(_workflow_config(run_dir), analytical_csv_expected_sha256='a'*64)
+            validate_config(config)  # must not raise
+
     def test_full_26h_cannot_be_given_the_split_20h_spec(self):
         with TemporaryDirectory() as tmp:
             run_dir = _make_run(Path(tmp)/'run', rows=_FIXTURE_ROWS)
@@ -714,6 +720,40 @@ class RealArchivedWorkflowTests(unittest.TestCase):
         with_analytical_summary = dict(with_analytical['scientific_summary'], paper_analytical_0_26=None)
         self.assertEqual(baseline_summary, with_analytical_summary)
         json.dumps(with_analytical, allow_nan=False)
+
+    def test_pinned_analytical_sha256_matching_the_real_source_succeeds(self):
+        """Codex 350 finding 2's defense-in-depth half: run_workflow itself
+        (not only a catalog caller) refuses to silently score against a
+        file whose actual hash disagrees with what the config pinned."""
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
+        base_config = dict(case_id=A1_CASE, run=full_cfg['run'],
+                      calibration_stages=dict(
+                          full_26h=dict(model_variant=full_cfg['model_variant'],
+                                        through_h_inclusive=full_cfg['through_h_inclusive'],
+                                        candidate_u=full_cfg['candidate_u']),
+                          split_20h=dict(model_variant=split_cfg['model_variant'],
+                                         through_h_inclusive=split_cfg['through_h_inclusive'],
+                                         candidate_u=split_cfg['candidate_u'])))
+        real_sha256 = 'e4b0520a2beee7c0a026a3bf90ac21d30019b5cebeb4716cd2f2d9452d61fc8c'
+        report = run_workflow(dict(base_config, analytical_csv=str(ANALYTICAL_CSV_PATH),
+                                    analytical_csv_expected_sha256=real_sha256))
+        self.assertTrue(report['scientific_summary']['paper_analytical_0_26']['enabled'])
+
+    def test_pinned_analytical_sha256_disagreeing_with_the_actual_file_is_refused(self):
+        full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
+        split_cfg = json.loads((CALIBRATION_CONFIG_DIR/'split_20h_audit_config.json').read_text())
+        base_config = dict(case_id=A1_CASE, run=full_cfg['run'],
+                      calibration_stages=dict(
+                          full_26h=dict(model_variant=full_cfg['model_variant'],
+                                        through_h_inclusive=full_cfg['through_h_inclusive'],
+                                        candidate_u=full_cfg['candidate_u']),
+                          split_20h=dict(model_variant=split_cfg['model_variant'],
+                                         through_h_inclusive=split_cfg['through_h_inclusive'],
+                                         candidate_u=split_cfg['candidate_u'])))
+        with self.assertRaisesRegex(ValueError, 'Internal consistency failure'):
+            run_workflow(dict(base_config, analytical_csv=str(ANALYTICAL_CSV_PATH),
+                               analytical_csv_expected_sha256='0'*64))
 
     def test_build_and_save_report_writes_every_stage_artifact(self):
         full_cfg = json.loads((CALIBRATION_CONFIG_DIR/'full_26h_audit_config.json').read_text())
