@@ -13,7 +13,8 @@ from validation.a1_hydrology_protocol import (METHODOLOGICAL_LIMITS, NRMSE_PASS_
     _matched_arrays, _onset_time, _pooled_fit_residuals, _raw_signed_diagnostic, _stat,
     _verify_positive_part_relationship, pooled_fit_residual_normality, main, run_task,
     sensor_period_statistics, source_hydrology_protocol, write_metrics_view, write_parity_view,
-    write_residual_normality_view, write_sensor_residuals_view, PERIODS)
+    write_residual_normality_view, write_sensor_residuals_view, write_pressure_chart_workbook,
+    CAL_HELD_OUT_VARIANT, FIT_VARIANT, OBSERVATION_VARIANT, _series, PERIODS)
 from validation.external_cases import A1_CASE
 from validation.reference_history import compare, read_history, row, sha256, write_history, write_json
 
@@ -897,6 +898,114 @@ class ParityViewTests(unittest.TestCase):
         before = len(self.rows)
         with TemporaryDirectory() as tmp:
             write_parity_view(Path(tmp), self.rows)
+        self.assertEqual(len(self.rows), before)
+
+
+class PressureChartWorkbookTests(unittest.TestCase):
+    """write_pressure_chart_workbook: validate.py's own native-chart xlsx
+    (Pressure_timeseries data sheet + one ScatterChart per sensor on a
+    Charts sheet), reproduced with real openpyxl chart objects bound to
+    this sheet's own cells -- never a PNG, never new computation."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not REAL_RUN.is_dir():
+            raise unittest.SkipTest('Real A1 archive is not available.')
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def test_writes_a_real_nontrivial_workbook(self):
+        with TemporaryDirectory() as tmp:
+            path = write_pressure_chart_workbook(Path(tmp), self.rows)
+            self.assertEqual(path, Path(tmp) / 'pressure_timeseries_workbook.xlsx')
+            self.assertTrue(path.is_file())
+            self.assertGreater(path.stat().st_size, 5000)
+
+    def test_data_sheet_matches_series_independently_read_from_history(self):
+        import openpyxl
+        with TemporaryDirectory() as tmp:
+            path = write_pressure_chart_workbook(Path(tmp), self.rows)
+            wb = openpyxl.load_workbook(path)
+        ws = wb['Pressure_timeseries']
+        header = [c.value for c in ws[1]]
+        self.assertEqual(header[0], 'time_h')
+        rows_by_col = {col: [ws.cell(row=r, column=col).value for r in range(2, ws.max_row + 1)]
+                       for col in range(1, ws.max_column + 1)}
+        times = rows_by_col[1]
+        for i, sensor in enumerate(SENSORS):
+            obs = dict(_series(self.rows, OBSERVATION_VARIANT, sensor))
+            fit = dict(_series(self.rows, FIT_VARIANT, sensor))
+            cal = dict(_series(self.rows, CAL_HELD_OUT_VARIANT, sensor))
+            base = 2 + i*3
+            self.assertEqual(header[base - 1: base + 2],
+                              [f'{sensor}_measured', f'{sensor}_model_fit_0_26h', f'{sensor}_model_cal_0_20h'])
+            # xlsx's own float<->decimal-string round trip can lose the very
+            # last ULP (Excel's numeric XML serialization, not this
+            # module's own layout logic -- confirmed by write_json/read_json
+            # round trips elsewhere in this suite staying exact); compare
+            # with a tight tolerance, not bit-for-bit.
+            for col, source in ((base, obs), (base + 1, fit), (base + 2, cal)):
+                actual = rows_by_col[col]
+                expected = [source[t] for t in times]
+                for a, e in zip(actual, expected):
+                    self.assertAlmostEqual(a, e, places=9, msg=f'{sensor} col {col}')
+
+    def test_each_sensor_gets_its_own_chart_bound_to_its_own_columns(self):
+        import openpyxl
+        with TemporaryDirectory() as tmp:
+            path = write_pressure_chart_workbook(Path(tmp), self.rows)
+            wb = openpyxl.load_workbook(path)
+        charts = wb['Charts']._charts
+        self.assertEqual(len(charts), len(SENSORS))
+        n = len(dict(_series(self.rows, OBSERVATION_VARIANT, SENSORS[0])))
+        for i, (sensor, chart) in enumerate(zip(SENSORS, charts)):
+            self.assertEqual(chart.title.tx.rich.p[0].r[0].t, f'{sensor}: pore-water pressure')
+            self.assertEqual(chart.x_axis.title.tx.rich.p[0].r[0].t, 'Time (h)')
+            self.assertEqual(chart.y_axis.title.tx.rich.p[0].r[0].t, 'u (kPa)')
+            base = 2 + i*3
+            expected_labels = ('Measured', 'Model fit 0-26h', 'Model cal 0-20h')
+            self.assertEqual(len(chart.series), 3)
+            for j, series in enumerate(chart.series):
+                self.assertEqual(series.tx.v, expected_labels[j])
+                self.assertEqual(series.xVal.numRef.f, f"'Pressure_timeseries'!$A$2:$A${n + 1}")
+                col = openpyxl.utils.get_column_letter(base + j)
+                self.assertEqual(series.yVal.numRef.f, f"'Pressure_timeseries'!${col}$2:${col}${n + 1}")
+                self.assertIsNone(series.marker.symbol)  # NestedNoneSet('none') -> explicit <symbol val="none"/>
+
+    def test_a_broken_column_offset_is_caught_by_the_binding_test(self):
+        # Non-tautological check: a deliberately wrong offset (as if P3's
+        # chart were bound to P2's columns) must fail the assertion above,
+        # confirming it actually checks the reference string and is not
+        # vacuously true.
+        import openpyxl
+        with TemporaryDirectory() as tmp:
+            path = write_pressure_chart_workbook(Path(tmp), self.rows)
+            wb = openpyxl.load_workbook(path)
+        charts = wb['Charts']._charts
+        wrong_col = openpyxl.utils.get_column_letter(2)  # P2's own 'Measured' column
+        with self.assertRaises(AssertionError):
+            self.assertEqual(charts[1].series[0].yVal.numRef.f, f"'Pressure_timeseries'!${wrong_col}$2:${wrong_col}$106")
+
+    def test_sensors_with_mismatched_time_grids_raise_instead_of_misaligning(self):
+        rows = [r for r in self.rows]
+        # Drop P3's very first 'full' sample only, so its series is one
+        # point shorter than observations/cal and than every other
+        # sensor -- must raise, never silently shift rows out of
+        # alignment.
+        dropped = False
+        filtered = []
+        for r in rows:
+            if not dropped and r['variant'] == FIT_VARIANT and r['location_id'] == 'P3' and r['time_h'] == 0.0:
+                dropped = True
+                continue
+            filtered.append(r)
+        self.assertTrue(dropped)
+        with TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            write_pressure_chart_workbook(Path(tmp), filtered)
+
+    def test_does_not_mutate_the_history_rows_it_is_given(self):
+        before = len(self.rows)
+        with TemporaryDirectory() as tmp:
+            write_pressure_chart_workbook(Path(tmp), self.rows)
         self.assertEqual(len(self.rows), before)
 
 

@@ -699,6 +699,66 @@ def write_fs_period_view(output, history_rows, protocol=None):
     return path
 
 
+def _load_openpyxl():
+    """openpyxl is optional (case_report.py's own _load_openpyxl pattern,
+    mirrored here, and a1_hydrology_protocol.py's identical copy): only
+    write_fs_chart_workbook needs it, so every other export in this module
+    must keep working with it uninstalled."""
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise ValueError('write_fs_chart_workbook requires the optional openpyxl package, '
+                          'which is not installed.') from exc
+    return openpyxl
+
+
+def write_fs_chart_workbook(output, history_rows):
+    """validate.py's own native-chart Excel workbook, the FS_timeseries
+    sheet plus its one ScatterChart -- the FS-side counterpart of
+    a1_hydrology_protocol.write_pressure_chart_workbook, same technique
+    (real openpyxl chart objects bound to this sheet's own cells, no new
+    computation, shared time grid asserted not assumed): the exact same
+    OBSERVATION_VARIANT/FIT_VARIANT/CAL_HELD_OUT_VARIANT series
+    write_fs_period_view already plots, over the full (unwindowed)
+    record."""
+    openpyxl = _load_openpyxl()
+    from openpyxl.chart import Reference, ScatterChart, Series
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'FS_timeseries'
+    series_labels = ('Measured', 'Model fit 0-26h', 'Model cal 0-20h')
+    ws.append(['time_h', 'measured', 'model_fit_0_26h', 'model_cal_0_20h'])
+
+    obs = _series(history_rows, QUANTITY, LOCATION, OBSERVATION_VARIANT)
+    fit = _series(history_rows, QUANTITY, LOCATION, FIT_VARIANT)
+    cal = _series(history_rows, QUANTITY, LOCATION, CAL_HELD_OUT_VARIANT)
+    times = tuple(t for t, _ in obs)
+    if tuple(t for t, _ in fit) != times or tuple(t for t, _ in cal) != times:
+        raise ValueError('measured/fit/cal time grids differ; cannot share one time column.')
+    obs_d, fit_d, cal_d = dict(obs), dict(fit), dict(cal)
+    for t in times:
+        ws.append((t, obs_d[t], fit_d[t], cal_d[t]))
+
+    n = len(times)
+    charts = wb.create_sheet('Charts')
+    chart = ScatterChart()
+    chart.title = 'Factor of safety'
+    chart.x_axis.title, chart.y_axis.title = 'Time (h)', 'FS'
+    chart.height, chart.width = 7.5, 14
+    x_ref = Reference(ws, min_col=1, min_row=2, max_row=n + 1)
+    for j, label in enumerate(series_labels):
+        y_ref = Reference(ws, min_col=2 + j, min_row=2, max_row=n + 1)
+        series = Series(y_ref, x_ref, title=label)
+        series.marker.symbol = 'none'
+        chart.series.append(series)
+    chart.x_axis.delete, chart.y_axis.delete = False, False
+    charts.add_chart(chart, 'A1')
+
+    path = output/'fs_timeseries_workbook.xlsx'
+    wb.save(path)
+    return path
+
+
 def _assert_disjoint_from_config(output, config_path):
     config_path = Path(config_path).resolve()
     if output == config_path or config_path in output.parents or output in config_path.parents:
@@ -722,6 +782,7 @@ def build_and_save_report(config, output):
     write_csv_table(output, report['protocol'])
     write_markdown_summary(output, report)
     write_fs_period_view(output, history_rows, protocol=report['protocol'])
+    write_fs_chart_workbook(output, history_rows)
     return report, output
 
 
