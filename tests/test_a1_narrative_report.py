@@ -21,7 +21,7 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
 from validation.a1_narrative_report import (CALIBRATED_PARAMETERS, CASE, KEYWORDS, MASS_BALANCE_ERROR,
                                              SENSOR_COORDINATES_M, SENSOR_POSITION_NOTES, SUBTITLE, TITLE,
                                              _history_identity, _REFERENCE_RUN_HISTORY_IDENTITY,
-                                             _require_reference_run_identity, write_abstract,
+                                             _require_reference_run_identity, build_report, write_abstract,
                                              write_characteristic_times_section, write_introduction,
                                              write_numerical_model_section, write_reference_data_section,
                                              write_results_pressure_fit_section,
@@ -894,11 +894,98 @@ class StatisticalDiagnosticsSectionTests(unittest.TestCase):
             self.assertTrue((missing / 'parity_view.png').is_file())
 
 
+@unittest.skipUnless(REAL_RUN.is_dir(), 'real Dropbox archive not available')
+class BuildReportTests(unittest.TestCase):
+    """build_report -- the one assembler composing every section written
+    so far (1-5.3) into a single saved .docx, per Codex's review asking
+    for one shared entry point rather than per-section test-only
+    compositions."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = read_history(REAL_RUN / 'history.csv')
+
+    def test_assembles_every_section_heading_in_order(self):
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+            self.assertTrue(path.is_file())
+            document = Document(str(path))
+        headings = [p.text for p in document.paragraphs
+                    if p.text.strip().startswith(('1.', '2.', '3.', '4.', '5.'))]
+        self.assertEqual(headings, [
+            '1. Introduction and objective', '2. Reference experiment and data', '2.1 Test configuration',
+            '2.2 Digitised data', '3. Numerical model and calibration',
+            '3.1 Governing equations and discretisation', '3.2 Factor of safety and seismic module',
+            '3.3 Calibrated parameters', '4. Statistical framework', '5. Results',
+            '5.1 Pore-water pressure: time histories', '5.2 Characteristic times and values',
+            '5.3 Statistical diagnostics'])
+        self.assertEqual(len(document.tables), 6)
+        self.assertEqual(len(document.inline_shapes), 4)
+
+    def test_output_dir_is_created_if_missing(self):
+        with TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'nested' / 'out'
+            self.assertFalse(missing.exists())
+            path = build_report(self.rows, missing, date='30 December 2026')
+            self.assertEqual(path, missing / 'a1_narrative_report.docx')
+            self.assertTrue(path.is_file())
+
+    def test_date_defaults_to_today_when_not_given(self):
+        from datetime import date as real_date
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out')
+            document = Document(str(path))
+        text = _all_text(document)
+        self.assertIn(real_date.today().strftime('%-d %B %Y'), text)
+
+    def test_a_shared_precomputed_protocol_is_never_recomputed(self):
+        """Non-tautological: mutating one by_sensor field in a protocol
+        passed in must change every section that uses it (pressure-fit
+        table, characteristic-times table, diagnostics prose), proving
+        they all read the SAME object build_report hands them rather
+        than each silently recomputing its own."""
+        mutated = copy.deepcopy(source_hydrology_protocol(self.rows))
+        mutated['by_sensor']['P3']['periods']['fit']['rmse'] = 9.87
+        mutated['by_sensor']['P3']['onset_peak_u26']['onset_model_h'] = 42.0
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026', protocol=mutated)
+            document = Document(str(path))
+        table_text = '\n'.join(cell.text for table in document.tables for row in table.rows
+                                for cell in row.cells)
+        self.assertIn('9.87', table_text)  # Table 3 (fit), P3 row
+        self.assertIn('42.0', table_text)  # Table 6 (characteristic times), P3 onset-model column
+        closing = next(p.text for p in document.paragraphs if p.text.startswith('The model rises later'))
+        self.assertIn('26.3', closing)  # delta = 42.0 - 15.656... (P3's real onset_meas_h)
+
+    def test_default_protocol_matches_an_independently_called_one(self):
+        with TemporaryDirectory() as tmp:
+            path = build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+            document = Document(str(path))
+        independent = source_hydrology_protocol(self.rows)
+        p3_fit = independent['by_sensor']['P3']['periods']['fit']
+        table_text = '\n'.join(cell.text for table in document.tables for row in table.rows
+                                for cell in row.cells)
+        self.assertIn(f(p3_fit['rmse']), table_text)
+
+    def test_propagates_the_reference_run_identity_error_for_a_foreign_run(self):
+        foreign_rows = copy.deepcopy(self.rows)
+        foreign_rows[0]['value'] += 1.0  # one value changed: same shape/grouping, different identity hash
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                build_report(foreign_rows, Path(tmp) / 'out', date='30 December 2026')
+
+    def test_propagates_scipy_unavailable_error(self):
+        with mock.patch.dict(sys.modules, {'scipy': None}):
+            with TemporaryDirectory() as tmp:
+                with self.assertRaises(RuntimeError):
+                    build_report(self.rows, Path(tmp) / 'out', date='30 December 2026')
+
+
 class FullDocumentAssemblyTests(unittest.TestCase):
     """The no-data sections together, saved and reopened -- see
     AbstractSectionTests above for the (real-archive-gated) abstract
-    check; no results sections, figures or final Rep(...).save(...)
-    entry point exist yet (see the module docstring)."""
+    check, and BuildReportTests above for the real entry point that
+    composes every section (write_abstract included) together."""
 
     def test_both_sections_save_and_reopen_cleanly(self):
         rep = Rep(TITLE, SUBTITLE, '30 December 2026')

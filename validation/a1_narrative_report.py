@@ -155,16 +155,27 @@ hold-out residuals) have no simple scalar to derive them from and are
 kept as the delivered report's own stable text, as Section 5.2 did for
 its own non-recomputable clauses.
 
+`build_report` is the one assembler/entry point for everything above --
+per Codex's review, remaining sections are to be added into this SAME
+function as they are written, rather than each staying a separate,
+test-only composition; it shares one `source_hydrology_protocol` call
+across every section that can use it (never re-running the costlier
+sensor-statistics bootstrap once per section) and is where a future
+tick will wire in the strict, default-False optional Word-report export
+through the archived workflow/API/portal, matching the already-accepted
+xlsx opt-in's own pattern.
+
 Section 5.4 (factor of safety -- the remaining result table and one
 figure), 5.5 (comparison with quantities reported by Xu et al.),
-discussion, conclusions (Sections 6-7), the references and the final
-Rep(...).save(...) assembly are NOT implemented yet; each needs
-materially more data-wiring and is left for a later, separately bounded
-tick, consistent with this project's one-piece-at-a-time practice for
-every other capability-coverage gap closed so far.
+discussion, conclusions (Sections 6-7) and the references are NOT
+implemented yet; each needs materially more data-wiring and is left for
+a later tick, added into `build_report` once written, consistent with
+this project's one-piece-at-a-time practice for every other
+capability-coverage gap closed so far.
 """
 import hashlib
 import json
+from datetime import date as _date
 from pathlib import Path
 
 from validation.a1_fs_protocol import FS_FAILURE_TIME_H, GAMMA_KN_M3, HS4_M, fs_period_statistics
@@ -173,7 +184,7 @@ from validation.a1_hydrology_protocol import (CAL_HELD_OUT_VARIANT, FIT_VARIANT,
                                                 source_hydrology_protocol, write_metrics_view,
                                                 write_parity_view, write_residual_normality_view,
                                                 write_sensor_residuals_view)
-from validation.a1_report_lib import f
+from validation.a1_report_lib import Rep, f
 
 PRESSURE_FIT_TABLE_HEADER = ['Sensor', 'RMSE, kPa (95 % CI)', 'Bias, kPa', 'MAE, kPa', 'R\u00b2', 'Slope',
                               'NSE', 'KGE', 'NRMSE, %', '\u2264 15 %']
@@ -700,3 +711,68 @@ def write_statistical_diagnostics_section(rep, history_rows, output_dir, protoco
           'both series are close to zero) with broad tails caused by onset-time errors. Confidence '
           'intervals were therefore obtained by block bootstrap rather than from a normal approximation. '
           'Hold-out residuals are one-sided, i.e. systematic rather than random.')
+
+
+def build_report(history_rows, output_dir, date=None, protocol=None):
+    """The report assembler: every section written in this module so far
+    (Sections 1-5.3), composed into ONE saved .docx, in true document
+    order -- the single entry point Codex's review asked for in place of
+    one-off, test-only compositions per section.
+
+    `protocol` defaults to a fresh `source_hydrology_protocol` call and
+    is then shared, unchanged, with every section that accepts a
+    precomputed one (write_results_pressure_fit_section/write_
+    characteristic_times_section/write_statistical_diagnostics_section,
+    via their own existing by_sensor=/protocol= parameters) -- so this
+    function computes the bootstrap-based sensor statistics exactly
+    ONCE no matter how many sections use them, rather than once per
+    section. A caller that already has one (e.g. a workflow's own
+    report['stage_reports']['hydrology_protocol']['protocol']) should
+    pass it here instead of letting this function compute a second,
+    independent one.
+
+    write_abstract/write_numerical_model_section are called exactly as
+    they already were, each still making its own independent (seeded,
+    deterministic, already-tested) sensor_period_statistics/pooled_
+    rmse_statistics/fs_period_statistics calls -- threading the shared
+    `protocol` into those too is a further micro-optimisation with no
+    correctness effect (a seeded statistic cannot disagree with itself)
+    and is left out of this tick's bounded scope.
+
+    `output_dir` holds the Section 5.3 figure PNGs (written by that
+    section itself) and the final `a1_narrative_report.docx`; created
+    if missing. `date` defaults to today (d Month YYYY); pass the
+    source run's own date for a reproducible, job-bound report instead.
+
+    Section 5.4 (factor of safety), 5.5, discussion, conclusions,
+    references and any closing appendix are NOT written yet (see the
+    module docstring) and so are not in this function yet either; each
+    will be added here, in order, as it is implemented -- this function
+    is meant to keep growing in place, not to be replaced by a new one.
+
+    Propagates whatever the called sections themselves raise
+    (_require_reference_run_identity's ValueError; write_statistical_
+    diagnostics_section's RuntimeError if scipy is unavailable) --
+    never silently skips a section.
+    """
+    if date is None:
+        date = _date.today().strftime('%-d %B %Y')
+    if protocol is None:
+        protocol = source_hydrology_protocol(history_rows)
+    by_sensor = protocol['by_sensor']
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    rep = Rep(TITLE, SUBTITLE, date)
+    write_abstract(rep, history_rows)
+    write_introduction(rep)
+    write_reference_data_section(rep)
+    write_numerical_model_section(rep, history_rows)
+    write_statistical_framework_section(rep)
+    write_results_pressure_fit_section(rep, history_rows, by_sensor=by_sensor)
+    write_characteristic_times_section(rep, history_rows, by_sensor=by_sensor)
+    write_statistical_diagnostics_section(rep, history_rows, output_dir, protocol=protocol)
+
+    path = output_dir / 'a1_narrative_report.docx'
+    rep.save(path)
+    return path
