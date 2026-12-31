@@ -62,11 +62,14 @@ def plot(out):
                     'Native OHQ transient\nseepage solve: staircase\nmesh, van Genuchten-\nMualem (Sec. 2.1)',
                     DONE, DONE_FILL)
     b_transfer = box(ax, (5.7, 4.9), w, h,
-                      'Pressure transfer:\nh (m) \u2192 u (kPa)\nu = 9.81\u00b7max(h,0)',
-                      DONE, DONE_FILL)
+                      'Pressure transfer, 2 conventions:\n'
+                      'inf.-slope: clipped u\u208a=9.81\u00b7max(h,0)\n'
+                      'Bishop-family: signed u\u209b=9.807\u00b7h',
+                      DONE, DONE_FILL, fontsize=7.6)
     b_stability = box(ax, (8.4, 4.9), w + 0.1, h,
-                       'Stability calc:\ninfinite-slope FS(t)\nOR matched-circle Bishop',
-                       DONE, DONE_FILL)
+                       'Stability calc:\ninfinite-slope FS(t) [u\u208a, no suction]\n'
+                       'OR Bishop [u\u209b, own suction term]',
+                       DONE, DONE_FILL, fontsize=8.1)
 
     arrow(ax, (b_archive[0] + w, b_archive[1] + h / 2), (b_native[0], b_native[1] + h / 2))
     arrow(ax, (b_native[0] + w, b_native[1] + h / 2), (b_transfer[0], b_transfer[1] + h / 2))
@@ -100,7 +103,7 @@ def plot(out):
 
     legend_y = 0.15
     for i, (color, fill, label) in enumerate([
-            (DONE, DONE_FILL, 'Complete, verified (claims audit, 11/11 clusters)'),
+            (DONE, DONE_FILL, 'Complete, verified (claims audit, 13/13 clusters)'),
             (DATA, DATA_FILL, 'Experimental-paper data intake (not a model result)'),
             (PROPOSED, PROPOSED_FILL, 'Proposed only -- no result exists yet')]):
         box(ax, (0.3 + i * 3.6, legend_y), 0.3, 0.3, '', color, fill, style='round,pad=0.015,rounding_size=0.04')
@@ -108,7 +111,7 @@ def plot(out):
 
     caption = textwrap.fill(
         'Static pipeline diagram, not a new computation. Boxes and claim '
-        'numbers reflect Manuscript_Claims_and_Evidence.md (11 clusters, '
+        'numbers reflect Manuscript_Claims_and_Evidence.md (13 clusters, '
         'work-order item 1) and Manuscript_Figure_and_Table_Plan.md.', width=110)
     fig.text(0.01, -0.03, caption, fontsize=7.3, color='#666666', ha='left', va='top')
 
