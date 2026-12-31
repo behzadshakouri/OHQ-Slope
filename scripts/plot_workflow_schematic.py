@@ -52,8 +52,8 @@ def plot(out):
     ax.set_xlim(0, 11.5)
     ax.set_ylim(0, 6.7)
     ax.axis('off')
-    fig.suptitle('OHQ-Slope workflow: verified stages vs. the proposed (not yet run) ML/CP stage',
-                 fontsize=13.5, fontweight='bold', x=.01, ha='left')
+    fig.suptitle('OHQ-Slope workflow: completed numerical checks and the proposed uncertainty-quantification stage',
+                 fontsize=12.5, fontweight='bold', x=.01, ha='left')
 
     w, h = 2.35, 1.05
 
@@ -124,10 +124,8 @@ def plot(out):
         ax.text(0.7 + i * 3.6, legend_y + 0.15, label, fontsize=7.8, va='center')
 
     caption = textwrap.fill(
-        'Static pipeline diagram, not a new computation. An internal claims-'
-        'audit count is not physical validation; provenance by cluster/file '
-        'is kept in the supplement, not here. See Manuscript_Claims_and_'
-        'Evidence.md and Manuscript_Figure_and_Table_Plan.md.', width=110)
+        'Static pipeline diagram summarizing stage-by-stage verification status; '
+        'it reports no new computation itself.', width=110)
     fig.text(0.01, -0.03, caption, fontsize=7.3, color='#666666', ha='left', va='top')
 
     fig.savefig(out, dpi=200, bbox_inches='tight')
